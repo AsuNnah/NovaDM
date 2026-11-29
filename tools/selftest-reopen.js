@@ -46,10 +46,35 @@ module.exports = async ({ app, browser }) => {
     const back3 = browser.tabs.get(browser.reopenClosed(false));
     result.pinned = { order: titles(), pinned: back3.pinned };
 
+    // Two tabs of a group that went, reopened newest first: both end up in one group again.
+    const e1 = open('e1'); const e2 = open('e2');
+    const eg = browser.addToGroup(e1, null); browser.addToGroup(e2, eg);
+    browser.closeTab(e1); browser.closeTab(e2);
+    const r2 = browser.tabs.get(browser.reopenClosed(false)); const r1 = browser.tabs.get(browser.reopenClosed(false));
+    result.reverseGroup = { same: r1.groupId != null && r1.groupId === r2.groupId, order: titles().slice(-2) };
+
+    // A second window: a tab closed there comes back there, and that window comes to the front.
+    const k = browser.newWindow({});
+    const w1 = browser.createTab({ win: k, url: base + 'w1', lazy: true, background: true });
+    const w2 = browser.createTab({ win: k, url: base + 'w2', lazy: true, background: true });
+    await sleep(300);
+    const winOrder = () => browser.inGroup(k, () => browser.order.map((id) => nameOf(browser.tabs.get(id))).filter(Boolean));
+    browser.inGroup(k, () => browser.closeTab(w1));
+    browser.focusWindow('normal');
+    const wBack = browser.tabs.get(browser.reopenClosed(false));
+    result.otherWindow = { win: wBack.win === k, order: winOrder(), front: browser.cur === k };
+    void w2;
+
+    // An entry saved by 1.8.3 (no place) still reopens, at the end as before.
+    browser.rememberClosed({ url: base + 'old', title: 'old' });
+    result.oldEntry = !!browser.tabs.get(browser.reopenClosed(false));
+
     server.close();
     result.ok = JSON.stringify(result.plain) === JSON.stringify(result.start)
       && JSON.stringify(result.grouped.order) === JSON.stringify(result.start) && result.grouped.inGroup
-      && result.lastOfGroup.inAGroup && result.lastOfGroup.sameGroup && result.pinned.pinned && result.pinned.order[0] === 'a';
+      && result.lastOfGroup.inAGroup && result.lastOfGroup.sameGroup && result.pinned.pinned && result.pinned.order[0] === 'a'
+      && result.reverseGroup.same && JSON.stringify(result.reverseGroup.order) === '["e1","e2"]'
+      && result.otherWindow.win && result.otherWindow.front && JSON.stringify(result.otherWindow.order) === '["w1","w2"]' && result.oldEntry;
   } catch (e) {
     result.error = String(e && e.stack || e);
   }

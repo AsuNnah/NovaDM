@@ -486,15 +486,19 @@ class Browser extends EventEmitter {
       groupId = this.inGroup(gwin, () => this.tabGroups.has(gid)) ? gid : this.restoreGroup(last.group, gwin);
       if (groupId !== last.group.id) (this._regrouped || (this._regrouped = new Map())).set(last.group.id, groupId);
     }
-    const id = this.createTab({ win, url: last.url, lazy: true, background: true, title: last.title, pinned: !!last.pinned, groupId });
+    const id = this.createTab({ win: win || (last.group ? this.normalWindow() : undefined), url: last.url, lazy: true, background: true, title: last.title, pinned: !!last.pinned, groupId });
     this.tabs.get(id).saved = last.saved;
     if (Number.isInteger(last.index)) {
       this.inGroup(this.kindOf(this.tabs.get(id)), () => { // back at its old place (the end if fewer tabs are open now); pinned first, groups together
         this.order.splice(this.order.indexOf(id), 1);
-        this.order.splice(Math.min(last.index, this.order.length), 0, id);
+        let at = Math.min(last.index, this.order.length);
+        const mates = groupId == null ? [] : this.order.map((x, i) => (this.tabs.get(x).groupId === groupId ? i : -1)).filter((i) => i >= 0);
+        if (mates.length) at = Math.max(mates[0], Math.min(at, mates[mates.length - 1] + 1)); // inside its group: no other tab moves
+        this.order.splice(at, 0, id);
         this.tidyOrder();
       });
     }
+    if (win && win !== this.cur && this.focusWindow) this.focusWindow(win); // back in another window: show that window
     this.selectTab(id);
     return id;
   }

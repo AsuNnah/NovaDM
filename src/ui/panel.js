@@ -33,11 +33,12 @@ function place(name) {
   pop.classList.add('in');
 }
 
-function close() { if (current === 'bookmark') commitBookmark(); api.call('panel.close'); current = null; }
+function close() { if (current === 'bookmark') commitBookmark(); api.call('panel.close'); current = null; pressed = false; }
 document.getElementById('backdrop').addEventListener('mousedown', close);
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
 
 api.on('open-panel', (d) => {
+  pressed = false; // a new opening: no press from before counts
   if (d.toggle && current === d.name) return close();
   if (d.name === 'history') hist.menu = false;
   if (d.name === 'media' && current !== 'media') ytdlpView = null;
@@ -56,6 +57,11 @@ function drawHeld() { if (dlHeld && !busy()) { dlHeld = false; if (current === '
 document.addEventListener('pointerdown', () => { pressed = true; }, true);
 document.addEventListener('pointerup', () => { pressed = false; setTimeout(drawHeld, 0); }, true); // after the click ran
 document.addEventListener('focusout', () => setTimeout(drawHeld, 0), true);
+// A press that never sees its release (the panel closed on mousedown, or the release landed in another view) must
+// not hold the list for good.
+const letGo = () => { pressed = false; };
+document.addEventListener('pointercancel', letGo, true);
+window.addEventListener('blur', letGo);
 api.on('downloads', (d) => { dlData = d; if (current !== 'downloads') return; if (busy()) dlHeld = true; else render(); });
 api.on('shields', (d) => { shieldsData = d; if (current === 'shields') render(); });
 api.on('addons', (d) => { addonsData = d; if (current === 'menu') render(); });
@@ -332,7 +338,9 @@ function renderDownloads() {
   // A private window lists its own downloads only.
   const list = (dlData.list || []).filter((d) => d.incognito || !document.documentElement.classList.contains('private'));
   if (!list.length) { content.append(el('div', 'empty', 'No downloads yet.')); }
-  for (const d of list.slice(0, 30)) content.append(dlRow(d)); // the newest; Show all downloads has the rest
+  // At most 30: unfinished ones first (a long download stays reachable however many came after it), then the newest.
+  const finished = (d) => (d.state === 'done' ? 1 : 0);
+  for (const d of list.slice().sort((a, b) => finished(a) - finished(b)).slice(0, 30)) content.append(dlRow(d)); // Show all downloads has the rest
   const foot = el('div', 'foot');
   const input = el('input'); input.placeholder = 'Paste a link to download'; input.style.cssText = 'flex:1;height:28px;border-radius:7px;border:1px solid var(--line);background:var(--bg3);color:var(--fg);padding:0 9px;outline:none;';
   input.onkeydown = (e) => { if (e.key === 'Enter' && input.value.trim()) { api.call('downloads.addUrl', { url: input.value.trim() }); input.value = ''; drawHeld(); } };

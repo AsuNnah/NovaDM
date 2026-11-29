@@ -162,6 +162,7 @@ class HlsDownload extends EventEmitter {
 
   async loadPlaylist() {
     let p;
+    this._variant = undefined; // known only from a master playlist read now, or from the saved copy
     try {
       const r = await this.fetchText(this.playlistUrl);
       p = hls.parse(r.text, r.finalUrl || this.playlistUrl);
@@ -179,7 +180,7 @@ class HlsDownload extends EventEmitter {
         p = hls.parse(r2.text, r2.finalUrl || best.url);
         media = { text: r2.text, url: r2.finalUrl || best.url };
       }
-      this.mediaPlaylist = media;
+      this.mediaPlaylist = { ...media, variant: this._variant };
     } catch (err) {
       if (err.code === 'NEEDS_MERGE') throw err;
       // The playlist link may have expired since the download started: continue from the saved copy.
@@ -187,6 +188,7 @@ class HlsDownload extends EventEmitter {
       if (!saved) throw err;
       p = hls.parse(saved.text, saved.url);
       this.mediaPlaylist = saved;
+      this._variant = saved.variant; // undefined in a copy saved by 1.8.3 or earlier
     }
     if (p.type !== 'media') throw new Error('Not a media playlist');
     if (p.encryption === 'drm') throw new Error('Stream is DRM-protected and cannot be downloaded');
@@ -268,7 +270,7 @@ class HlsDownload extends EventEmitter {
     try { m = JSON.parse(fs.readFileSync(this.metaPath, 'utf8')); } catch { return false; }
     if (!m || m.v !== 1 || this.live || m.totalSegments !== this.totalSegments || !(m.nextWrite > 0)) return false;
     // Another quality with the same number of parts (after Refresh link): its bytes don't fit the ones written (AU-22).
-    if (m.variant !== undefined && m.variant !== (this._variant || '')) return false;
+    if (m.variant !== undefined && this._variant !== undefined && m.variant !== this._variant) return false; // unknown: keep the bytes
     // Keys saved earlier: the key link may have expired (or now needs a login) since then.
     for (const [url, hex] of Object.entries(m.keys || {})) {
       if (/^[0-9a-f]{32}$/i.test(hex)) this._keyCache.set(url, Buffer.from(hex, 'hex'));
@@ -302,7 +304,7 @@ class HlsDownload extends EventEmitter {
       const tmp = this.metaPath + '.tmp';
       fs.writeFileSync(tmp, JSON.stringify({
         v: 1, nextWrite: this._nextWrite, writtenBytes: this.writtenBytes, container: this._container,
-        mapWritten: this._mapWritten, totalSegments: this.totalSegments, keys, variant: this._variant || '',
+        mapWritten: this._mapWritten, totalSegments: this.totalSegments, keys, variant: this._variant, // left out when unknown
       }));
       fs.renameSync(tmp, this.metaPath);
     } catch {}

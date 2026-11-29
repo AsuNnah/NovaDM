@@ -14,12 +14,12 @@ less code to look after.
 ### Fixed
 - **A reopened tab comes back where it was.** Ctrl+Shift+T (or Recently closed) puts a closed tab back in its old
   place, so the 2nd tab returns as the 2nd tab, not as the last one. It also comes back pinned if it was pinned, and
-  in its group (made again if it was the group's last tab).
+  in its group (made again if it was the group's last tab), and in its own window, which comes to the front.
 - **Double-clicking a finished download's name opens it once.** It opened three times, so an installer started three
   times.
 - **The toolbar Downloads panel no longer redraws under your hands.** While you type a link or press a button in it,
   the progress waits; it catches up as soon as you let go. Before, a link being typed was wiped and clicks were lost.
-  The panel lists the 30 newest downloads (Show all downloads has the rest).
+  The panel lists up to 30 downloads, unfinished ones first (Show all downloads has the rest).
 - **Pages with lots of media keep detecting new videos.** A feed or single-page site stopped listing anything after
   200 items; the oldest one now makes room.
 - **Big bookmark collections stay fast.** Checking whether each open tab is bookmarked no longer goes through every

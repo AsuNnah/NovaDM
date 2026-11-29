@@ -33,7 +33,8 @@ test('AU-27: the toolbar Downloads panel waits while you type or click in it, an
   const on = /api\.on\('downloads', \(d\) => \{([^\n]*)\}\);/.exec(js);
   assert.ok(on && /busy\(\)/.test(on[1]), 'an update while busy is held');
   assert.match(js, /function busy\(\)[^\n]*activeElement[^\n]*pressed/, 'busy: typing in the panel or a mouse button held down');
-  assert.match(js, /\.slice\(0, 30\)/, 'at most 30 rows');
+  assert.match(js, /sort\(\(a, b\) => finished\(a\) - finished\(b\)\)\.slice\(0, 30\)/, 'at most 30 rows, unfinished ones first');
+  assert.match(js, /pointercancel/, 'a press that never ends doesn\'t hold the list');
 });
 
 test('AU-19: big bookmark sets: lookups by address stay right after changes; deleting or moving many sends one update', () => {
@@ -74,6 +75,11 @@ test('AU-22: a stream resumed after Refresh link starts over when the quality ch
   const same = eng('1855000|720');
   assert.strictEqual(HlsDownload.prototype.tryResume.call(same), true, 'the same quality: continue');
   fs.closeSync(same._out);
+  // The master link expired and the saved playlist copy is used: the quality isn't known now, so the bytes are kept.
+  fs.writeFileSync(part, Buffer.alloc(100)); meta('1855000|720');
+  const fallback = eng(undefined);
+  assert.strictEqual(HlsDownload.prototype.tryResume.call(fallback), true, 'an unknown quality never wipes the part file');
+  fs.closeSync(fallback._out);
   // Joined tracks (DASH, or HLS with separate sound): the refreshed tracks must be the same quality too.
   const { MergeDownload } = require('../src/main/download/merge-dl');
   const tracks = (h) => [{ kind: 'video', variant: `${h}`, segments: [1, 2, 3] }, { kind: 'audio', variant: 'en', segments: [1, 2, 3] }];
