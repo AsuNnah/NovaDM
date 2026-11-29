@@ -164,7 +164,12 @@ class MediaRegistry extends EventEmitter {
       else this.notify(tabId);
       return existing;
     }
-    if (t.items.size >= MAX_ITEMS) return null;
+    if (t.items.size >= MAX_ITEMS) { // a feed or single-page site: the oldest item makes room, one not playing if any (AU-26)
+      const items = [...t.items.values()];
+      const old = items.find((x) => now - x.lastActivity >= PLAYING_WINDOW_MS) || items[0];
+      t.items.delete(old.id);
+      for (const [k, v] of t.byKey) if (v === old.id) t.byKey.delete(k);
+    }
     const item = this.newItem(t, {
       kind: c.kind, url: details.url, mime: c.mime, ext: c.ext, urlName: c.name, size: c.size, headers,
     }, now);

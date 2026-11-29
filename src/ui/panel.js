@@ -48,7 +48,15 @@ api.on('open-panel', (d) => {
 });
 api.on('close-panel', () => { current = null; });
 api.on('media', (d) => { mediaData = d; if (d.ytdlpAuto) ytdlpView = null; if (current === 'media') render(); });
-api.on('downloads', (d) => { dlData = d; if (current === 'downloads') render(); });
+// The list comes several times a second while downloads run: redrawing it under the user's hands wiped a link being
+// typed and lost clicks. While busy the update waits; it is drawn when the user lets go (AU-27).
+let pressed = false; let dlHeld = false;
+function busy() { const a = document.activeElement; return (!!a && a.tagName === 'INPUT' && !!a.value && content.contains(a)) || pressed; }
+function drawHeld() { if (dlHeld && !busy()) { dlHeld = false; if (current === 'downloads') render(); } }
+document.addEventListener('pointerdown', () => { pressed = true; }, true);
+document.addEventListener('pointerup', () => { pressed = false; setTimeout(drawHeld, 0); }, true); // after the click ran
+document.addEventListener('focusout', () => setTimeout(drawHeld, 0), true);
+api.on('downloads', (d) => { dlData = d; if (current !== 'downloads') return; if (busy()) dlHeld = true; else render(); });
 api.on('shields', (d) => { shieldsData = d; if (current === 'shields') render(); });
 api.on('addons', (d) => { addonsData = d; if (current === 'menu') render(); });
 api.call('addons.state').then((d) => { addonsData = d; }).catch(() => {});
@@ -209,8 +217,6 @@ const STAR_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" st
 const CLOCK_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
 
 function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
-function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
-function fmtSize(b) { if (!b || b < 0) return ''; const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; let n = b; while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; } return (n >= 10 || i === 0 ? Math.round(n) : n.toFixed(1)) + ' ' + u[i]; }
 function fmtDur(s) { if (!s) return ''; s = Math.round(s); const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); const x = s % 60; return (h ? h + 'h ' : '') + (h || m ? m + 'm ' : '') + (h ? '' : x + 's'); }
 function fmtSpeed(b) { return b > 0 ? fmtSize(b) + '/s' : ''; }
 
@@ -326,10 +332,10 @@ function renderDownloads() {
   // A private window lists its own downloads only.
   const list = (dlData.list || []).filter((d) => d.incognito || !document.documentElement.classList.contains('private'));
   if (!list.length) { content.append(el('div', 'empty', 'No downloads yet.')); }
-  for (const d of list) content.append(dlRow(d));
+  for (const d of list.slice(0, 30)) content.append(dlRow(d)); // the newest; Show all downloads has the rest
   const foot = el('div', 'foot');
   const input = el('input'); input.placeholder = 'Paste a link to download'; input.style.cssText = 'flex:1;height:28px;border-radius:7px;border:1px solid var(--line);background:var(--bg3);color:var(--fg);padding:0 9px;outline:none;';
-  input.onkeydown = (e) => { if (e.key === 'Enter' && input.value.trim()) { api.call('downloads.addUrl', { url: input.value.trim() }); input.value = ''; } };
+  input.onkeydown = (e) => { if (e.key === 'Enter' && input.value.trim()) { api.call('downloads.addUrl', { url: input.value.trim() }); input.value = ''; drawHeld(); } };
   foot.append(input);
   content.append(foot);
 }

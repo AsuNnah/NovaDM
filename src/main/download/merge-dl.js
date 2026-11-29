@@ -135,7 +135,8 @@ class MergeDownload extends EventEmitter {
     try { old = JSON.parse(fs.readFileSync(this.tracksPath, 'utf8')); } catch {}
     await this.resolveTracks();
     const fresh = this.tracks;
-    const same = Array.isArray(old) && old.length === fresh.length && old.every((o, i) => o.kind === fresh[i].kind && o.segments.length === fresh[i].segments.length);
+    const same = Array.isArray(old) && old.length === fresh.length && old.every((o, i) => o.kind === fresh[i].kind && o.segments.length === fresh[i].segments.length
+      && (o.variant === undefined || o.variant === fresh[i].variant)); // the same quality too (AU-22)
     if (!same) { try { fs.rmSync(this.metaPath, { force: true }); } catch {} }
   }
 
@@ -167,7 +168,7 @@ class MergeDownload extends EventEmitter {
           segments = w.segments; initSpec = w.initSpec; raw = w.raw;
         }
         const shifted = segments.map((x) => ({ url: x.url, range: x.range, time: (x.time || 0) + period.start, duration: x.duration || 0 }));
-        if (!def) def = { kind, container: 'fmp4', initSpec, raw, segments: [], label: rep.height ? `${rep.height}p` : rep.lang || kind };
+        if (!def) def = { kind, container: 'fmp4', initSpec, raw, segments: [], label: rep.height ? `${rep.height}p` : rep.lang || kind, variant: `${rep.id}|${rep.bandwidth}|${rep.height || 0}|${rep.lang || ''}` };
         def.segments.push(...shifted);
       }
       if (def) defs.push(def);
@@ -192,7 +193,7 @@ class MergeDownload extends EventEmitter {
       const s = dash.segmentsFor(rep);
       if (s.index || s.whole) throw new Error('This live stream type can’t be recorded');
       this.liveSrc.ids[kind] = rep.id;
-      defs.push({ kind, container: 'fmp4', initSpec: s.init, raw: false, label: rep.height ? `${rep.height}p` : rep.lang || kind, segments: s.segments.map((x) => ({ url: x.url, range: x.range, time: x.time + period.start, duration: x.duration })) });
+      defs.push({ kind, container: 'fmp4', initSpec: s.init, raw: false, label: rep.height ? `${rep.height}p` : rep.lang || kind, variant: `${rep.id}|${rep.bandwidth}|${rep.height || 0}|${rep.lang || ''}`, segments: s.segments.map((x) => ({ url: x.url, range: x.range, time: x.time + period.start, duration: x.duration })) });
     }
     // Start a few seconds before the live edge, at the same moment on every track.
     const edge = Math.min(...defs.filter((d) => d.segments.length).map((d) => { const l = d.segments[d.segments.length - 1]; return l.time + l.duration; }));
@@ -306,6 +307,7 @@ class MergeDownload extends EventEmitter {
 
   async resolveHls(src) {
     let videoUrl = src.url;
+    let videoVariant = ''; let audioVariant = ''; // which quality and sound track: compared after Refresh link (AU-22)
     let audioUrl = src.audioUrl || '';
     const r = await this.fetchText(src.url);
     let p = hls.parse(r.text, r.finalUrl || src.url);
@@ -315,11 +317,12 @@ class MergeDownload extends EventEmitter {
       const v = (src.height && variants.find((x) => x.resolution && x.resolution.height <= src.height)) || variants[0];
       if (!v) throw new Error('Empty master playlist');
       videoUrl = v.url;
+      videoVariant = `${v.bandwidth}|${v.resolution ? v.resolution.height : 0}`;
       if (!audioUrl && v.audioGroup) {
         const group = p.renditions.filter((x) => x.type === 'AUDIO' && x.groupId === v.audioGroup && x.url);
         const lang = (src.lang || '').toLowerCase();
         const a = (lang && group.find((x) => x.language.toLowerCase().startsWith(lang))) || group.find((x) => x.isDefault) || group[0];
-        if (a) audioUrl = a.url;
+        if (a) { audioUrl = a.url; audioVariant = `${a.groupId}|${a.language}|${a.name || ''}`; }
       }
       p = null;
     }
@@ -338,7 +341,7 @@ class MergeDownload extends EventEmitter {
         return seg;
       });
       const map = media.segments[0] && media.segments[0].map;
-      defs.push({ kind, container: map ? 'fmp4' : 'sniff', initSpec: map ? { url: map.url, range: map.range } : null, segments });
+      defs.push({ kind, container: map ? 'fmp4' : 'sniff', initSpec: map ? { url: map.url, range: map.range } : null, segments, variant: kind === 'video' ? videoVariant : audioVariant });
     }
     return defs;
   }

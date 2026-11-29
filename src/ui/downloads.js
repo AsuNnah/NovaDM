@@ -3,7 +3,6 @@ const api = window.novadmInternal;
 const $ = (id) => document.getElementById(id);
 
 let items = [];
-let summary = {};
 const state = { tab: 'all', cat: '', q: '' };
 const selected = new Set();
 const rows = new Map(); // id -> row element (updated in place)
@@ -17,12 +16,6 @@ const TABS = [
 const CATS = { video: 'Video', music: 'Music', images: 'Images', documents: 'Documents', archives: 'Archives', programs: 'Programs', other: 'Other' };
 
 // ---- formatting ----
-function fmtSize(b) {
-  if (!(b >= 0)) return '';
-  const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; let n = b;
-  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return (i === 0 ? n : n >= 100 ? Math.round(n) : n.toFixed(n >= 10 ? 1 : 2)) + ' ' + u[i];
-}
 function fmtDur(ms) {
   const s = Math.max(0, Math.round(ms / 1000));
   const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); const x = s % 60;
@@ -39,7 +32,6 @@ function fmtDate(t) {
   if (!t) return '—';
   return new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
-function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
 const SCAN_TEXT = {
   scanning: 'Scanning with Microsoft Defender…',
@@ -154,10 +146,11 @@ function makeRow(d) {
     <div class="acts"><button class="icon act" title=""></button><button class="icon more" title="More">${svg('more')}</button></div>`;
   const cb = el.querySelector('input');
   cb.onchange = () => { if (cb.checked) selected.add(d.id); else selected.delete(d.id); updateBulk(); el.classList.toggle('sel', cb.checked); };
-  el.querySelector('.name').onclick = () => { const cur = items.find((x) => x.id === d.id); if (cur && cur.state === 'done') api.call('downloads.openFile', { id: d.id }); };
+  el.querySelector('.name').onclick = (e) => { if (e.detail > 1) return; const cur = items.find((x) => x.id === d.id); if (cur && cur.state === 'done') api.call('downloads.openFile', { id: d.id }); };
   el.querySelector('.act').onclick = () => primaryAction(items.find((x) => x.id === d.id));
   el.querySelector('.more').onclick = (e) => { e.stopPropagation(); openMenu(e.currentTarget, items.find((x) => x.id === d.id)); };
-  el.ondblclick = (e) => { if (e.target.closest('button,input')) return; const cur = items.find((x) => x.id === d.id); if (cur && cur.state === 'done') api.call('downloads.openFile', { id: d.id }); };
+  el.ondblclick = (e) => { if (e.target.closest('button,input,.name')) return; // the name opened it on its first click (AU-15)
+    const cur = items.find((x) => x.id === d.id); if (cur && cur.state === 'done') api.call('downloads.openFile', { id: d.id }); };
   return el;
 }
 
@@ -490,13 +483,10 @@ $('bNone').onclick = () => { selected.clear(); renderAll(); };
 // ---- data ----
 function apply(data) {
   items = data.list || [];
-  summary = data.summary || {};
   renderAll();
 }
 
 if (api) {
   api.call('downloads.list').then(apply);
   api.on('downloads', apply);
-  // Running time / ETA text refreshes even without new data.
-  setInterval(() => { if (items.some((d) => d.state === 'downloading')) renderList(); }, 1000);
 }

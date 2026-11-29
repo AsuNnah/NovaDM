@@ -22,8 +22,15 @@ module.exports = async ({ app, browser, settings, ipc, chromeView, overlayView, 
     const base = `http://127.0.0.1:${site.address().port}/`;
 
     // 1. A new tab puts the cursor in the address bar.
+    const prevTab = browser.activeId;
     ipc['tabs.new']({});
-    await sleep(1500);
+    const t0 = Date.now(); result.waitedMs = {};
+    // The new tab is active and its page loaded (typing before that is lost), then the address bar has the cursor.
+    await until(() => { const a = browser.activeTab(); return a && a.id !== prevTab && a.wc && !a.wc.isLoading(); }, 8000);
+    await sleep(300); // the toolbar's own focus step after the load
+    // Wait for the address bar to have the cursor instead of a fixed time: a slow PC (the Windows VM) took longer.
+    await until(() => chromeView.webContents.isFocused() && ui("document.activeElement && document.activeElement.id === 'url'"), 8000);
+    result.waitedMs.focus = Date.now() - t0;
     result.newTabFocus = { windowForeground: !!(getWindow() && getWindow().isFocused()), toolbarFocused: chromeView.webContents.isFocused(), activeElement: await ui('document.activeElement.id') };
 
     // 2. Tab to search: "youtube", Tab, "lofi cats", Enter.
@@ -33,9 +40,10 @@ module.exports = async ({ app, browser, settings, ipc, chromeView, overlayView, 
     tab.wc.on('did-start-navigation', (d) => { if (d.isMainFrame) started.push(d.url); });
     typeIn(chromeView.webContents, 'youtube');
     result.tabHint = await until(() => ui("!document.getElementById('tab-hint').classList.contains('hidden') && document.getElementById('tab-hint').textContent"), 3000);
+    result.waitedMs.hint = Date.now() - t0;
     key(chromeView.webContents, 'Tab');
-    await sleep(200);
-    result.chip = await ui("document.getElementById('site-chip').textContent");
+    result.chip = await until(() => ui("document.getElementById('site-chip').textContent"), 3000);
+    result.waitedMs.chip = Date.now() - t0;
     typeIn(chromeView.webContents, 'lofi cats');
     key(chromeView.webContents, 'Enter');
     await until(() => started.length, 4000);
