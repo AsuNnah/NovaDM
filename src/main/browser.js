@@ -477,8 +477,28 @@ class Browser extends EventEmitter {
       if (ids.length) this.selectTab(ids[0]);
       return ids[0];
     }
-    const id = this.createTab({ url: last.url, lazy: true, background: true, title: last.title });
+    const win = last.win && last.win !== 'private' && this.groups[last.win] ? last.win : undefined; // its window if still open, else as before
+    let groupId = null;
+    if (last.group) {
+      // The group may be gone (this was its last tab) or already made again for another of its tabs.
+      const gid = (this._regrouped && this._regrouped.get(last.group.id)) || last.group.id;
+      const gwin = win || this.normalWindow();
+      groupId = this.inGroup(gwin, () => this.tabGroups.has(gid)) ? gid : this.restoreGroup(last.group, gwin);
+      if (groupId !== last.group.id) (this._regrouped || (this._regrouped = new Map())).set(last.group.id, groupId);
+    }
+    const id = this.createTab({ win: win || (last.group ? this.normalWindow() : undefined), url: last.url, lazy: true, background: true, title: last.title, pinned: !!last.pinned, groupId });
     this.tabs.get(id).saved = last.saved;
+    if (Number.isInteger(last.index)) {
+      this.inGroup(this.kindOf(this.tabs.get(id)), () => { // back at its old place (the end if fewer tabs are open now); pinned first, groups together
+        this.order.splice(this.order.indexOf(id), 1);
+        let at = Math.min(last.index, this.order.length);
+        const mates = groupId == null ? [] : this.order.map((x, i) => (this.tabs.get(x).groupId === groupId ? i : -1)).filter((i) => i >= 0);
+        if (mates.length) at = Math.max(mates[0], Math.min(at, mates[mates.length - 1] + 1)); // inside its group: no other tab moves
+        this.order.splice(at, 0, id);
+        this.tidyOrder();
+      });
+    }
+    if (win && win !== this.cur && this.focusWindow) this.focusWindow(win); // back in another window: show that window
     this.selectTab(id);
     return id;
   }
@@ -704,7 +724,10 @@ class Browser extends EventEmitter {
     if (!tab.incognito && !this.groups[this.cur].closing && /^(https?|novadm):/i.test(tab.url || '')) {
       let saved = tab.saved;
       try { if (tab.wc) saved = { entries: tab.wc.navigationHistory.getAllEntries(), index: tab.wc.navigationHistory.getActiveIndex() }; } catch {}
-      this.rememberClosed({ url: tab.url, title: tab.title, saved });
+      // Where it was, so Ctrl+Shift+T puts it back there: its place, window, pin and group (the group itself too, in
+      // case this was its last tab and the group goes now).
+      const group = tab.groupId != null && this.tabGroups.get(tab.groupId);
+      this.rememberClosed({ url: tab.url, title: tab.title, saved, win: this.kindOf(tab), index: idx, pinned: tab.pinned, group: group ? { ...group } : null });
     }
     if (tab.view) { try { if (this.parentView) this.parentView.removeChildView(tab.view); } catch {} }
     if (tab.wc) { try { tab.wc.close(); } catch {} }

@@ -429,9 +429,8 @@ function showUpdate(d) {
   $('update-pill').title = u ? `NovaDM ${u.version} ${updateReady ? 'is ready: click to restart and update' : 'is available'}` : '';
 }
 api.on('addons', showUpdate);
-call('addons.state').then(showUpdate).catch(() => {});
 $('update-pill').onclick = () => { if (updateReady) call('update.install'); else togglePanel('menu'); };
-call('addons.state').then(showAddons).catch(() => {});
+call('addons.state').then((d) => { showUpdate(d); showAddons(d); }).catch(() => {});
 
 function setBadge(id, n, gray) {
   const b = $(id);

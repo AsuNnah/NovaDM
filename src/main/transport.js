@@ -8,7 +8,6 @@
 // Both return the same connection shape as net.open(): { res, status, headers, finalUrl, abort }.
 const { capSize } = require('./housekeeping');
 const tls = require('tls');
-const { Readable } = require('stream');
 const net = require('./net');
 
 let undici = null;
@@ -243,10 +242,5 @@ class Transport {
 
 function refused() { return Object.assign(new Error('Not fetched: a page on the internet asked for an address on this PC or a private network'), { code: 'NOVADM_GUARD' }); }
 
-function isRefusal(err) {
-  const code = (err && (err.code || (err.cause && err.cause.code))) || '';
-  return /CERT|SELF_SIGNED|UNABLE_TO|ERR_TLS|EPROTO|ECONNRESET|NOVADM_SOCKS|UND_ERR_SOCKET|HPE_/i.test(code)
-    || /certificate|handshake|SOCKS/i.test(String(err && err.message));
-}
 
-module.exports = { Transport, isRefusal, Readable };
+module.exports = { Transport };

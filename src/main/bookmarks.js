@@ -91,7 +91,11 @@ class Bookmarks extends EventEmitter {
   get items() { return this.nodes.filter((n) => n.type === 'url'); }
   list() { return this.items.slice(); }
   node(id) { return this.nodes.find((n) => n.id === id) || null; }
-  find(url) { return this.items.find((b) => b.url === url) || null; }
+  find(url) {
+    // Asked for every tab on each tab-list update: a map, rebuilt after a change (AU-19).
+    if (!this._byUrl) { this._byUrl = new Map(); for (const b of this.items) if (!this._byUrl.has(b.url)) this._byUrl.set(b.url, b); }
+    return this._byUrl.get(url) || null;
+  }
   has(url) { return !!this.find(url); }
   children(parent) { return this.nodes.filter((n) => n.parent === parent); }
   isContainer(id) { return ROOTS.includes(id) || (this.node(id) || {}).type === 'folder'; }
@@ -162,11 +166,11 @@ class Bookmarks extends EventEmitter {
     const set = new Set(ids);
     const under = (n) => { for (let p = this.node(n.parent); p; p = this.node(p.parent)) if (set.has(p.id)) return true; return false; };
     let moved = 0;
-    for (const id of ids) { const n = this.node(id); if (n && !under(n) && this.move(id, parent, 1e9)) moved++; }
+    this.batch(() => { for (const id of ids) { const n = this.node(id); if (n && !under(n) && this.move(id, parent, 1e9)) moved++; } });
     return moved;
   }
 
-  removeMany(ids) { for (const id of ids) this.remove(id); }
+  removeMany(ids) { this.remove(ids); }
 
   /** The bookmarks in these nodes (folders count with everything inside), without repeats. */
   urlsOf(ids) {
@@ -175,8 +179,9 @@ class Bookmarks extends EventEmitter {
     return [...out.values()];
   }
 
+  /** One node or a list of them, with everything inside folders. */
   remove(id) {
-    const gone = new Set([id]);
+    const gone = new Set([].concat(id));
     for (let grew = true; grew;) { grew = false; for (const n of this.nodes) if (!gone.has(n.id) && gone.has(n.parent)) { gone.add(n.id); grew = true; } }
     const before = this.nodes.length;
     this.store.data.nodes = this.nodes.filter((n) => !gone.has(n.id));
@@ -232,7 +237,17 @@ class Bookmarks extends EventEmitter {
       + '</DL><p>\n';
   }
 
-  changed() { this.store.save(500); this.emit('changed'); }
+  changed() {
+    this._byUrl = null;
+    if (this._batching) { this._batched = true; return; }
+    this.store.save(500); this.emit('changed');
+  }
+
+  /** Changes made in fn() go out as one update (moving many bookmarks). */
+  batch(fn) {
+    this._batching = true;
+    try { return fn(); } finally { this._batching = false; if (this._batched) { this._batched = false; this.changed(); } }
+  }
   flush() { this.store.flush(); }
 }
 

@@ -117,13 +117,6 @@ function uniquePath(p, reserved = new Set()) {
   return path.join(dir, `${base} ${Date.now()}${ext}`);
 }
 
-function headerValue(headers, name) {
-  if (!headers) return '';
-  const key = Object.keys(headers).find((k) => k.toLowerCase() === name);
-  if (!key) return '';
-  const v = headers[key];
-  return Array.isArray(v) ? String(v[0] ?? '') : String(v ?? '');
-}
 
 function hostOf(u) {
   try { return new URL(u).hostname.toLowerCase(); } catch { return ''; }
@@ -200,8 +193,17 @@ function hashKind(hex) {
   return { 32: 'md5', 40: 'sha1', 64: 'sha256', 128: 'sha512' }[h.length] || '';
 }
 
+/** A Retry-After header (seconds or a date) as a wait in ms, at most 2 minutes. */
+function retryAfterMs(v) {
+  if (!v) return 0;
+  const n = Number(v);
+  if (Number.isFinite(n)) return Math.min(120000, n * 1000);
+  const t = Date.parse(v);
+  return Number.isFinite(t) ? Math.min(120000, Math.max(0, t - Date.now())) : 0;
+}
+
 module.exports = {
   CATEGORIES, CATEGORY_LABELS, MIME_EXT, extOf, categoryOf, sanitizeFilename, filenameFromDisposition,
-  filenameFromUrl, ensureExt, uniquePath, headerValue, hostOf, siteOf, menuText, delay, uid,
+  filenameFromUrl, ensureExt, uniquePath, hostOf, retryAfterMs, siteOf, menuText, delay, uid,
   extractLinks, expandPattern, hashKind,
 };

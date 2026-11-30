@@ -15,6 +15,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const net = require('../net');
+const { retryAfterMs } = require('../util');
+const { readAll } = require('./merge-dl'); // the same reader, speed limits included
 const hls = require('../media/hls');
 const diagnostics = require('../diagnostics');
 const { TsToMp4 } = require('../media/transmux');
@@ -160,6 +162,7 @@ class HlsDownload extends EventEmitter {
 
   async loadPlaylist() {
     let p;
+    this._variant = undefined; // known only from a master playlist read now, or from the saved copy
     try {
       const r = await this.fetchText(this.playlistUrl);
       p = hls.parse(r.text, r.finalUrl || this.playlistUrl);
@@ -167,6 +170,7 @@ class HlsDownload extends EventEmitter {
       if (p.type === 'master') {
         if (!p.variants.length) throw new Error('Empty master playlist');
         const best = p.variants[0];
+        this._variant = `${best.bandwidth}|${best.resolution ? best.resolution.height : 0}`; // saved with the progress (AU-22)
         if (best.audioSeparate) {
           const e = new Error('The sound is a separate stream');
           e.code = 'NEEDS_MERGE';
@@ -176,7 +180,7 @@ class HlsDownload extends EventEmitter {
         p = hls.parse(r2.text, r2.finalUrl || best.url);
         media = { text: r2.text, url: r2.finalUrl || best.url };
       }
-      this.mediaPlaylist = media;
+      this.mediaPlaylist = { ...media, variant: this._variant };
     } catch (err) {
       if (err.code === 'NEEDS_MERGE') throw err;
       // The playlist link may have expired since the download started: continue from the saved copy.
@@ -184,6 +188,7 @@ class HlsDownload extends EventEmitter {
       if (!saved) throw err;
       p = hls.parse(saved.text, saved.url);
       this.mediaPlaylist = saved;
+      this._variant = saved.variant; // undefined in a copy saved by 1.8.3 or earlier
     }
     if (p.type !== 'media') throw new Error('Not a media playlist');
     if (p.encryption === 'drm') throw new Error('Stream is DRM-protected and cannot be downloaded');
@@ -264,6 +269,8 @@ class HlsDownload extends EventEmitter {
     let m;
     try { m = JSON.parse(fs.readFileSync(this.metaPath, 'utf8')); } catch { return false; }
     if (!m || m.v !== 1 || this.live || m.totalSegments !== this.totalSegments || !(m.nextWrite > 0)) return false;
+    // Another quality with the same number of parts (after Refresh link): its bytes don't fit the ones written (AU-22).
+    if (m.variant !== undefined && this._variant !== undefined && m.variant !== this._variant) return false; // unknown: keep the bytes
     // Keys saved earlier: the key link may have expired (or now needs a login) since then.
     for (const [url, hex] of Object.entries(m.keys || {})) {
       if (/^[0-9a-f]{32}$/i.test(hex)) this._keyCache.set(url, Buffer.from(hex, 'hex'));
@@ -297,7 +304,7 @@ class HlsDownload extends EventEmitter {
       const tmp = this.metaPath + '.tmp';
       fs.writeFileSync(tmp, JSON.stringify({
         v: 1, nextWrite: this._nextWrite, writtenBytes: this.writtenBytes, container: this._container,
-        mapWritten: this._mapWritten, totalSegments: this.totalSegments, keys,
+        mapWritten: this._mapWritten, totalSegments: this.totalSegments, keys, variant: this._variant, // left out when unknown
       }));
       fs.renameSync(tmp, this.metaPath);
     } catch {}
@@ -470,7 +477,10 @@ class HlsDownload extends EventEmitter {
       err.retryAfter = retryAfterMs(conn.headers && conn.headers['retry-after']);
       throw err;
     }
-    return this.readLimited(conn);
+    return readAll(conn, {
+      limiter: this.limiter, taskLimiter: this.taskLimiter, timeoutMs: this.timeoutMs, stopping: () => this._stopping,
+      onBytes: (n) => { this.receivedBytes += n; this.sample(n); this.emitUpdate(); },
+    });
   }
 
   // Browser stack by default; the direct transport once more than 6 parallel fetches are wanted from
@@ -481,47 +491,6 @@ class HlsDownload extends EventEmitter {
     if (!t) return net.open(url, opts);
     const direct = t.useDirect(url) && (t.mode() === 'direct' || (this.httpMajor === 1 && this.target > BROWSER_H1_CAP));
     return t.open(url, { ...opts, direct });
-  }
-
-  // Read a whole response. Chunks are taken in order and the speed limit may make them wait; 'end'
-  // can arrive while the last one is still waiting, so it is handled after it (no truncated segments).
-  readLimited(conn) {
-    return new Promise((resolve, reject) => {
-      const chunks = [];
-      let finished = false;
-      const finish = (err, value) => { if (finished) return; finished = true; clearTimeout(idle); if (err) reject(err); else resolve(value); };
-      const stall = () => { conn.abort(); finish(new Error('stalled')); };
-      let idle = setTimeout(stall, this.timeoutMs);
-      let chain = Promise.resolve();
-      const limited = !!(this.limiter || this.taskLimiter);
-      const take = async (chunk) => {
-        let off = 0;
-        while (off < chunk.length) {
-          let n = Math.min(chunk.length - off, 64 * 1024);
-          if (this.limiter) n = await this.limiter.take(n);
-          if (this.taskLimiter) n = await this.taskLimiter.take(n);
-          off += n;
-        }
-      };
-      const keep = (chunk) => {
-        clearTimeout(idle); idle = setTimeout(stall, this.timeoutMs);
-        chunks.push(chunk);
-        this.receivedBytes += chunk.length;
-        this.sample(chunk.length);
-        this.emitUpdate();
-      };
-      conn.res.on('data', (chunk) => {
-        if (finished) return;
-        if (this._stopping) { conn.abort(); return; }
-        if (!limited) return keep(chunk);
-        conn.res.pause();
-        chain = chain.then(() => take(chunk)).then(() => { if (finished) return; keep(chunk); conn.res.resume(); }, (e) => finish(e));
-      });
-      const after = (fn) => { chain = chain.then(fn, fn); };
-      conn.res.on('end', () => after(() => finish(null, Buffer.concat(chunks))));
-      conn.res.on('error', (e) => after(() => finish(e)));
-      conn.res.on('aborted', () => after(() => finish(new Error('aborted'))));
-    });
   }
 
   async decrypt(seg, data) {
@@ -765,12 +734,5 @@ class HlsDownload extends EventEmitter {
   }
 }
 
-function retryAfterMs(v) {
-  if (!v) return 0;
-  const n = Number(v);
-  if (Number.isFinite(n)) return Math.min(120000, n * 1000);
-  const t = Date.parse(v);
-  return Number.isFinite(t) ? Math.min(120000, Math.max(0, t - Date.now())) : 0;
-}
 
 module.exports = { HlsDownload };

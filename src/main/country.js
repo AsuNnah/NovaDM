@@ -71,6 +71,9 @@ function activeProfile(settings) {
   return id ? (settings.get('proxyProfiles') || []).find((p) => p.id === id) || null : null;
 }
 
+/** A profile is switched on, even one that no longer exists: everything then fails closed (SEC-111, AU-29). */
+function profileOn(settings) { return !!settings.get('proxyProfile'); }
+
 /** "de-DE" -> "de-DE,de": the language list for one chosen language (Chromium adds the q= weights itself). */
 function acceptLanguage(lang) {
   const base = lang.split('-')[0];
@@ -142,7 +145,7 @@ async function emulateNow(wc, profile) {
   }
 }
 
-module.exports = { COUNTRIES, TYPES, cleanProfiles, validTimeZone, activeProfile, acceptLanguage, emulate, setUaHints };
+module.exports = { COUNTRIES, TYPES, cleanProfiles, validTimeZone, activeProfile, profileOn, acceptLanguage, emulate, setUaHints };
 
 /** Cloudflare's /cdn-cgi/trace answer ("ip=…\nloc=…") -> { ip, country }. */
 function parseTrace(text) {

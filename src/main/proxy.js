@@ -4,13 +4,13 @@
 // it up through session.resolveProxy(). The password is kept encrypted with Windows' DPAPI
 // (Electron safeStorage), never in plain text.
 const { safeStorage } = require('electron');
-const { activeProfile } = require('./country');
+const { activeProfile, profileOn } = require('./country');
 
 const TYPES = ['http', 'https', 'socks4', 'socks5'];
 
 function proxyConfig(s) {
   // A country profile (SEC-111): only its proxy, never a direct connection, not even when the profile is missing.
-  if (s.get('proxyProfile')) {
+  if (profileOn(s)) {
     const p = activeProfile(s);
     return { mode: 'fixed_servers', proxyRules: p ? `${p.type}://${p.server}` : 'http://127.0.0.1:9', proxyBypassRules: '' };
   }
@@ -72,9 +72,11 @@ function proxyCredentials(settings) {
 }
 
 /** For programs NovaDM starts (yt-dlp): the profile's proxy as environment variables, or null with no profile on. */
+const DEAD = 'http://127.0.0.1:9'; // nothing listens there: a missing profile reaches nothing
 function profileProxyEnv(settings) {
+  if (!profileOn(settings)) return null;
   const p = activeProfile(settings);
-  if (!p) return null;
+  if (!p) return { http_proxy: DEAD, https_proxy: DEAD, HTTP_PROXY: DEAD, HTTPS_PROXY: DEAD, no_proxy: '', NO_PROXY: '' };
   const auth = p.user ? `${encodeURIComponent(p.user)}:${encodeURIComponent(decryptedPassword(p.passEnc))}@` : '';
   const u = `${p.type === 'socks5' ? 'socks5h' : p.type}://${auth}${p.server}`; // socks5h: names resolved at the proxy
   return { http_proxy: u, https_proxy: u, HTTP_PROXY: u, HTTPS_PROXY: u, no_proxy: '', NO_PROXY: '' };

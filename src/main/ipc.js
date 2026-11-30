@@ -20,6 +20,7 @@ const addonVulns = require('./addon-vulns');
 const { canAutoUpdate, createUpdater } = require('./updater');
 const net = require('./net');
 const privateSites = require('./private-sites');
+const { addonHandlers } = require('./addons-ipc');
 
 const GRAB_CATEGORY = { image: 'images', video: 'video', audio: 'music', document: 'documents', archive: 'archives', program: 'programs' };
 
@@ -80,6 +81,7 @@ function registerIpc(ctx) {
   }
 
   const handlers = {
+    ...addonHandlers(getManagers, dialog), // Settings → Add-ons: yt-dlp, FFmpeg, aria2
     // ---- window ----
     'window.minimize': () => getManagers().win.minimize(),
     'window.maximizeToggle': () => { const w = getManagers().win; w.isMaximized() ? w.unmaximize() : w.maximize(); return w.isMaximized(); },
@@ -138,19 +140,6 @@ function registerIpc(ctx) {
       if (!c) return { ok: false };
       return getManagers().addFlow.request({ ...c.spec, tabId: ytdlpChoices.tabId, incognito: ytdlpChoices.incognito }, { origin: 'media' });
     },
-    'ytdlp.status': () => getManagers().ytdlp.status(),
-    'ytdlp.install': async () => {
-      const { ytdlp, browser } = getManagers();
-      const push = (p) => { for (const t of browser.internalTabs('settings')) t.wc.send('novadm:internal-event', 'ytdlp', p); };
-      try { const st = await ytdlp.install(push); return { ok: true, status: st }; } catch (e) { push({ phase: 'error', error: e.message }); return { ok: false, error: e.message }; }
-    },
-    'ytdlp.uninstall': () => { getManagers().ytdlp.uninstall(); getManagers().settings.set({ ytdlpPath: '' }); return getManagers().ytdlp.status(); },
-    'ytdlp.choose': async () => {
-      const { win, settings, ytdlp } = getManagers();
-      const r = await dialog.showOpenDialog(win, { title: 'Choose yt-dlp.exe', properties: ['openFile'], filters: [{ name: 'yt-dlp', extensions: ['exe'] }] });
-      if (!r.canceled && r.filePaths[0]) settings.set({ ytdlpPath: r.filePaths[0] });
-      return ytdlp.status();
-    },
     'media.clear': () => { const b = getManagers().browser; getManagers().media.clear(b.activeId); sendMediaState(); },
     'media.remove': (a) => { const b = getManagers().browser; getManagers().media.remove(b.activeId, a.id); sendMediaState(); },
 
@@ -200,34 +189,7 @@ function registerIpc(ctx) {
       return { ok: true };
     },
     'downloads.stopSeeding': async (a) => { await getManagers().downloads.stopSeeding(a.id); return { ok: true }; },
-    'torrents.status': () => getManagers().aria2.status(),
-    'torrents.install': async () => {
-      const { aria2, browser } = getManagers();
-      const push = (p) => { for (const t of browser.internalTabs('settings')) t.wc.send('novadm:internal-event', 'aria2', p); };
-      try { const st = await aria2.install(push); return { ok: true, status: st }; } catch (e) { push({ phase: 'error', error: e.message }); return { ok: false, error: e.message }; }
-    },
-    'torrents.uninstall': () => { getManagers().aria2.uninstall(); getManagers().settings.set({ aria2Path: '' }); return getManagers().aria2.status(); },
-    'torrents.choose': async () => {
-      const { win, settings, aria2 } = getManagers();
-      const r = await dialog.showOpenDialog(win, { title: 'Choose aria2c.exe', properties: ['openFile'], filters: [{ name: 'aria2', extensions: ['exe'] }] });
-      if (!r.canceled && r.filePaths[0]) settings.set({ aria2Path: r.filePaths[0] });
-      return aria2.status();
-    },
 
-    // ---- FFmpeg (Settings → Add-ons) ----
-    'ffmpeg.status': () => getManagers().ffmpeg.status(),
-    'ffmpeg.install': async (args) => {
-      const { ffmpeg, browser } = getManagers();
-      const push = (p) => { for (const t of browser.internalTabs('settings')) t.wc.send('novadm:internal-event', 'ffmpeg', p); };
-      try { const st = await ffmpeg.install(push, { newest: !!(args && args.newest) }); return { ok: true, status: st }; } catch (e) { push({ phase: 'error', error: e.message }); return { ok: false, error: e.message }; }
-    },
-    'ffmpeg.uninstall': () => { getManagers().ffmpeg.uninstall(); getManagers().settings.set({ ffmpegPath: '' }); return getManagers().ffmpeg.status(); },
-    'ffmpeg.choose': async () => {
-      const { win, settings, ffmpeg } = getManagers();
-      const r = await dialog.showOpenDialog(win, { title: 'Choose ffmpeg.exe', properties: ['openFile'], filters: [{ name: 'FFmpeg', extensions: ['exe'] }] });
-      if (!r.canceled && r.filePaths[0]) settings.set({ ffmpegPath: r.filePaths[0] });
-      return ffmpeg.status();
-    },
     'downloads.cancel': (a) => getManagers().downloads.cancel(a.id, a.deleteFile !== false),
     'downloads.remove': (a) => getManagers().downloads.remove(a.id),
     'downloads.clearCompleted': () => getManagers().downloads.clearCompleted(),

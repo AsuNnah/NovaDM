@@ -14,6 +14,7 @@ const path = require('path');
 const { EventEmitter } = require('events');
 const net = require('../net');
 const util = require('../util');
+const { retryAfterMs } = util;
 const { HttpError } = net;
 
 const MIN_PART = 512 * 1024; // smallest piece worth giving to another connection
@@ -722,13 +723,6 @@ class HttpDownload extends EventEmitter {
   }
 }
 
-function retryAfterMs(v) {
-  if (!v) return 0;
-  const n = Number(v);
-  if (Number.isFinite(n)) return Math.min(120000, n * 1000);
-  const t = Date.parse(v);
-  return Number.isFinite(t) ? Math.min(120000, Math.max(0, t - Date.now())) : 0;
-}
 
 // 401/403/404/410 after data was received usually means the download link expired.
 function classifyFatal(err, received) {
@@ -740,4 +734,4 @@ function classifyFatal(err, received) {
   return err;
 }
 
-module.exports = { HttpDownload, MIN_PART, retryAfterMs };
+module.exports = { HttpDownload, MIN_PART };
