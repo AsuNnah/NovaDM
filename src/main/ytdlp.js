@@ -34,8 +34,10 @@ function netscapeCookies(cookies) {
   return lines.join('\n') + '\n';
 }
 
-const hasV = (f) => f.vcodec && f.vcodec !== 'none';
-const hasA = (f) => f.acodec && f.acodec !== 'none';
+// Neither codec known (a direct link to the file itself): like yt-dlp, take it as picture and sound together.
+const unknownCodecs = (f) => f.vcodec == null && f.acodec == null;
+const hasV = (f) => unknownCodecs(f) || (f.vcodec && f.vcodec !== 'none');
+const hasA = (f) => unknownCodecs(f) || (f.acodec && f.acodec !== 'none');
 const isHls = (f) => /m3u8/.test(f.protocol || '');
 const isPlain = (f) => /^https?$/.test(f.protocol || '');
 const sizeOf = (f) => f.filesize || f.filesize_approx || 0;
@@ -45,7 +47,7 @@ const sizeOf = (f) => f.filesize || f.filesize_approx || 0;
  * spec is a NovaDM download spec: http, hls, or merge (separate video + audio files).
  */
 function choicesFrom(info) {
-  const formats = (info.formats || []).filter((f) => f.url && !/^(mhtml|f4m|ism|rtmp)/.test(f.protocol || '') && !(f.has_drm));
+  const formats = (info.formats || (info.url ? [info] : [])).filter((f) => f.url && !/^(mhtml|f4m|ism|rtmp)/.test(f.protocol || '') && !(f.has_drm));
   const headersOf = (f) => {
     const h = {};
     for (const [k, v] of Object.entries(f.http_headers || {})) if (typeof v === 'string' && !/^(user-agent|accept|accept-language|sec-)/i.test(k)) h[k.toLowerCase()] = v;

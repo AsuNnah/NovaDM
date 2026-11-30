@@ -40,3 +40,27 @@ test('an update keeps the replaced copy with its version; go back restores it; r
   assert.throws(() => restorePrevious(dir), /No earlier copy/);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('yt-dlp on a direct video link (no codec fields) still offers it', () => {
+  const { choicesFrom } = require('../src/main/ytdlp');
+  // What yt-dlp's generic extractor prints for an address that is the video file itself.
+  const info = { title: 'clip', webpage_url: 'http://127.0.0.1:1/clip.mp4', formats: [{ format_id: 'mp4', url: 'http://127.0.0.1:1/clip.mp4', ext: 'mp4', protocol: 'http', vcodec: null, acodec: null }] };
+  assert.strictEqual(choicesFrom(info).choices.length, 1);
+  assert.strictEqual(choicesFrom({ title: 'clip', url: info.formats[0].url, ext: 'mp4', protocol: 'http' }).choices.length, 1, 'no formats list: the info itself is the one format');
+  // Known codecs still count as before: a sound-only format is not offered as a full video.
+  const audio = choicesFrom({ title: 'a', formats: [{ url: 'http://x/a.m4a', ext: 'm4a', protocol: 'https', vcodec: 'none', acodec: 'mp4a.40.2' }] }).choices;
+  assert.ok(audio.every((c) => !/^\d+p|Best/.test(c.label)), JSON.stringify(audio.map((c) => c.label)));
+});
+
+test('go back leaves no half-deleted folder behind', () => {
+  const fs2 = require('fs'); const p2 = require('path'); const os2 = require('os');
+  const root = fs2.mkdtempSync(p2.join(os2.tmpdir(), 'novadm-prev2-'));
+  const dir = p2.join(root, 'ffmpeg');
+  fs2.mkdirSync(p2.join(dir, 'bin'), { recursive: true }); fs2.writeFileSync(p2.join(dir, 'bin', 'ffmpeg.exe'), 'old');
+  keepPrevious(dir, '9.0');
+  fs2.mkdirSync(p2.join(dir, 'bin'), { recursive: true }); fs2.writeFileSync(p2.join(dir, 'bin', 'ffmpeg.exe'), 'new');
+  restorePrevious(dir);
+  assert.strictEqual(fs2.readFileSync(p2.join(dir, 'bin', 'ffmpeg.exe'), 'utf8'), 'old');
+  assert.deepStrictEqual(fs2.readdirSync(root), ['ffmpeg'], 'no .old or .previous left');
+  fs2.rmSync(root, { recursive: true, force: true });
+});

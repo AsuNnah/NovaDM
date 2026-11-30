@@ -83,10 +83,13 @@ module.exports = async ({ app, downloads, settings, ipc, ffmpeg, ytdlp }) => {
 
     // 5. Go back (TD-012) on a real copy: install yt-dlp again (an "update"), then go back to the kept copy.
     await step('goBack', async () => {
+      const own = path.join(app.getPath('userData'), 'tools', 'yt-dlp');
+      fs.writeFileSync(path.join(own, 'marker.txt'), 'the copy before the update'); // the update replaces the folder
       const up = await ipc['ytdlp.install']();
+      const markerGoneAfterUpdate = !fs.existsSync(path.join(own, 'marker.txt'));
       const kept = up && up.status ? up.status.previous : undefined;
       const back = await ipc['ytdlp.restore']();
-      return { keptVersion: kept, installed: back.installed, versionAfter: back.version, previousAfter: back.previous };
+      return { keptVersion: kept, markerGoneAfterUpdate, oldCopyBack: fs.existsSync(path.join(own, 'marker.txt')), installed: back.installed, versionAfter: back.version, previousAfter: back.previous };
     });
   } finally {
     server.close();
@@ -96,7 +99,7 @@ module.exports = async ({ app, downloads, settings, ipc, ffmpeg, ytdlp }) => {
     && r.ffmpeg.versionRead && r.ffmpeg.merged && r.ffmpeg.progressSeen
     && r.ytdlp.choices > 0
     && r.aria2.state === 'done' && r.aria2.sameBytes
-    && r.goBack.keptVersion && r.goBack.installed && r.goBack.versionAfter === r.goBack.keptVersion && r.goBack.previousAfter === null);
+    && r.goBack.keptVersion && r.goBack.markerGoneAfterUpdate && r.goBack.oldCopyBack && r.goBack.installed && r.goBack.versionAfter === r.goBack.keptVersion && r.goBack.previousAfter === null);
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(0);
 };

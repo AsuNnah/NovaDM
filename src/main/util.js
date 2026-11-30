@@ -219,9 +219,12 @@ function previousVersion(dir) {
 /** Put the kept copy back in place of the current one. */
 function restorePrevious(dir) {
   if (!fs.existsSync(dir + PREV)) throw new Error('No earlier copy is kept');
-  fs.rmSync(dir, { recursive: true, force: true });
+  const aside = dir + '.old';
+  fs.rmSync(aside, { recursive: true, force: true });
+  if (fs.existsSync(dir)) fs.renameSync(dir, aside); // a running exe makes this fail before anything is deleted
   fs.renameSync(dir + PREV, dir);
   fs.rmSync(require('path').join(dir, 'previous.json'), { force: true });
+  fs.rmSync(aside, { recursive: true, force: true });
 }
 
 module.exports = {

@@ -79,7 +79,8 @@ const until = async (fn, ms = 15000) => { const t0 = Date.now(); while (Date.now
     await sleep(500);
     await cdp('Runtime.evaluate', { expression: "document.querySelector('a').click()" }, ps);
     result.downloadIntercepted = !!(await until(() => sent.some((b) => b.url === `${base}/file.zip`), 15000));
-    result.keptOutOfBrowser = !fs.existsSync(path.join(profile, 'file.zip'));
+    await sleep(2000); // a download Chrome kept would be on disk by now (finished or .crdownload)
+    result.keptOutOfBrowser = !fs.readdirSync(profile).some((f) => /file\.zip|\.crdownload$/i.test(f));
   } catch (e) {
     result.error = e.message;
   } finally {
