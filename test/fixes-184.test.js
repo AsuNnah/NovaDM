@@ -111,10 +111,10 @@ test('TD-010: one set of add-on handlers for yt-dlp, FFmpeg and aria2, from one 
   const dialog = { showOpenDialog: async () => ({ canceled: false, filePaths: ['C:\\tools\\x.exe'] }) };
   const h = addonHandlers(() => m, dialog);
   for (const p of ['ytdlp', 'ffmpeg', 'torrents']) for (const k of ['status', 'install', 'uninstall', 'choose']) assert.strictEqual(typeof h[`${p}.${k}`], 'function', `${p}.${k}`);
-  assert.deepStrictEqual(await h['ffmpeg.install']({ newest: true }), { ok: true, status: { name: 'ffmpeg' } });
+  assert.deepStrictEqual(await h['ffmpeg.install']({ newest: true }), { ok: true, status: { name: 'ffmpeg', previous: null } });
   assert.ok(calls.includes('install ffmpeg {"newest":true}'));
   assert.deepStrictEqual(sent, ['ffmpeg'], 'progress goes to the Settings page under the add-on\'s name');
-  h['torrents.uninstall']();
+  await h['torrents.uninstall']();
   assert.strictEqual(store.aria2Path, '');
   await h['ytdlp.choose']();
   assert.strictEqual(store.ytdlpPath, 'C:\\tools\\x.exe');

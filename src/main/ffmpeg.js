@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const { keepPrevious } = require('./util');
 const { execFile, spawn } = require('child_process');
 
 const RELEASE = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/';
@@ -53,6 +54,9 @@ class FFmpeg {
     const own = path.join(this.dir, 'bin', 'ffmpeg.exe');
     return fs.existsSync(own) ? own : '';
   }
+
+  /** The version of NovaDM's own copy ('' when the user's own copy is in use: its version says nothing about ours). */
+  async ownVersion() { const st = await this.status(); return st.custom ? '' : st.version || ''; }
 
   available() { return !!(this.runner || this.exe()); }
 
@@ -102,7 +106,7 @@ class FFmpeg {
         await new Promise((resolve, reject) => execFile(tar, ['-xf', zip, '-C', out], { windowsHide: true, timeout: 300000 }, (err) => (err ? reject(new Error('Could not unpack FFmpeg: ' + err.message)) : resolve())));
         const top = fs.readdirSync(out).map((d) => path.join(out, d)).find((d) => fs.existsSync(path.join(d, 'bin', 'ffmpeg.exe')));
         if (!top) throw new Error('ffmpeg.exe was not in the download');
-        fs.rmSync(this.dir, { recursive: true, force: true });
+        keepPrevious(this.dir, await this.ownVersion()); // TD-012: the replaced copy stays for "Go back"
         fs.mkdirSync(path.dirname(this.dir), { recursive: true });
         fs.cpSync(path.join(top, 'bin'), path.join(this.dir, 'bin'), { recursive: true });
         for (const f of ['LICENSE.txt']) { try { fs.copyFileSync(path.join(top, f), path.join(this.dir, f)); } catch {} }

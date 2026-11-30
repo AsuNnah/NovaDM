@@ -223,6 +223,16 @@ function renderFfmpeg(st) {
   $('ffInstall').hidden = !!st.installed && !st.custom;
   $('ffInstall').textContent = st.installed ? 'Install NovaDM\'s copy' : 'Install';
   $('ffRemove').hidden = !st.installed;
+  showGoBack($('ffBack'), st);
+}
+
+// TD-012: after an update, the copy it replaced is kept; this button puts it back (a broken new build has a way back).
+function showGoBack(btn, st) {
+  btn.hidden = st.previous == null || !!st.custom;
+  btn.textContent = st.previous ? `Go back to ${st.previous}` : 'Go back to the earlier copy';
+}
+async function goBack(name, statusEl, render) {
+  try { render(await bridge.call(`${name}.restore`)); } catch (e) { statusEl.textContent = `Could not go back: ${e.message}`; statusEl.className = 'status warn'; }
 }
 
 async function initFfmpeg() {
@@ -248,6 +258,7 @@ async function initFfmpeg() {
   };
   $('ffChoose').onclick = async () => renderFfmpeg(await bridge.call('ffmpeg.choose'));
   $('ffRemove').onclick = async () => renderFfmpeg(await bridge.call('ffmpeg.uninstall'));
+  $('ffBack').onclick = () => goBack('ffmpeg', $('ffStatus'), renderFfmpeg);
   refresh();
 }
 
@@ -354,6 +365,7 @@ function initYtdlp() {
     $('ytInstall').hidden = !!st.installed && !st.custom;
     $('ytInstall').textContent = st.installed ? 'Install NovaDM\'s copy' : 'Install';
     $('ytRemove').hidden = !st.installed;
+    showGoBack($('ytBack'), st);
   };
   const refresh = async () => { try { render(await bridge.call('ytdlp.status')); } catch {} };
   bridge.on('ytdlp', (p) => {
@@ -366,6 +378,7 @@ function initYtdlp() {
   $('ytInstall').onclick = async () => { $('ytInstall').disabled = true; const r = await bridge.call('ytdlp.install'); $('ytInstall').disabled = false; if (r && r.ok) render(r.status); };
   $('ytChoose').onclick = async () => render(await bridge.call('ytdlp.choose'));
   $('ytRemove').onclick = async () => render(await bridge.call('ytdlp.uninstall'));
+  $('ytBack').onclick = () => goBack('ytdlp', $('ytStatus'), render);
   refresh();
 }
 

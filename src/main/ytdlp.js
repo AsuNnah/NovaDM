@@ -7,6 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const { keepPrevious } = require('./util');
 const { execFile } = require('child_process');
 
 const RELEASE = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/';
@@ -124,6 +125,9 @@ class YtDlp {
     return fs.existsSync(own) ? own : '';
   }
 
+  /** The version of NovaDM's own copy ('' when the user's own copy is in use: its version says nothing about ours). */
+  async ownVersion() { const st = await this.status(); return st.custom ? '' : st.version || ''; }
+
   available() { return !!(this.runner || this.exe()); }
 
   async status() {
@@ -148,6 +152,7 @@ class YtDlp {
         onProgress({ phase: 'verifying' });
         const got = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
         if (got !== sha) throw new Error('The download did not match its published checksum; nothing was installed');
+        keepPrevious(this.dir, await this.ownVersion()); // TD-012: the replaced copy stays for "Go back"
         fs.mkdirSync(this.dir, { recursive: true });
         fs.copyFileSync(file, path.join(this.dir, 'yt-dlp.exe'));
         onProgress({ phase: 'done' });

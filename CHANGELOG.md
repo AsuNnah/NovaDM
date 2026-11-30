@@ -6,6 +6,22 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.8.5] — 2026-11-30
+
+Add-ons and upkeep: a way back from a broken add-on update, the real add-ons and the browser extension in the tests,
+and newer parts underneath.
+
+### Added
+- **Go back after an add-on update.** Updating yt-dlp or FFmpeg now keeps the copy it replaced. If the new one
+  doesn't work, Settings → Add-ons → **Go back to <version>** puts the old one back. Remove deletes both copies.
+  (aria2 is pinned to one tested build, so there is nothing to go back to.)
+
+### Changed
+- Electron 45.5.0 (security and bug fixes from Chromium), undici 8.14.0, tldts 7.6.4.
+- The tests now install and run the real yt-dlp, FFmpeg and aria2 on Windows, and load the browser extension in a
+  real Google Chrome, instead of only stand-ins.
+- Internal: the part that decides how a found video is downloaded moved out of the app's largest file, with a test.
+
 ## [1.8.4] — 2026-11-29
 
 Faster and leaner: the remaining fixes from the review of the whole app, for things that were slow or annoying, and
