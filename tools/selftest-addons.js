@@ -23,7 +23,13 @@ module.exports = async ({ app, downloads, settings, ipc, ffmpeg, ytdlp }) => {
     fs.writeFileSync(OUT, JSON.stringify({ skipped: 'Windows only: the add-ons are .exe files', ok: null }, null, 2));
     return app.exit(0);
   }
-  const step = async (name, fn) => { const t0 = Date.now(); try { result[name] = await fn(); } catch (e) { result[name] = { error: e.message }; } result[name + 'Ms'] = Date.now() - t0; };
+  // Written after every step: if the job's time limit stops the test, the steps done so far are still reported.
+  const step = async (name, fn) => {
+    const t0 = Date.now();
+    try { result[name] = await fn(); } catch (e) { result[name] = { error: e.message }; }
+    result[name + 'Ms'] = Date.now() - t0;
+    fs.writeFileSync(OUT, JSON.stringify({ ...result, ok: false, unfinished: true }, null, 2));
+  };
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-addons-'));
   const dlDir = path.join(work, 'downloads');
   fs.mkdirSync(dlDir);
