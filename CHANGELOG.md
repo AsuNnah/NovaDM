@@ -16,6 +16,13 @@ and newer parts underneath.
   doesn't work, Settings → Add-ons → **Go back to <version>** puts the old one back. Remove deletes both copies.
   (aria2 is pinned to one tested build, so there is nothing to go back to.)
 
+### Fixed
+- **Toolbar panels open under their button.** Downloads, Detected media and History opened about 60–70 px to the left
+  of their button; each panel now lines up with the button that opened it.
+- **FFmpeg shows as installed right after installing.** When the first start of the new copy was slow (Windows scans
+  a new program), Settings could show it as not installed until NovaDM restarted.
+- **Find with yt-dlp offers a video when yt-dlp can't tell its codecs**, as for a link straight to the video file.
+
 ### Changed
 - Electron 45.5.0 (security and bug fixes from Chromium), undici 8.14.0, tldts 7.6.4.
 - The tests now install and run the real yt-dlp, FFmpeg and aria2 on Windows, and load the browser extension in a

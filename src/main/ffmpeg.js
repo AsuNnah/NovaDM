@@ -63,7 +63,8 @@ class FFmpeg {
   async status() {
     const exe = this.exe();
     if (!exe) return { installed: false, path: '', version: '', installing: !!this.installing };
-    if (!this.versionCache || this.versionCache.exe !== exe) {
+    // A failed read isn't remembered: the first start of a new copy can be slow (a virus scan) and time out.
+    if (!this.versionCache || this.versionCache.exe !== exe || !this.versionCache.version) {
       // A file that isn't a working program can fail right away instead of through the callback.
       const version = await new Promise((resolve) => {
         try {

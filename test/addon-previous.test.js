@@ -64,3 +64,17 @@ test('go back leaves no half-deleted folder behind', () => {
   assert.deepStrictEqual(fs2.readdirSync(root), ['ffmpeg'], 'no .old or .previous left');
   fs2.rmSync(root, { recursive: true, force: true });
 });
+
+test('FFmpeg: a version read that failed once (a slow first start) is asked again, not remembered', async () => {
+  const fs2 = require('fs'); const p2 = require('path'); const os2 = require('os');
+  const { FFmpeg } = require('../src/main/ffmpeg');
+  const root = fs2.mkdtempSync(p2.join(os2.tmpdir(), 'novadm-ffv-'));
+  const exe = p2.join(root, 'ffmpeg');
+  // Fails the first time (like a start that timed out), answers after that.
+  fs2.writeFileSync(exe, `#!/bin/sh\nif [ ! -e "${root}/started" ]; then touch "${root}/started"; exit 1; fi\necho "ffmpeg version n9.0.2-24-gfd5d616c29-20261009 Copyright"\n`, { mode: 0o755 });
+  const ff = new FFmpeg({ settings: { get: (k) => (k === 'ffmpegPath' ? exe : undefined) }, userDataDir: root });
+  assert.strictEqual((await ff.status()).installed, false);
+  const st = await ff.status();
+  assert.deepStrictEqual([st.installed, st.version], [true, 'n9.0.2-24-gfd5d616c29-20261009']);
+  fs2.rmSync(root, { recursive: true, force: true });
+});
