@@ -65,7 +65,7 @@ test('go back leaves no half-deleted folder behind', () => {
   fs2.rmSync(root, { recursive: true, force: true });
 });
 
-test('FFmpeg: a version read that failed once (a slow first start) is asked again, not remembered', async () => {
+test('FFmpeg: a version read that failed once (a slow first start) is asked again, not remembered', { skip: process.platform === 'win32' && 'uses a shell script as the stand-in FFmpeg; on Windows selftest-addons checks it with the real one' }, async () => {
   const fs2 = require('fs'); const p2 = require('path'); const os2 = require('os');
   const { FFmpeg } = require('../src/main/ffmpeg');
   const root = fs2.mkdtempSync(p2.join(os2.tmpdir(), 'novadm-ffv-'));
