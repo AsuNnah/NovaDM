@@ -7,6 +7,7 @@ const { Settings } = require('./settings');
 const { AdBlocker } = require('./adblock');
 const { PopupGuard } = require('./popup');
 const { MediaRegistry } = require('./media/registry');
+const { downloadSpec } = require('./media/download-spec');
 const { DownloadManager } = require('./download/manager');
 const { Transport } = require('./transport');
 const { guardFor, sessionLookup, openerFor } = require('./netguard');
@@ -784,41 +785,9 @@ function downloadItem(tabId, itemId, variantUrl) {
   if (!item) return { ok: false, error: 'not found' };
   if (item.encryption === 'drm') return { ok: false, error: 'This video is DRM-protected and cannot be downloaded.' };
   const tab = browser.tabs.get(tabId);
-  const list = media.list(tabId);
-  const view = list.items.find((i) => i.id === itemId);
-  const chosen = (item.variants || []).find((v) => v.url === variantUrl) || item.variants[0];
-  const name = (view && (chosen ? view.variants.find((v) => v.url === chosen.url) : view)?.name) || view?.name;
-  const add = (spec) => addFlow.request({ ...spec, tabId, incognito: !!(tab && tab.incognito) }, { origin: 'media' });
-  if (item.kind === 'dash') {
-    const res = chosen && chosen.resolution;
-    add({
-      kind: 'dash', name, playlistUrl: item.url, headers: item.headers, pageUrl: item.pageUrl,
-      size: (chosen && chosen.sizeEstimate) || item.sizeEstimate, category: 'video',
-      meta: { duration: item.duration || 0, width: res ? res.width : 0, height: res ? res.height : 0, videoId: chosen ? chosen.repId : '' },
-    });
-  } else if (item.kind === 'hls' && chosen && chosen.audioSeparate) {
-    // Picture and sound are separate playlists: the master is needed to find both.
-    const res = chosen.resolution;
-    add({
-      kind: 'hls', separateAudio: true, name, playlistUrl: item.url, headers: item.headers, pageUrl: item.pageUrl,
-      size: chosen.sizeEstimate || item.sizeEstimate, category: 'video', convertTs: true,
-      meta: { duration: chosen.duration || item.duration || 0, width: res ? res.width : 0, height: res ? res.height : 0 },
-    });
-  } else if (item.kind === 'hls') {
-    const res = chosen && chosen.resolution;
-    add({
-      kind: 'hls', name, playlistUrl: chosen ? chosen.url : item.url, mirrors: item.mirrors,
-      headers: item.headers, pageUrl: item.pageUrl, size: (chosen && chosen.sizeEstimate) || item.sizeEstimate,
-      convertTs: settings.get('convertTsToMp4') !== false, category: 'video',
-      meta: { duration: (chosen && chosen.duration) || item.duration || 0, width: res ? res.width : 0, height: res ? res.height : 0 },
-    });
-  } else {
-    add({
-      kind: 'http', name, url: item.url, sources: [item.url], mirrors: item.mirrors,
-      headers: item.headers, pageUrl: item.pageUrl, size: item.size,
-      mime: item.mime, category: item.kind === 'audio' ? 'music' : item.kind === 'subtitle' ? 'documents' : item.kind === 'file' ? undefined : 'video',
-    });
-  }
+  const view = media.list(tabId).items.find((i) => i.id === itemId);
+  const spec = downloadSpec(item, view, variantUrl, { convertTs: settings.get('convertTsToMp4') !== false });
+  addFlow.request({ ...spec, tabId, incognito: !!(tab && tab.incognito) }, { origin: 'media' });
   return { ok: true };
 }
 

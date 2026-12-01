@@ -7,6 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const { keepPrevious } = require('./util');
 const { execFile } = require('child_process');
 
 const RELEASE = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/';
@@ -33,8 +34,10 @@ function netscapeCookies(cookies) {
   return lines.join('\n') + '\n';
 }
 
-const hasV = (f) => f.vcodec && f.vcodec !== 'none';
-const hasA = (f) => f.acodec && f.acodec !== 'none';
+// Neither codec known (a direct link to the file itself): like yt-dlp, take it as picture and sound together.
+const unknownCodecs = (f) => f.vcodec == null && f.acodec == null;
+const hasV = (f) => unknownCodecs(f) || (f.vcodec && f.vcodec !== 'none');
+const hasA = (f) => unknownCodecs(f) || (f.acodec && f.acodec !== 'none');
 const isHls = (f) => /m3u8/.test(f.protocol || '');
 const isPlain = (f) => /^https?$/.test(f.protocol || '');
 const sizeOf = (f) => f.filesize || f.filesize_approx || 0;
@@ -44,7 +47,7 @@ const sizeOf = (f) => f.filesize || f.filesize_approx || 0;
  * spec is a NovaDM download spec: http, hls, or merge (separate video + audio files).
  */
 function choicesFrom(info) {
-  const formats = (info.formats || []).filter((f) => f.url && !/^(mhtml|f4m|ism|rtmp)/.test(f.protocol || '') && !(f.has_drm));
+  const formats = (info.formats || (info.url ? [info] : [])).filter((f) => f.url && !/^(mhtml|f4m|ism|rtmp)/.test(f.protocol || '') && !(f.has_drm));
   const headersOf = (f) => {
     const h = {};
     for (const [k, v] of Object.entries(f.http_headers || {})) if (typeof v === 'string' && !/^(user-agent|accept|accept-language|sec-)/i.test(k)) h[k.toLowerCase()] = v;
@@ -124,6 +127,9 @@ class YtDlp {
     return fs.existsSync(own) ? own : '';
   }
 
+  /** The version of NovaDM's own copy ('' when the user's own copy is in use: its version says nothing about ours). */
+  async ownVersion() { const st = await this.status(); return st.custom ? '' : st.version || ''; }
+
   available() { return !!(this.runner || this.exe()); }
 
   async status() {
@@ -148,6 +154,7 @@ class YtDlp {
         onProgress({ phase: 'verifying' });
         const got = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
         if (got !== sha) throw new Error('The download did not match its published checksum; nothing was installed');
+        keepPrevious(this.dir, await this.ownVersion()); // TD-012: the replaced copy stays for "Go back"
         fs.mkdirSync(this.dir, { recursive: true });
         fs.copyFileSync(file, path.join(this.dir, 'yt-dlp.exe'));
         onProgress({ phase: 'done' });

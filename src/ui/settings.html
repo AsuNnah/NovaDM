@@ -376,11 +376,11 @@ button{height:32px;padding:0 14px;border-radius:7px;border:1px solid var(--line)
     </div>
     <div class="row">
       <div class="lbl"><b>FFmpeg</b><span>Optional. Makes downloaded videos start at once and jump without delay in every player, joins picture and sound that come as WebM or plain MP4 files, saves a video's sound, and repairs videos. NovaDM downloads the official build (about 80 MB, from github.com/BtbN/FFmpeg-Builds) and checks it against its published checksum.</span><div class="status" id="ffStatus">Checking…</div><div class="ffbar" id="ffBar" hidden><i></i></div></div>
-      <div class="ffacts"><button id="ffInstall">Install</button><button id="ffChoose">Use my own…</button><button id="ffRemove" hidden>Remove</button></div>
+      <div class="ffacts"><button id="ffInstall">Install</button><button id="ffChoose">Use my own…</button><button id="ffBack" hidden></button><button id="ffRemove" hidden>Remove</button></div>
     </div>
     <div class="row">
       <div class="lbl"><b>yt-dlp</b><span>Optional. Finds the videos of over a thousand sites that NovaDM's own detection can't see ("Find with yt-dlp" in the media panel); NovaDM then downloads them. From github.com/yt-dlp/yt-dlp, checked against its published checksums. Each site's own terms apply.</span><div class="status" id="ytStatus">Checking…</div><div class="ffbar" id="ytBar" hidden><i></i></div></div>
-      <div class="ffacts"><button id="ytInstall">Install</button><button id="ytChoose">Use my own…</button><button id="ytRemove" hidden>Remove</button></div>
+      <div class="ffacts"><button id="ytInstall">Install</button><button id="ytChoose">Use my own…</button><button id="ytBack" hidden></button><button id="ytRemove" hidden>Remove</button></div>
     </div>
     <div class="row">
       <div class="lbl"><b>Use yt-dlp by itself on YouTube</b><span>When yt-dlp is installed and you open a YouTube video, NovaDM asks yt-dlp in the background, so the download choices are already in the media panel. yt-dlp then talks to YouTube like the page does.</span></div>

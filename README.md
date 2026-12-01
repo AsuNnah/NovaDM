@@ -112,7 +112,8 @@ the SHA-256 of its files so you can check your download.
 
 Some features use separate programs that NovaDM downloads only when you click **Install** in
 Settings → Add-ons. Each comes from its project's official release and is checked against its
-published checksum. You can also point NovaDM at your own copy.
+published checksum. You can also point NovaDM at your own copy. Updating yt-dlp or FFmpeg keeps the
+copy it replaced, so **Go back** undoes an update that doesn't work.
 
 | Add-on | Size | Used for |
 |---|---|---|

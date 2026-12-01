@@ -202,8 +202,33 @@ function retryAfterMs(v) {
   return Number.isFinite(t) ? Math.min(120000, Math.max(0, t - Date.now())) : 0;
 }
 
+// TD-012: an add-on update keeps the copy it replaces (one only), so a broken upstream build has a way back.
+const PREV = '.previous';
+/** Move an installed add-on folder aside before an update writes a new one; version is shown on the Go back button. */
+function keepPrevious(dir, version) {
+  if (!fs.existsSync(dir)) return;
+  fs.rmSync(dir + PREV, { recursive: true, force: true });
+  fs.renameSync(dir, dir + PREV);
+  fs.writeFileSync(require('path').join(dir + PREV, 'previous.json'), JSON.stringify({ version: version || '' }));
+}
+/** The kept copy's version ('' when unknown), or null when none is kept. */
+function previousVersion(dir) {
+  if (!fs.existsSync(dir + PREV)) return null;
+  try { return String(JSON.parse(fs.readFileSync(require('path').join(dir + PREV, 'previous.json'), 'utf8')).version || ''); } catch { return ''; }
+}
+/** Put the kept copy back in place of the current one. */
+function restorePrevious(dir) {
+  if (!fs.existsSync(dir + PREV)) throw new Error('No earlier copy is kept');
+  const aside = dir + '.old';
+  fs.rmSync(aside, { recursive: true, force: true });
+  if (fs.existsSync(dir)) fs.renameSync(dir, aside); // a running exe makes this fail before anything is deleted
+  fs.renameSync(dir + PREV, dir);
+  fs.rmSync(require('path').join(dir, 'previous.json'), { force: true });
+  fs.rmSync(aside, { recursive: true, force: true });
+}
+
 module.exports = {
   CATEGORIES, CATEGORY_LABELS, MIME_EXT, extOf, categoryOf, sanitizeFilename, filenameFromDisposition,
   filenameFromUrl, ensureExt, uniquePath, hostOf, retryAfterMs, siteOf, menuText, delay, uid,
-  extractLinks, expandPattern, hashKind,
+  extractLinks, expandPattern, hashKind, keepPrevious, previousVersion, restorePrevious,
 };

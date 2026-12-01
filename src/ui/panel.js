@@ -44,6 +44,8 @@ api.on('open-panel', (d) => {
   if (d.name === 'media' && current !== 'media') ytdlpView = null;
   current = d.name;
   place(d.name);
+  // Under the button that opened it, its right edge on the button's (the fixed offsets above drift as buttons are added).
+  if (d.anchor && pop.style.left !== '50%') Object.assign(pop.style, { right: 'auto', left: Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, d.anchor.right - pop.offsetWidth)) + 'px' });
   if (d.name === 'grabber') startGrab();
   render();
 });

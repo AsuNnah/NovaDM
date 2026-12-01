@@ -1,7 +1,7 @@
 {
   "name": "novadm",
   "productName": "NovaDM",
-  "version": "1.8.4",
+  "version": "1.8.5",
   "description": "Browser + download manager for Windows with ad blocker, pop-up guard and media grabber",
   "author": "NovaDM",
   "license": "GPL-3.0-or-later",
@@ -23,8 +23,8 @@
     "electron-chrome-web-store": "0.13.0",
     "electron-updater": "6.8.11",
     "mux.js": "6.3.0",
-    "tldts-experimental": "7.5.5",
-    "undici": "8.13.1"
+    "tldts-experimental": "7.6.4",
+    "undici": "8.14.0"
   },
   "devDependencies": {
     "@electron/asar": "4.3.4",

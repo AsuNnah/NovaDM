@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const { keepPrevious } = require('./util');
 const { execFile, spawn } = require('child_process');
 
 const RELEASE = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/';
@@ -54,12 +55,16 @@ class FFmpeg {
     return fs.existsSync(own) ? own : '';
   }
 
+  /** The version of NovaDM's own copy ('' when the user's own copy is in use: its version says nothing about ours). */
+  async ownVersion() { const st = await this.status(); return st.custom ? '' : st.version || ''; }
+
   available() { return !!(this.runner || this.exe()); }
 
   async status() {
     const exe = this.exe();
     if (!exe) return { installed: false, path: '', version: '', installing: !!this.installing };
-    if (!this.versionCache || this.versionCache.exe !== exe) {
+    // A failed read isn't remembered: the first start of a new copy can be slow (a virus scan) and time out.
+    if (!this.versionCache || this.versionCache.exe !== exe || !this.versionCache.version) {
       // A file that isn't a working program can fail right away instead of through the callback.
       const version = await new Promise((resolve) => {
         try {
@@ -102,7 +107,7 @@ class FFmpeg {
         await new Promise((resolve, reject) => execFile(tar, ['-xf', zip, '-C', out], { windowsHide: true, timeout: 300000 }, (err) => (err ? reject(new Error('Could not unpack FFmpeg: ' + err.message)) : resolve())));
         const top = fs.readdirSync(out).map((d) => path.join(out, d)).find((d) => fs.existsSync(path.join(d, 'bin', 'ffmpeg.exe')));
         if (!top) throw new Error('ffmpeg.exe was not in the download');
-        fs.rmSync(this.dir, { recursive: true, force: true });
+        keepPrevious(this.dir, await this.ownVersion()); // TD-012: the replaced copy stays for "Go back"
         fs.mkdirSync(path.dirname(this.dir), { recursive: true });
         fs.cpSync(path.join(top, 'bin'), path.join(this.dir, 'bin'), { recursive: true });
         for (const f of ['LICENSE.txt']) { try { fs.copyFileSync(path.join(top, f), path.join(this.dir, f)); } catch {} }
