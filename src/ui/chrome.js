@@ -429,7 +429,7 @@ function showUpdate(d) {
   $('update-pill').title = u ? `NovaDM ${u.version} ${updateReady ? 'is ready: click to restart and update' : 'is available'}` : '';
 }
 api.on('addons', showUpdate);
-$('update-pill').onclick = () => { if (updateReady) call('update.install'); else togglePanel('menu', $('update-pill')); };
+$('update-pill').onclick = () => { if (updateReady) call('update.install'); else togglePanel('menu'); };
 call('addons.state').then((d) => { showUpdate(d); showAddons(d); }).catch(() => {});
 
 function setBadge(id, n, gray) {
@@ -532,17 +532,16 @@ urlEl.addEventListener('keydown', (e) => {
 api.on('omni-done', () => { sugg = []; suggIndex = -1; urlEl.blur(); });
 
 let openPanel = null;
-// btn: the toolbar button that opens it; the panel opens under it (the panel view has the same x as the toolbar).
-function togglePanel(name, btn) {
+function togglePanel(name) { // the main process puts the panel under its button
   if (openPanel === name) { call('panel.close'); openPanel = null; return; }
   openPanel = name;
-  call('panel.open', { name, anchor: btn ? { right: Math.round(btn.getBoundingClientRect().right) } : undefined });
+  call('panel.open', { name });
 }
-$('history-btn').onclick = (e) => togglePanel('history', e.currentTarget);
-$('media-btn').onclick = (e) => togglePanel('media', e.currentTarget);
+$('history-btn').onclick = () => togglePanel('history');
+$('media-btn').onclick = () => togglePanel('media');
 $('grab-btn').onclick = () => togglePanel('grabber');
-$('dl-btn').onclick = (e) => togglePanel('downloads', e.currentTarget);
-$('shield-pill').onclick = (e) => togglePanel('shields', e.currentTarget);
+$('dl-btn').onclick = () => togglePanel('downloads');
+$('shield-pill').onclick = () => togglePanel('shields');
 // REQ-307: a mark on the Guard button while Secure DNS has fallen back to the network's DNS.
 const dnsMark = (on) => { $('dns-mark').hidden = !on; };
 api.on('dns-warning', (d) => dnsMark(d && d.on));
@@ -551,10 +550,10 @@ const routeChip = (s) => {
   const el = $('route-pill'); const ps = (s && s.profiles) || []; const cur = ps.find((p) => p.id === s.profile);
   el.hidden = !ps.length; el.textContent = cur ? (cur.country ? `${cur.name} · ${cur.country}` : cur.name) : 'Your connection'; el.classList.toggle('on', !!cur);
 };
-$('route-pill').onclick = (e) => togglePanel('shields', e.currentTarget);
+$('route-pill').onclick = () => togglePanel('shields');
 api.on('route', routeChip);
 api.call('shields.state').then((s) => { dnsMark(s && s.dnsFallback); routeChip(s); }).catch(() => {});
-$('menu-btn').onclick = (e) => togglePanel('menu', e.currentTarget);
+$('menu-btn').onclick = () => togglePanel('menu');
 api.on('close-panel', () => { openPanel = null; });
 // Panels can also be opened from inside another panel (e.g. the menu).
 api.on('open-panel', (d) => { openPanel = d.name; });

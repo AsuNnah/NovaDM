@@ -6,6 +6,16 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.8.6] — 2026-12-01
+
+### Fixed
+- **Toolbar panels open under their button every time.** 1.8.5 fixed this only for a click on the button: opened
+  from the ☰ menu, by a shortcut or by "download the video", Downloads, Detected media and History still opened
+  60–70 px to the left, and a panel left open while the window was resized stayed behind.
+
+### Changed
+- **The Downloads panel closes when you switch tabs.**
+
 ## [1.8.5] — 2026-11-30
 
 Add-ons and upkeep: a way back from a broken add-on update, the real add-ons and the browser extension in the tests,
