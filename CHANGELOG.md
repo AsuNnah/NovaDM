@@ -13,6 +13,9 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
   from the ☰ menu, by a shortcut or by "download the video", Downloads, Detected media and History still opened
   60–70 px to the left, and a panel left open while the window was resized stayed behind.
 
+- **yt-dlp shows as ready right after installing**, even when its first start is slow (it unpacks itself, and
+  Windows scans a new program).
+
 ### Changed
 - **The Downloads panel closes when you switch tabs.**
 
