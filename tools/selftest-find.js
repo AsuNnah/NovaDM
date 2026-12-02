@@ -35,7 +35,7 @@ module.exports = async ({ app, browser, adblock, browsing }) => {
     const reopened = findPages().length === 1 && browsing.findView.getVisible();
     browsing.closeFind();
 
-    await until(() => adblock.engine, 30000); // the filter lists load in the background after start
+    await until(() => adblock.engine, 90000); // the filter lists load in the background after start (slow on a fresh VM)
     const { Request } = require(require.resolve('@ghostery/adblocker-electron', { paths: [path.join(__dirname, '..')] }));
     const ad = adblock.engine.match(Request.fromRawDetails({ url: 'https://securepubads.g.doubleclick.net/tag/js/gpt.js', type: 'script', sourceUrl: 'https://example.com/' }));
     const clean = adblock.engine.match(Request.fromRawDetails({ url: 'https://example.com/app.js', type: 'script', sourceUrl: 'https://example.com/' }));

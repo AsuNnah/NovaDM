@@ -226,7 +226,20 @@ function restack() {
 
 // Downloads, add-ons and bookmarks show in every window; everything else in the current one.
 const TO_ALL = new Set(['dns-warning', 'downloads', 'addons', 'bookmarks', 'download-complete', 'adblock-ready']);
+// Toolbar panels open under their button however they were opened: a click, a shortcut, the ☰ menu, "download the
+// video". The button's place is read from the toolbar here, the one way every opening goes (1.8.5 had it on clicks only).
+const PANEL_BUTTONS = { history: ['history-btn'], media: ['media-btn'], downloads: ['dl-btn'], shields: ['shield-pill', 'route-pill'], menu: ['menu-btn'] };
 function sendUI(name, data) {
+  if (name === 'open-panel' && data && PANEL_BUTTONS[data.name] && !data.anchor && chromeView && !chromeView.webContents.isDestroyed()) {
+    const ids = JSON.stringify(PANEL_BUTTONS[data.name]);
+    // A fixed script: only the button ids, from the table above, are put into it.
+    const find = `(() => { for (const id of ${ids}) { const b = document.getElementById(id); if (b && b.offsetParent) return { fromRight: Math.round(window.innerWidth - b.getBoundingClientRect().right) }; } return null; })()`;
+    chromeView.webContents.executeJavaScript(find).catch(() => null).then((anchor) => sendNow(name, anchor ? { ...data, anchor } : data));
+    return;
+  }
+  sendNow(name, data);
+}
+function sendNow(name, data) {
   for (const c of TO_ALL.has(name) ? Object.values(wins) : [wins[curKind]]) {
     for (const v of c ? [c.chromeView, c.overlayView] : []) {
       if (v && !v.webContents.isDestroyed()) v.webContents.send('novadm:event', name, data);
@@ -431,6 +444,7 @@ function wireEvents() {
   on('tab-created', (tab) => { if (extensions.ready && !tab.incognito) extensions.addTab(tab.wc, win); });
   on('tab-selected', (tab) => {
     keyboardSoon();
+    if (panelOpen) sendUI('tab-switched'); // the Downloads panel closes (owner, 1.8.6)
     const fs = pageFs[curKind];
     if (fs && fs.tabId !== tab.id && browser.tabs.has(fs.tabId)) endPageFs(browser.tabs.get(fs.tabId));
     if (extensions.ready && !tab.incognito) extensions.selectTab(tab.wc);

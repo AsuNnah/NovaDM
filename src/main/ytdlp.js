@@ -136,7 +136,8 @@ class YtDlp {
     const exe = this.exe();
     if (!exe) return { installed: false, installing: !!this.installing };
     const version = await new Promise((resolve) => {
-      try { execFile(exe, ['--version'], { windowsHide: true, timeout: 20000 }, (err, out) => resolve(err ? '' : String(out).trim())); } catch { resolve(''); }
+      // 60 s: yt-dlp.exe unpacks itself on its first start, and a virus scan of a new copy can make that slow.
+      try { execFile(exe, ['--version'], { windowsHide: true, timeout: 60000 }, (err, out) => resolve(err ? '' : String(out).trim())); } catch { resolve(''); }
     });
     return { installed: !!version, version, path: exe, custom: !!this.settings.get('ytdlpPath'), installing: !!this.installing };
   }

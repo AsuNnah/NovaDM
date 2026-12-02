@@ -1,6 +1,8 @@
 'use strict';
 // In-app self-test: a toolbar panel (History, Detected media, Downloads, Shields, menu) opens under the button that
-// opened it, its right edge on the button's right edge, at a wide and a narrow window size.
+// opened it, its right edge on the button's right edge, at a wide and a narrow window size; also when opened without a
+// click (the ☰ menu, a shortcut: no button position is sent), and after the window is resized while it is open.
+// The Downloads panel closes when another tab is selected.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -9,7 +11,7 @@ const OUT = path.join(os.tmpdir(), 'novadm-selftest-panelplace.json');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const BUTTONS = { history: 'history-btn', media: 'media-btn', downloads: 'dl-btn', shields: 'shield-pill', menu: 'menu-btn' };
 
-module.exports = async ({ app, chromeView, overlayView, getWindow }) => {
+module.exports = async ({ app, chromeView, overlayView, getWindow, ipc, browser }) => {
   const result = {};
   try {
     await sleep(2500);
@@ -28,9 +30,29 @@ module.exports = async ({ app, chromeView, overlayView, getWindow }) => {
       }
       result['w' + width] = rows;
     }
-    const rows = [...Object.values(result.w1400), ...Object.values(result.w1000)].filter((r) => typeof r === 'object');
+    const popRight = () => overlayView.webContents.executeJavaScript("Math.round(document.getElementById('pop').getBoundingClientRect().right)");
+    const btnRight = (id) => chromeView.webContents.executeJavaScript(`Math.round(document.getElementById('${id}').getBoundingClientRect().right)`);
+    // Opened the way the ☰ menu and the shortcuts open it (no button position from the toolbar).
+    getWindow().setContentSize(1400, 800); await sleep(600);
+    const noClick = {};
+    for (const [name, id] of [['history', 'history-btn'], ['media', 'media-btn'], ['downloads', 'dl-btn']]) {
+      ipc['panel.open']({ name }); await sleep(600);
+      noClick[name] = { off: (await popRight()) - (await btnRight(id)) };
+      ipc['panel.close'](); await sleep(300);
+    }
+    result.noClick = noClick;
+    // Resized while open: still under the button.
+    await chromeView.webContents.executeJavaScript("document.getElementById('dl-btn').click()"); await sleep(600);
+    getWindow().setContentSize(1000, 800); await sleep(900);
+    result.afterResize = { off: (await popRight()) - (await btnRight('dl-btn')) };
+    // Another tab selected: the Downloads panel closes.
+    const other = browser.createTab({ url: 'about:blank', background: true });
+    await sleep(300);
+    browser.selectTab(other); await sleep(700);
+    result.closedOnTabSwitch = !overlayView.getVisible();
+    const rows = [...Object.values(result.w1400), ...Object.values(result.w1000), ...Object.values(noClick), result.afterResize].filter((r) => typeof r === 'object');
     result.checked = rows.length;
-    result.ok = rows.length >= 6 && rows.every((r) => Math.abs(r.off) <= 1 && r.inside);
+    result.ok = rows.length >= 10 && rows.every((r) => Math.abs(r.off) <= 1 && r.inside !== false) && result.closedOnTabSwitch;
   } catch (e) {
     result.error = String(e && e.stack || e);
   }

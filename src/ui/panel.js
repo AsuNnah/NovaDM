@@ -44,12 +44,22 @@ api.on('open-panel', (d) => {
   if (d.name === 'media' && current !== 'media') ytdlpView = null;
   current = d.name;
   place(d.name);
-  // Under the button that opened it, its right edge on the button's (the fixed offsets above drift as buttons are added).
-  if (d.anchor && pop.style.left !== '50%') Object.assign(pop.style, { right: 'auto', left: Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, d.anchor.right - pop.offsetWidth)) + 'px' });
+  anchored = d.anchor ? { name: d.name, fromRight: d.anchor.fromRight } : null;
+  alignToButton();
   if (d.name === 'grabber') startGrab();
   render();
 });
 api.on('close-panel', () => { current = null; });
+// Under the button that opened it, its right edge on the button's. The toolbar's buttons stay at the same distance from
+// the right edge when the window is resized, so the panel keeps that distance too (the fixed offsets above drift).
+let anchored = null;
+function alignToButton() {
+  if (!anchored || anchored.name !== current) return;
+  const left = window.innerWidth - anchored.fromRight - pop.offsetWidth;
+  Object.assign(pop.style, { right: 'auto', left: Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, left)) + 'px' });
+}
+window.addEventListener('resize', alignToButton);
+api.on('tab-switched', () => { if (current === 'downloads') close(); }); // owner, 1.8.6: it belongs to the tab you left
 api.on('media', (d) => { mediaData = d; if (d.ytdlpAuto) ytdlpView = null; if (current === 'media') render(); });
 // The list comes several times a second while downloads run: redrawing it under the user's hands wiped a link being
 // typed and lost clicks. While busy the update waits; it is drawn when the user lets go (AU-27).
