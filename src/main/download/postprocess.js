@@ -88,8 +88,37 @@ function defenderRunning() {
   });
 }
 
+/** ClamAV's scanners, fastest first: clamdscan (the clamav-daemon package) and clamscan (loads its database on each scan). */
+const CLAMAV = ['/usr/bin/clamdscan', '/usr/bin/clamscan'];
+/** ClamAV's answer: exit 0 clean, 1 a threat ("<file>: <name> FOUND"), anything else did not finish. */
+function parseClamOutput(code, out) {
+  if (code === 0) return { result: 'clean', detail: '' };
+  if (code === 1) { const m = /:\s*(.+?)\s+FOUND\s*$/m.exec(String(out || '')); return { result: 'threat', detail: m ? m[1] : 'threat' }; }
+  const last = String(out || '').trim().split(/\r?\n/).pop();
+  return { result: 'error', detail: last || 'The scan did not finish' };
+}
+/** Linux: scan with ClamAV when it is installed. The daemon is tried first; when it isn't running, clamscan. */
+async function scanWithClamAV(file, timeoutMs, scanners = CLAMAV) {
+  const found = scanners.filter((p) => { try { return fs.statSync(p).isFile(); } catch { return false; } });
+  if (!found.length) return { result: 'unavailable', detail: 'ClamAV is not installed' };
+  let r = null;
+  for (const exe of found) {
+    // --fdpass: the daemon runs as its own user and could not open files in the user's folders by name.
+    const args = [...(/clamdscan$/.test(exe) ? ['--fdpass'] : []), '--no-summary', file];
+    r = await new Promise((resolve) => execFile(exe, args, { timeout: timeoutMs }, (err, stdout, stderr) => {
+      const code = err ? (typeof err.code === 'number' ? err.code : -1) : 0;
+      const parsed = parseClamOutput(code, `${stdout || ''}\n${stderr || ''}`);
+      if (parsed.result === 'error' && err && err.killed) parsed.detail = 'The scan took too long';
+      resolve(parsed);
+    }));
+    if (r.result !== 'error') return r;
+  }
+  return r;
+}
+
 /** Scan one file. Resolves { result: 'clean'|'threat'|'error'|'unavailable', detail }. */
 async function scanFile(file, { timeoutMs = 5 * 60 * 1000 } = {}) {
+  if (process.platform === 'linux') return scanWithClamAV(file, timeoutMs);
   if (defenderPath === null) defenderPath = findDefender();
   if (!defenderPath) return { result: 'unavailable', detail: 'Microsoft Defender is not available' };
   if (!(await defenderRunning())) return { result: 'unavailable', detail: 'Microsoft Defender is turned off (another antivirus is in charge)' };
@@ -181,4 +210,4 @@ async function makeFaststart(file, ffmpeg, { retries = 10, waitMs = 1000 } = {})
   }
 }
 
-module.exports = { markOfTheWeb, markTree, readMarkOfTheWeb, findDefender, parseScanOutput, scanFile, wantsScan, isArchive, extractArchive, isFragmentedMp4, makeFaststart };
+module.exports = { markOfTheWeb, markTree, readMarkOfTheWeb, findDefender, parseScanOutput, parseClamOutput, scanWithClamAV, scanFile, wantsScan, isArchive, extractArchive, isFragmentedMp4, makeFaststart };

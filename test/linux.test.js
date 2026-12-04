@@ -137,3 +137,19 @@ test('L07: Linux "Start when you sign in" (XDG autostart) and shut down / sleep 
     delete require.cache[require.resolve('../src/main/background')];
   }
 });
+
+test('L08: downloads are scanned with ClamAV on Linux: clean, threat, the daemon not running, not installed', async () => {
+  if (process.platform === 'win32') return;
+  const fs = require('fs'); const os = require('os'); const path = require('path');
+  const { parseClamOutput, scanWithClamAV } = require('../src/main/download/postprocess');
+  assert.deepStrictEqual(parseClamOutput(1, '/home/u/Downloads/x.zip: Win.Test.EICAR_HDB-1 FOUND\n'), { result: 'threat', detail: 'Win.Test.EICAR_HDB-1' });
+  assert.deepStrictEqual(parseClamOutput(0, '/f: OK'), { result: 'clean', detail: '' });
+  // Fake scanners: the daemon can't be reached, clamscan finds the test signature.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-l08-'));
+  const fake = (name, body) => { const p = path.join(dir, name); fs.writeFileSync(p, `#!/bin/sh\n${body}\n`, { mode: 0o755 }); return p; };
+  const daemon = fake('clamdscan', 'echo "ERROR: Could not connect to clamd" >&2; exit 2');
+  const scan = fake('clamscan', 'case "$*" in *eicar*) echo "$2: Eicar-Signature FOUND"; exit 1;; *) echo "$2: OK"; exit 0;; esac');
+  assert.deepStrictEqual(await scanWithClamAV(path.join(dir, 'eicar.com'), 10000, [daemon, scan]), { result: 'threat', detail: 'Eicar-Signature' }, 'clamscan when the daemon is down');
+  assert.strictEqual((await scanWithClamAV(path.join(dir, 'fine.txt'), 10000, [daemon, scan])).result, 'clean');
+  assert.deepStrictEqual(await scanWithClamAV('/x', 1000, [path.join(dir, 'none')]), { result: 'unavailable', detail: 'ClamAV is not installed' });
+});
