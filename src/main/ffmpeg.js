@@ -112,7 +112,7 @@ class FFmpeg {
         fs.mkdirSync(path.dirname(this.dir), { recursive: true });
         fs.cpSync(path.join(top, 'bin'), path.join(this.dir, 'bin'), { recursive: true });
         // Linux shared builds keep their libraries in lib/ (found through the program's $ORIGIN/../lib).
-        if (fs.existsSync(path.join(top, 'lib'))) fs.cpSync(path.join(top, 'lib'), path.join(this.dir, 'lib'), { recursive: true, verbatimSymlinks: true });
+        if (process.platform !== 'win32' && fs.existsSync(path.join(top, 'lib'))) fs.cpSync(path.join(top, 'lib'), path.join(this.dir, 'lib'), { recursive: true, verbatimSymlinks: true });
         for (const f of ['LICENSE.txt']) { try { fs.copyFileSync(path.join(top, f), path.join(this.dir, f)); } catch {} }
         this.versionCache = null;
         onProgress({ phase: 'done' });

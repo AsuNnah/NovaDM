@@ -93,7 +93,12 @@ const CLAMAV = ['/usr/bin/clamdscan', '/usr/bin/clamscan'];
 /** ClamAV's answer: exit 0 clean, 1 a threat ("<file>: <name> FOUND"), anything else did not finish. */
 function parseClamOutput(code, out) {
   if (code === 0) return { result: 'clean', detail: '' };
-  if (code === 1) { const m = /:\s*(.+?)\s+FOUND\s*$/m.exec(String(out || '')); return { result: 'threat', detail: m ? m[1] : 'threat' }; }
+  if (code === 1) {
+    const m = /:\s*(.+?)\s+FOUND\s*$/m.exec(String(out || ''));
+    // --alert-exceeds-max: a file over ClamAV's size limits was not (fully) scanned; that is not a clean result either.
+    if (m && /^Heuristics\.Limits\.Exceeded/.test(m[1])) return { result: 'error', detail: 'Too large for ClamAV to scan' };
+    return { result: 'threat', detail: m ? m[1] : 'threat' };
+  }
   const last = String(out || '').trim().split(/\r?\n/).pop();
   return { result: 'error', detail: last || 'The scan did not finish' };
 }
@@ -104,7 +109,8 @@ async function scanWithClamAV(file, timeoutMs, scanners = CLAMAV) {
   let r = null;
   for (const exe of found) {
     // --fdpass: the daemon runs as its own user and could not open files in the user's folders by name.
-    const args = [...(/clamdscan$/.test(exe) ? ['--fdpass'] : []), '--no-summary', file];
+    // clamscan: -r for a torrent's folder, and files over its size limits reported instead of passed as clean.
+    const args = [...(/clamdscan$/.test(exe) ? ['--fdpass'] : ['-r', '--alert-exceeds-max']), '--no-summary', file];
     r = await new Promise((resolve) => execFile(exe, args, { timeout: timeoutMs }, (err, stdout, stderr) => {
       const code = err ? (typeof err.code === 'number' ? err.code : -1) : 0;
       const parsed = parseClamOutput(code, `${stdout || ''}\n${stderr || ''}`);

@@ -648,6 +648,7 @@ function registerLinkHandlers() {
   try {
     app.setAsDefaultProtocolClient('novadm', exe, args);
     if (settings.get('magnetHandler')) app.setAsDefaultProtocolClient('magnet', exe, args);
+    else if (process.platform === 'linux') require('./util').dropMimeDefault(path.join(app.getPath('appData'), 'mimeapps.list'), 'x-scheme-handler/magnet', 'novadm.desktop');
     else if (app.isDefaultProtocolClient('magnet', exe, args)) app.removeAsDefaultProtocolClient('magnet', exe, args);
   } catch (e) { console.error('link handlers', e.message); }
 }

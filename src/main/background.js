@@ -166,8 +166,10 @@ function powerAction(action) {
   if (dry) { try { fs.appendFileSync(dry, action + '\n'); } catch {} return; }
   if (action === 'exit') { app.quit(); return; }
   if (process.platform === 'linux') {
-    // logind lets the signed-in user do both without a password (unless another user is signed in too).
-    if (action === 'shutdown' || action === 'sleep') execFile('systemctl', [action === 'shutdown' ? 'poweroff' : 'suspend'], () => {});
+    // Shut down through the desktop session first, so apps with unsaved work can still stop it (as on Windows);
+    // systemctl (logind, no password for the signed-in user) when there is no GNOME session.
+    if (action === 'shutdown') execFile('gnome-session-quit', ['--power-off', '--no-prompt'], (err) => { if (err) execFile('systemctl', ['poweroff'], () => {}); });
+    else if (action === 'sleep') execFile('systemctl', ['suspend'], () => {});
     return;
   }
   if (process.platform !== 'win32') return;

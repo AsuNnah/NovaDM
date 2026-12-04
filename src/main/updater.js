@@ -22,7 +22,12 @@ function createUpdater({ onState }) {
   autoUpdater.on('download-progress', (p) => { if (state) set({ ...state, percent: Math.round(p.percent) }); });
   autoUpdater.on('update-downloaded', (i) => set({ version: i.version, phase: 'ready' }));
   // A failed download (or a file that doesn't match its checksum) is never installed.
-  autoUpdater.on('error', (e) => { if (state && state.phase !== 'ready') set({ ...state, phase: 'error', error: String(e && e.message || e).slice(0, 200) }); });
+  autoUpdater.on('error', (e) => {
+    const error = String(e && e.message || e).slice(0, 200);
+    if (state && state.phase !== 'ready') set({ ...state, phase: 'error', error });
+    // Linux: installing (pkexec dpkg) failed or the password prompt was cancelled; the download stays ready to retry.
+    else if (state) set({ ...state, error });
+  });
   return {
     autoUpdater,
     check: () => autoUpdater.checkForUpdates().catch(() => null),

@@ -11,7 +11,7 @@ test('L01: the Linux .deb: sandbox from the package, link types, aria2 and bsdta
   assert.ok(deb.depends.includes('aria2') && deb.depends.includes('libarchive-tools'));
   assert.ok(!deb.recommends, 'ClamAV is never pulled in by default');
   const schemes = linux.protocols.flatMap((p) => p.schemes);
-  assert.deepStrictEqual(schemes.sort(), ['http', 'https', 'magnet']);
+  assert.deepStrictEqual(schemes.sort(), ['http', 'https'], 'magnet: only when the user turns it on (review)');
   assert.doesNotMatch(JSON.stringify(pkg.build.protocols), /magnet|http/, 'Windows: magnet stays an opt-in setting');
   assert.doesNotMatch(linux.maintainer, /@(?!users\.noreply\.github\.com)/, 'only the public no-reply address');
 });
@@ -116,9 +116,10 @@ test('L07: Linux "Start when you sign in" (XDG autostart) and shut down / sleep 
   const Module = require('module');
   const load = Module._load;
   const ran = [];
+  let noGnome = false;
   Module._load = function (req, ...rest) {
     if (req === 'electron') return { app: {}, Tray: class {}, Menu: {}, nativeImage: {}, powerSaveBlocker: {} };
-    if (req === 'child_process') return { ...load.call(this, req, ...rest), execFile: (cmd, args) => ran.push([cmd, ...args].join(' ')) };
+    if (req === 'child_process') return { ...load.call(this, req, ...rest), execFile: (cmd, args, cb) => { ran.push([cmd, ...args].join(' ')); if (cb) cb(cmd === 'gnome-session-quit' && noGnome ? new Error('ENOENT') : null); } };
     return load.call(this, req, ...rest);
   };
   try {
@@ -131,7 +132,10 @@ test('L07: Linux "Start when you sign in" (XDG autostart) and shut down / sleep 
     linuxAutostart(false, { dir, exe: '/opt/NovaDM/novadm' });
     assert.strictEqual(fs.existsSync(path.join(dir, 'novadm.desktop')), false, 'off: the entry is gone');
     powerAction('shutdown'); powerAction('sleep');
-    assert.deepStrictEqual(ran, ['systemctl poweroff', 'systemctl suspend']);
+    assert.deepStrictEqual(ran, ['gnome-session-quit --power-off --no-prompt', 'systemctl suspend'], 'through the session: unsaved work can stop it');
+    ran.length = 0; noGnome = true;
+    powerAction('shutdown');
+    assert.deepStrictEqual(ran, ['gnome-session-quit --power-off --no-prompt', 'systemctl poweroff'], 'no GNOME session: logind');
   } finally {
     Module._load = load;
     delete require.cache[require.resolve('../src/main/background')];
@@ -174,8 +178,48 @@ test('L10: the release builds, installs and checks the .deb, and publishes it wi
   const rel = wf('auto-release.yml');
   assert.match(rel, /release:\n {4}needs: \[plan, test, linux\]/, 'no release without a good Linux build');
   const linux = rel.slice(rel.indexOf('\n  linux:'), rel.indexOf('\n  release:'));
-  for (const step of [/npm run dist:linux/, /check-private\.js --build dist\/linux-unpacked/, /latest-linux\.yml and the \.deb match/, /apt-get install -y "\.\/dist\/NovaDM-\$VERSION-amd64\.deb"/, /check-build-security\.js --exe \/opt\/NovaDM\/novadm/])
+  for (const step of [/npm run dist:linux/, /check-private\.js --build dist\/linux-unpacked/, /latest-linux\.yml and the \.deb match/, /apt-get install -y "\.\/dist\/NovaDM-\$VERSION-amd64\.deb"/, /check-build-security\.js --exe \/opt\/NovaDM\/novadm/, /gnome-keyring-daemon --unlock/])
     assert.match(linux, step);
   assert.match(rel, /"dist\/NovaDM-\$VERSION-amd64\.deb" dist\/latest-linux\.yml/, 'uploaded to the release (installed copies update from latest-linux.yml)');
   assert.match(wf('ci.yml'), /test-linux:\n {4}runs-on: ubuntu-24\.04[\s\S]*libarchive-tools[\s\S]*npm test/);
+});
+
+test('review: Linux shells never run after a download; magnet handler can be turned off; ClamAV limits; update errors shown', async () => {
+  const fs = require('fs'); const os = require('os'); const path = require('path');
+  const { runProgram } = require('../src/main/hooks');
+  const rec = { savePath: '/tmp/x;id;.zip', name: 'x;id;.zip' };
+  for (const sh of ['/bin/sh', '/usr/bin/dash', '/usr/bin/zsh', '/usr/bin/env', '/usr/bin/python3', '/usr/bin/perl']) {
+    const r = await runProgram(sh, '-c "unzip {file}"', rec, () => { throw new Error('must not start'); });
+    assert.strictEqual(r.ok, false, sh);
+  }
+  const { dropMimeDefault } = require('../src/main/util');
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-mime-')), 'mimeapps.list');
+  fs.writeFileSync(f, '[Default Applications]\nx-scheme-handler/magnet=novadm.desktop\ntext/html=firefox.desktop\n[Added Associations]\nx-scheme-handler/magnet=transmission.desktop;novadm.desktop;\n');
+  assert.strictEqual(dropMimeDefault(f, 'x-scheme-handler/magnet', 'novadm.desktop'), true);
+  assert.strictEqual(fs.readFileSync(f, 'utf8'), '[Default Applications]\ntext/html=firefox.desktop\n[Added Associations]\nx-scheme-handler/magnet=transmission.desktop;\n');
+  assert.strictEqual(dropMimeDefault(f, 'x-scheme-handler/magnet', 'novadm.desktop'), false, 'nothing left to drop');
+  const { parseClamOutput } = require('../src/main/download/postprocess');
+  assert.deepStrictEqual(parseClamOutput(1, '/d/big.run: Heuristics.Limits.Exceeded.MaxFileSize FOUND'), { result: 'error', detail: 'Too large for ClamAV to scan' }, 'not "clean", not a threat');
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'download', 'postprocess.js'), 'utf8'), /\['-r', '--alert-exceeds-max'\]/, 'clamscan goes into a torrent\'s folders');
+  assert.ok(!require('../package.json').build.linux.protocols.some((p) => p.schemes.includes('magnet')), 'magnet only when the setting is on');
+});
+
+test('review: a failed install after "Restart to update" (cancelled password) is shown, and stays ready to retry', () => {
+  const Module = require('module');
+  const load = Module._load;
+  const handlers = {};
+  const fake = { on: (e, f) => { handlers[e] = f; }, checkForUpdates: async () => null };
+  Module._load = function (req, ...rest) {
+    if (req === 'electron') return { app: { isPackaged: true } };
+    if (req === 'electron-updater') return { autoUpdater: fake };
+    return load.call(this, req, ...rest);
+  };
+  try {
+    delete require.cache[require.resolve('../src/main/updater')];
+    const states = [];
+    require('../src/main/updater').createUpdater({ onState: (s) => states.push(s) });
+    handlers['update-downloaded']({ version: '9.9.9' });
+    handlers.error(new Error('Request dismissed'));
+    assert.deepStrictEqual(states.at(-1), { version: '9.9.9', phase: 'ready', error: 'Request dismissed' });
+  } finally { Module._load = load; delete require.cache[require.resolve('../src/main/updater')]; }
 });

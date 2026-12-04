@@ -103,11 +103,15 @@ jobs:
       - name: Install the .deb on a clean Ubuntu
         run: |
           sudo apt-get update
-          sudo apt-get install -y "./dist/NovaDM-$VERSION-amd64.deb" xvfb
+          sudo apt-get install -y "./dist/NovaDM-$VERSION-amd64.deb" xvfb gnome-keyring dbus-x11
           dpkg -s novadm | grep -E '^(Status|Version|Depends):'
           command -v aria2c bsdtar
+      # In a desktop-like session with an unlocked keyring, as on a user's PC: cookies must be encrypted with its key.
       - name: Security checks on the installed app
-        run: xvfb-run -a node tools/check-build-security.js --exe /opt/NovaDM/novadm
+        env:
+          XDG_CURRENT_DESKTOP: GNOME
+        run: |
+          dbus-run-session -- bash -c 'printf ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null && xvfb-run -a node tools/check-build-security.js --exe /opt/NovaDM/novadm'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux

@@ -233,8 +233,29 @@ const tarPath = (platform = process.platform) => (platform === 'win32' ? path.jo
 /** A program's file name on this system: "yt-dlp.exe" on Windows, "yt-dlp" elsewhere. */
 const exeName = (base, platform = process.platform) => (platform === 'win32' ? base + '.exe' : base);
 
+/**
+ * Linux: stop being the default app for a type (Electron can't remove a link handler there): drop desktop from that
+ * type's lines in mimeapps.list. Other apps on the line stay. Returns whether the file changed.
+ */
+function dropMimeDefault(file, mime, desktop) {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch { return false; }
+  let changed = false;
+  const lines = [];
+  for (const line of text.split('\n')) {
+    const m = /^([^=#[]+)=(.*)$/.exec(line);
+    const apps = m && m[1].trim() === mime ? m[2].split(';').filter(Boolean) : null;
+    if (!apps || !apps.includes(desktop)) { lines.push(line); continue; }
+    changed = true;
+    const rest = apps.filter((a) => a !== desktop);
+    if (rest.length) lines.push(`${m[1]}=${rest.join(';')};`);
+  }
+  if (changed) fs.writeFileSync(file, lines.join('\n'));
+  return changed;
+}
+
 module.exports = {
-  tarPath, exeName,
+  tarPath, exeName, dropMimeDefault,
   CATEGORIES, CATEGORY_LABELS, MIME_EXT, extOf, categoryOf, sanitizeFilename, filenameFromDisposition,
   filenameFromUrl, ensureExt, uniquePath, hostOf, retryAfterMs, siteOf, menuText, delay, uid,
   extractLinks, expandPattern, hashKind, keepPrevious, previousVersion, restorePrevious,

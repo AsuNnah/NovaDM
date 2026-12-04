@@ -17,7 +17,8 @@ const EXE = exeArg > 0 ? path.resolve(process.argv[exeArg + 1]) : WIN ? path.joi
 // Stop NovaDM and its helpers: Windows by process tree, Linux by process group (it is started detached).
 function stop(p, force = true) {
   if (WIN) { try { execFileSync('taskkill', ['/PID', String(p.pid), ...(force ? ['/T', '/F'] : [])], { stdio: 'ignore' }); } catch {} return; }
-  try { process.kill(-p.pid, force ? 'SIGKILL' : 'SIGTERM'); } catch {}
+  // A normal close signals NovaDM itself (it then closes its helpers after saving); the group only when forced.
+  try { if (force) process.kill(-p.pid, 'SIGKILL'); else process.kill(p.pid, 'SIGTERM'); } catch {}
 }
 const run = (exe, args, opts) => spawn(exe, args, { ...opts, detached: !WIN });
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-buildcheck-'));
@@ -66,14 +67,17 @@ async function cookieOnDisk(exe, args) {
   for (let i = 0; i < 40 && !exited; i++) await sleep(250);
   if (!exited) stop(p);
   server.close();
-  const file = path.join(profile, 'Partitions', 'browser', 'Network', 'Cookies');
-  if (!fs.existsSync(file)) return { found: false };
+  // Windows keeps it in Network/, Linux in the partition folder itself.
+  const file = ['Network', ''].map((d) => path.join(profile, 'Partitions', 'browser', d, 'Cookies')).find((f) => fs.existsSync(f));
+  if (!file) return { found: false };
   const { DatabaseSync } = require('node:sqlite');
   const db = new DatabaseSync(file, { readOnly: true });
   const row = db.prepare("SELECT value, encrypted_value FROM cookies WHERE name = 'session'").get();
   db.close();
   const raw = fs.readFileSync(file).includes(Buffer.from(SECRET));
-  return { found: !!row, plain: !!row && (row.value === SECRET || raw), encrypted: !!row && row.encrypted_value.length > 0, encryptedBytes: row ? row.encrypted_value.length : 0 };
+  // Linux: v11 is the keyring's key; v10 is Chromium's fixed, public key used when there is no keyring (no protection).
+  const prefix = row ? Buffer.from(row.encrypted_value).subarray(0, 3).toString() : '';
+  return { found: !!row, plain: !!row && (row.value === SECRET || raw), encrypted: !!row && row.encrypted_value.length > 0 && (WIN || prefix === 'v11'), encryptedBytes: row ? row.encrypted_value.length : 0, prefix };
 }
 
 (async () => {
@@ -120,7 +124,7 @@ async function cookieOnDisk(exe, args) {
   // Sign-in cookies are encrypted on disk: a page sets one, NovaDM closes normally, and the cookie
   // file is read directly (as malware or a copied backup could).
   const c = await cookieOnDisk(EXE, []);
-  check('cookies are stored encrypted', c.found && !c.plain && c.encrypted, c.found ? `plain text: ${c.plain}, encrypted bytes: ${c.encryptedBytes}` : 'cookie not written');
+  check('cookies are stored encrypted', c.found && !c.plain && c.encrypted, c.found ? `plain text: ${c.plain}, encrypted bytes: ${c.encryptedBytes}${WIN ? '' : `, key ${c.prefix} (v11: the keyring)`}` : 'cookie not written');
   if (process.argv.includes('--control')) {
     // Plain Electron (no fuses) for comparison: the same cookie lands in plain text.
     const d = await cookieOnDisk(path.join(__dirname, '..', 'node_modules', 'electron', 'dist', WIN ? 'electron.exe' : 'electron'), [path.join(__dirname, '..')]);
