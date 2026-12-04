@@ -3,12 +3,12 @@
 // as plain MP4 or WebM files, to save a video's sound, and to repair a damaged video. The user
 // installs it from Settings → Add-ons: the official build list (BtbN/FFmpeg-Builds on GitHub)
 // gives the newest stable LGPL "shared" build and its SHA-256; the download is verified before it
-// is unpacked (with Windows' own tar.exe). Or the user picks an ffmpeg.exe they already have.
+// is unpacked (with libarchive: Windows' tar.exe, Linux's bsdtar). Or the user picks an FFmpeg they already have.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { keepPrevious } = require('./util');
+const { keepPrevious, tarPath, exeName } = require('./util');
 const { execFile, spawn } = require('child_process');
 
 const RELEASE = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/';
@@ -19,15 +19,16 @@ const SUMS_URL = RELEASE + 'checksums.sha256';
 const TESTED_MAJOR = 9;
 
 /**
- * From the checksum list: the newest stable win64 LGPL shared build { name, sha256 } with a major
+ * From the checksum list: the newest stable LGPL shared build for this system (win64 zip, linux64 tar.xz) { name, sha256 } with a major
  * version up to maxMajor (the newest one when there is none; master as the last fallback).
  */
-function pickBuild(sums, maxMajor = Infinity) {
+function pickBuild(sums, maxMajor = Infinity, platform = process.platform) {
+  const [os, ext] = platform === 'win32' ? ['win64', 'zip'] : ['linux64', 'tar\\.xz'];
   const rows = String(sums || '').split(/\r?\n/).map((l) => /^([0-9a-f]{64})\s+\*?(\S+)$/i.exec(l.trim())).filter(Boolean).map((m) => ({ sha256: m[1].toLowerCase(), name: m[2] }));
-  const stable = rows.filter((r) => /^ffmpeg-n(\d+)\.(\d+)(?:\.(\d+))?-latest-win64-lgpl-shared-[\d.]+\.zip$/.test(r.name));
+  const stable = rows.filter((r) => new RegExp(`^ffmpeg-n(\\d+)\\.(\\d+)(?:\\.(\\d+))?-latest-${os}-lgpl-shared-[\\d.]+\\.${ext}$`).test(r.name));
   const ver = (n) => (/^ffmpeg-n(\d+)\.(\d+)(?:\.(\d+))?/.exec(n) || []).slice(1).map((x) => Number(x) || 0);
   stable.sort((a, b) => { const va = ver(a.name); const vb = ver(b.name); for (let i = 0; i < 3; i++) if (va[i] !== vb[i]) return vb[i] - va[i]; return 0; });
-  return stable.find((r) => ver(r.name)[0] <= maxMajor) || stable[0] || rows.find((r) => r.name === 'ffmpeg-master-latest-win64-lgpl-shared.zip') || null;
+  return stable.find((r) => ver(r.name)[0] <= maxMajor) || stable[0] || rows.find((r) => new RegExp(`^ffmpeg-master-latest-${os}-lgpl-shared\\.${ext}$`).test(r.name)) || null;
 }
 
 /** "time=00:01:02.50" in FFmpeg's progress output, in seconds. */
@@ -51,7 +52,7 @@ class FFmpeg {
   exe() {
     const custom = this.settings.get('ffmpegPath');
     if (custom && fs.existsSync(custom)) return custom;
-    const own = path.join(this.dir, 'bin', 'ffmpeg.exe');
+    const own = path.join(this.dir, 'bin', exeName('ffmpeg'));
     return fs.existsSync(own) ? own : '';
   }
 
@@ -77,7 +78,7 @@ class FFmpeg {
       });
       this.versionCache = { exe, version };
     }
-    return { installed: !!this.versionCache.version, path: exe, version: this.versionCache.version, custom: exe !== path.join(this.dir, 'bin', 'ffmpeg.exe'), installing: !!this.installing };
+    return { installed: !!this.versionCache.version, path: exe, version: this.versionCache.version, custom: exe !== path.join(this.dir, 'bin', exeName('ffmpeg')), installing: !!this.installing };
   }
 
   /**
@@ -89,7 +90,7 @@ class FFmpeg {
     this.installing = (async () => {
       onProgress({ phase: 'checking' });
       const build = pickBuild(await this.fetchText(SUMS_URL), newest ? Infinity : TESTED_MAJOR);
-      if (!build) throw new Error('Could not find an FFmpeg build for Windows in the official list');
+      if (!build) throw new Error('Could not find an FFmpeg build for this system in the official list');
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-ffmpeg-'));
       try {
         const zip = path.join(tmp, build.name);
@@ -103,13 +104,15 @@ class FFmpeg {
         onProgress({ phase: 'unpacking' });
         const out = path.join(tmp, 'x');
         fs.mkdirSync(out);
-        const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+        const tar = tarPath();
         await new Promise((resolve, reject) => execFile(tar, ['-xf', zip, '-C', out], { windowsHide: true, timeout: 300000 }, (err) => (err ? reject(new Error('Could not unpack FFmpeg: ' + err.message)) : resolve())));
-        const top = fs.readdirSync(out).map((d) => path.join(out, d)).find((d) => fs.existsSync(path.join(d, 'bin', 'ffmpeg.exe')));
-        if (!top) throw new Error('ffmpeg.exe was not in the download');
+        const top = fs.readdirSync(out).map((d) => path.join(out, d)).find((d) => fs.existsSync(path.join(d, 'bin', exeName('ffmpeg'))));
+        if (!top) throw new Error('FFmpeg was not in the download');
         keepPrevious(this.dir, await this.ownVersion()); // TD-012: the replaced copy stays for "Go back"
         fs.mkdirSync(path.dirname(this.dir), { recursive: true });
         fs.cpSync(path.join(top, 'bin'), path.join(this.dir, 'bin'), { recursive: true });
+        // Linux shared builds keep their libraries in lib/ (found through the program's $ORIGIN/../lib).
+        if (process.platform !== 'win32' && fs.existsSync(path.join(top, 'lib'))) fs.cpSync(path.join(top, 'lib'), path.join(this.dir, 'lib'), { recursive: true, verbatimSymlinks: true });
         for (const f of ['LICENSE.txt']) { try { fs.copyFileSync(path.join(top, f), path.join(this.dir, f)); } catch {} }
         this.versionCache = null;
         onProgress({ phase: 'done' });

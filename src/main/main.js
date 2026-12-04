@@ -483,7 +483,7 @@ function wireEvents() {
     afterDownloadHooks('finished', rec);
     if (rec.scan === 'threat') {
       // Always shown, whatever the notification setting.
-      notify({ title: 'Microsoft Defender found a threat', body: `${rec.name}: ${rec.scanDetail || 'threat'}`, onClick: () => { showWindow(); browser.openInternal('downloads'); } });
+      notify({ title: `${process.platform === 'linux' ? 'ClamAV' : 'Microsoft Defender'} found a threat`, body: `${rec.name}: ${rec.scanDetail || 'threat'}`, onClick: () => { showWindow(); browser.openInternal('downloads'); } });
       return;
     }
     if (!settings.get('notifyOnComplete')) return;
@@ -640,12 +640,15 @@ let toolDownloadRef = null;
 // novadm:// links (and, if the user wants, magnet: links) from other apps open NovaDM. Never from
 // test runs; in development the app folder is passed along.
 function registerLinkHandlers() {
-  if (process.env.NOVADM_USERDATA || process.platform !== 'win32') return;
+  if (process.env.NOVADM_USERDATA) return;
+  // Linux: only the installed .deb, whose menu entry (desktopName) xdg-settings names as the handler.
+  if (process.platform !== 'win32' && !(process.platform === 'linux' && app.isPackaged)) return;
   const args = app.isPackaged ? [] : [app.getAppPath()];
   const exe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
   try {
     app.setAsDefaultProtocolClient('novadm', exe, args);
     if (settings.get('magnetHandler')) app.setAsDefaultProtocolClient('magnet', exe, args);
+    else if (process.platform === 'linux') require('./util').dropMimeDefault(path.join(app.getPath('appData'), 'mimeapps.list'), 'x-scheme-handler/magnet', 'novadm.desktop');
     else if (app.isDefaultProtocolClient('magnet', exe, args)) app.removeAsDefaultProtocolClient('magnet', exe, args);
   } catch (e) { console.error('link handlers', e.message); }
 }

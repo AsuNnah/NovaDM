@@ -7,10 +7,12 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { keepPrevious } = require('./util');
+const { keepPrevious, exeName } = require('./util');
 const { execFile } = require('child_process');
 
 const RELEASE = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/';
+// The release's file for this system (Linux: the standalone x86-64 build), and the name NovaDM keeps it under.
+const ASSET = (platform = process.platform) => (platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp_linux');
 
 /** "1a2b...  yt-dlp.exe" lines -> sha256 of yt-dlp.exe, or ''. */
 function shaFromList(text, name = 'yt-dlp.exe') {
@@ -123,7 +125,7 @@ class YtDlp {
   exe() {
     const custom = this.settings.get('ytdlpPath');
     if (custom && fs.existsSync(custom)) return custom;
-    const own = path.join(this.dir, 'yt-dlp.exe');
+    const own = path.join(this.dir, exeName('yt-dlp'));
     return fs.existsSync(own) ? own : '';
   }
 
@@ -146,18 +148,19 @@ class YtDlp {
     if (this.installing) return this.installing;
     this.installing = (async () => {
       onProgress({ phase: 'checking' });
-      const sha = shaFromList(await this.fetchText(RELEASE + 'SHA2-256SUMS'));
+      const sha = shaFromList(await this.fetchText(RELEASE + 'SHA2-256SUMS'), ASSET());
       if (!sha) throw new Error('Could not read the checksum list of the yt-dlp release');
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-ytdlp-'));
       try {
-        const file = path.join(tmp, 'yt-dlp.exe');
-        await this.download(RELEASE + 'yt-dlp.exe', file, (p) => onProgress({ phase: 'downloading', ...p }));
+        const file = path.join(tmp, exeName('yt-dlp'));
+        await this.download(RELEASE + ASSET(), file, (p) => onProgress({ phase: 'downloading', ...p }));
         onProgress({ phase: 'verifying' });
         const got = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
         if (got !== sha) throw new Error('The download did not match its published checksum; nothing was installed');
         keepPrevious(this.dir, await this.ownVersion()); // TD-012: the replaced copy stays for "Go back"
         fs.mkdirSync(this.dir, { recursive: true });
-        fs.copyFileSync(file, path.join(this.dir, 'yt-dlp.exe'));
+        fs.copyFileSync(file, path.join(this.dir, exeName('yt-dlp')));
+        fs.chmodSync(path.join(this.dir, exeName('yt-dlp')), 0o755);
         onProgress({ phase: 'done' });
         return this.status();
       } finally {
@@ -205,4 +208,4 @@ class YtDlp {
   }
 }
 
-module.exports = { YtDlp, choicesFrom, shaFromList, netscapeCookies };
+module.exports = { YtDlp, choicesFrom, shaFromList, netscapeCookies, ASSET };

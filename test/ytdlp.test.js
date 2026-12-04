@@ -71,8 +71,9 @@ test('install: checked against the published checksum list', async () => {
   const exe = Buffer.from('MZ fake yt-dlp');
   const sha = crypto.createHash('sha256').update(exe).digest('hex');
   const mk = (sums) => new YtDlp({ settings: { get: () => '' }, userDataDir: userData, fetchText: async () => sums, download: async (url, dest) => fs.writeFileSync(dest, exe) });
-  await assert.rejects(mk(`${'0'.repeat(64)}  yt-dlp.exe\n`).install(), /checksum/);
-  assert.equal(fs.existsSync(path.join(userData, 'tools', 'yt-dlp', 'yt-dlp.exe')), false);
-  await mk(`${sha}  yt-dlp.exe\n`).install();
-  assert.ok(fs.existsSync(path.join(userData, 'tools', 'yt-dlp', 'yt-dlp.exe')));
+  const { ASSET } = require('../src/main/ytdlp'); const own = require('../src/main/util').exeName('yt-dlp'); // this system's file
+  await assert.rejects(mk(`${'0'.repeat(64)}  ${ASSET()}\n`).install(), /checksum/);
+  assert.equal(fs.existsSync(path.join(userData, 'tools', 'yt-dlp', own)), false);
+  await mk(`${sha}  ${ASSET()}\n`).install();
+  assert.ok(fs.existsSync(path.join(userData, 'tools', 'yt-dlp', own)));
 });

@@ -1,6 +1,6 @@
 # NovaDM
 
-**A Windows web browser with a fast download manager built in.** Browse with an ad blocker, a
+**A web browser for Windows and Linux with a fast download manager built in.** Browse with an ad blocker, a
 pop-up guard and Guard Extended privacy protections; download files, videos, live streams and torrents
 with up to 32 connections, resume after crashes, and schedule everything.
 
@@ -36,6 +36,7 @@ Get the latest version from [Releases](../../releases):
 |---|---|
 | `NovaDM-Setup-x.y.z.exe` | Installer. Asks whether to add a desktop shortcut and a Start menu entry. |
 | `NovaDM-Portable-x.y.z.exe` | No installation: runs from any folder or USB stick. |
+| `NovaDM-x.y.z-amd64.deb` | Linux (Ubuntu 24.04 or newer, Debian-based, x86-64): `sudo apt install ./NovaDM-x.y.z-amd64.deb` |
 
 Windows 10 or 11, 64-bit. The builds are not code-signed yet, so Windows SmartScreen may show
 "Windows protected your PC" the first time: click **More info → Run anyway**. Each release lists
@@ -115,6 +116,10 @@ Settings → Add-ons. Each comes from its project's official release and is chec
 published checksum. You can also point NovaDM at your own copy. Updating yt-dlp or FFmpeg keeps the
 copy it replaced, so **Go back** undoes an update that doesn't work.
 
+On Linux, aria2 comes with the package (Ubuntu's `aria2`), and downloads are scanned with ClamAV when it is installed
+(`sudo apt install clamav`) instead of Microsoft Defender. Updates install from the new .deb after asking for your
+password.
+
 | Add-on | Size | Used for |
 |---|---|---|
 | [aria2](https://github.com/aria2/aria2) | ~2.5 MB | Torrents and magnet links |
@@ -161,7 +166,7 @@ network port); blocking it is fine. NovaDM itself opens no network ports.
 
 ## Building from source
 
-Requirements: Windows 10/11 and [Node.js](https://nodejs.org/) 22 or newer.
+Requirements: Windows 10/11 or Linux, and [Node.js](https://nodejs.org/) 22 or newer.
 
 ```bash
 npm install
@@ -175,7 +180,7 @@ npm start
 npm run dist
 ```
 
-`npm run dist` writes the installer and the portable version to `dist/`.
+`npm run dist` writes the installer and the portable version to `dist/`; `npm run dist:linux` writes the .deb.
 
 ### Tests
 

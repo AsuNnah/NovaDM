@@ -1,6 +1,6 @@
 'use strict';
 // Automatic updates for the installed NovaDM, like Chrome: a new version downloads in the background
-// from the GitHub release, its SHA-512 is checked against the release's latest.yml, and it installs
+// from the GitHub release, its SHA-512 is checked against the release's latest.yml (Linux: the .deb and latest-linux.yml), and it installs
 // when the user clicks "Restart to update" or the next time NovaDM closes. The portable version and
 // runs from source keep the "update available" notice (updates.js).
 const { app } = require('electron');
@@ -11,7 +11,8 @@ const canAutoUpdate = () => app.isPackaged && !process.env.PORTABLE_EXECUTABLE_F
 function createUpdater({ onState }) {
   const { autoUpdater } = require('electron-updater');
   autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  // Linux installs the .deb through pkexec, which asks for a password: only when the user clicks "Restart to update".
+  autoUpdater.autoInstallOnAppQuit = process.platform === 'win32';
   autoUpdater.allowPrerelease = false;
   autoUpdater.allowDowngrade = false;
   autoUpdater.logger = null;
@@ -21,7 +22,12 @@ function createUpdater({ onState }) {
   autoUpdater.on('download-progress', (p) => { if (state) set({ ...state, percent: Math.round(p.percent) }); });
   autoUpdater.on('update-downloaded', (i) => set({ version: i.version, phase: 'ready' }));
   // A failed download (or a file that doesn't match its checksum) is never installed.
-  autoUpdater.on('error', (e) => { if (state && state.phase !== 'ready') set({ ...state, phase: 'error', error: String(e && e.message || e).slice(0, 200) }); });
+  autoUpdater.on('error', (e) => {
+    const error = String(e && e.message || e).slice(0, 200);
+    if (state && state.phase !== 'ready') set({ ...state, phase: 'error', error });
+    // Linux: installing (pkexec dpkg) failed or the password prompt was cancelled; the download stays ready to retry.
+    else if (state) set({ ...state, error });
+  });
   return {
     autoUpdater,
     check: () => autoUpdater.checkForUpdates().catch(() => null),
