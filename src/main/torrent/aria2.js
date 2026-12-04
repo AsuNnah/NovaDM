@@ -78,7 +78,7 @@ class Aria2 extends EventEmitter {
         onProgress({ phase: 'unpacking' });
         const out = path.join(tmp, 'x');
         fs.mkdirSync(out);
-        const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+        const tar = require('../util').tarPath();
         await new Promise((resolve, reject) => execFile(tar, ['-xf', zip, '-C', out], { windowsHide: true }, (err) => (err ? reject(new Error('Could not unpack aria2: ' + err.message)) : resolve())));
         const found = findFile(out, 'aria2c.exe');
         if (!found) throw new Error('aria2c.exe was not in the download');

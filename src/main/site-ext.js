@@ -113,7 +113,7 @@ class SiteExtensions {
       await download(`https://codeload.github.com/${m[1]}/${m[2]}/zip/HEAD`, zip);
       const out = path.join(tmp, 'x');
       fs.mkdirSync(out);
-      const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+      const tar = require('./util').tarPath();
       await new Promise((resolve, reject) => execFile(tar, ['-xf', zip, '-C', out], { windowsHide: true }, (err) => (err ? reject(new Error('Could not unpack the extension')) : resolve())));
       const top = fs.readdirSync(out).map((d) => path.join(out, d)).find((d) => fs.existsSync(path.join(d, MANIFEST)));
       if (!top) throw new Error(`No ${MANIFEST} in that repository`);

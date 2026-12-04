@@ -227,7 +227,14 @@ function restorePrevious(dir) {
   fs.rmSync(aside, { recursive: true, force: true });
 }
 
+// Windows' own tar.exe and Linux's bsdtar (libarchive-tools, a .deb dependency) are both libarchive: zip, tar.*, 7z, rar,
+// cab and iso with the same arguments.
+const tarPath = (platform = process.platform) => (platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'bsdtar');
+/** A program's file name on this system: "yt-dlp.exe" on Windows, "yt-dlp" elsewhere. */
+const exeName = (base, platform = process.platform) => (platform === 'win32' ? base + '.exe' : base);
+
 module.exports = {
+  tarPath, exeName,
   CATEGORIES, CATEGORY_LABELS, MIME_EXT, extOf, categoryOf, sanitizeFilename, filenameFromDisposition,
   filenameFromUrl, ensureExt, uniquePath, hostOf, retryAfterMs, siteOf, menuText, delay, uid,
   extractLinks, expandPattern, hashKind, keepPrevious, previousVersion, restorePrevious,

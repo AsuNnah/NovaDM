@@ -9,7 +9,8 @@ const { pickBuild, TESTED_MAJOR } = require('../src/main/ffmpeg');
 const { ARIA2 } = require('../src/main/torrent/aria2');
 const { choicesFrom } = require('../src/main/ytdlp');
 
-const sums = (...versions) => versions.map((v, i) => `${String(i).repeat(64).slice(0, 64)}  ffmpeg-n${v}-latest-win64-lgpl-shared-${v}.zip`).join('\n');
+// The real list has both systems' builds; NovaDM picks its own system's.
+const sums = (...versions) => versions.flatMap((v, i) => [`${String(i).repeat(64).slice(0, 64)}  ffmpeg-n${v}-latest-win64-lgpl-shared-${v}.zip`, `${String(i).repeat(64).slice(0, 64)}  ffmpeg-n${v}-latest-linux64-lgpl-shared-${v}.tar.xz`]).join('\n');
 
 /** GitHub stand-in: latest release tags per repo, Electron's release list, FFmpeg's checksum list. */
 function github({ ytdlp = '2026.09.30', aria2 = 'release-1.37.0', electron = ['44.8.0', '45.2.0', '46.1.0'], ffmpeg = sums('9.0', '9.1'),

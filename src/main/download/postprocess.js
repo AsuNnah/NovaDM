@@ -115,7 +115,7 @@ const ARCHIVE_EXT = /\.(zip|7z|rar|tar|tgz|tbz2|txz|tar\.gz|tar\.bz2|tar\.xz|tar
 function isArchive(file) { return ARCHIVE_EXT.test(file || ''); }
 
 /**
- * Unpack an archive into a new folder next to it (named after it), with Windows' own tar.exe
+ * Unpack an archive into a new folder next to it (named after it), with libarchive (Windows' own tar.exe, Linux's bsdtar)
  * (libarchive: zip, tar.*, 7z, rar, cab, iso, as far as the Windows version supports them). It
  * refuses entries with absolute paths or ".." on its own. Resolves { ok, folder, error }.
  */
@@ -125,7 +125,7 @@ function extractArchive(file, { tarPath } = {}) {
   let dest = path.join(dir, base);
   for (let i = 1; fs.existsSync(dest); i++) dest = path.join(dir, `${base} (${i})`);
   fs.mkdirSync(dest, { recursive: true });
-  const tar = tarPath || path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+  const tar = tarPath || require('../util').tarPath();
   return new Promise((resolve) => {
     execFile(tar, ['-xf', file, '-C', dest], { windowsHide: true, timeout: 30 * 60 * 1000 }, (err, _out, errOut) => {
       if (err) {

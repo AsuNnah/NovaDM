@@ -40,3 +40,43 @@ test('L02: Linux updates install only on "Restart to update" (the .deb asks for 
     Object.defineProperty(process, 'platform', plat);
   }
 });
+
+test('L03: yt-dlp and FFmpeg: the release file for this system, under the name the system runs', () => {
+  const { ASSET, shaFromList } = require('../src/main/ytdlp');
+  const { pickBuild } = require('../src/main/ffmpeg');
+  const { exeName } = require('../src/main/util');
+  assert.strictEqual(ASSET('win32'), 'yt-dlp.exe');
+  assert.strictEqual(ASSET('linux'), 'yt-dlp_linux');
+  const sums = `${'a'.repeat(64)}  yt-dlp.exe\n${'b'.repeat(64)}  yt-dlp_linux\n${'c'.repeat(64)}  yt-dlp_linux_aarch64`;
+  assert.strictEqual(shaFromList(sums, ASSET('linux')), 'b'.repeat(64), 'the Linux file\'s own checksum');
+  const ff = ['ffmpeg-master-latest-linux64-lgpl-shared.tar.xz', 'ffmpeg-n9.1-latest-linux64-lgpl-shared-9.1.tar.xz', 'ffmpeg-n9.1-latest-linux64-gpl-shared-9.1.tar.xz',
+    'ffmpeg-n10.0-latest-linux64-lgpl-shared-10.0.tar.xz', 'ffmpeg-n9.1-latest-win64-lgpl-shared-9.1.zip', 'ffmpeg-n9.1-latest-linuxarm64-lgpl-shared-9.1.tar.xz']
+    .map((n, i) => `${String(i).repeat(64)}  ${n}`).join('\n');
+  assert.strictEqual(pickBuild(ff, 9, 'linux').name, 'ffmpeg-n9.1-latest-linux64-lgpl-shared-9.1.tar.xz', 'tested major, LGPL, x86-64');
+  assert.strictEqual(pickBuild(ff, Infinity, 'linux').name, 'ffmpeg-n10.0-latest-linux64-lgpl-shared-10.0.tar.xz', '"Update anyway"');
+  assert.strictEqual(pickBuild(ff, 9, 'win32').name, 'ffmpeg-n9.1-latest-win64-lgpl-shared-9.1.zip', 'Windows unchanged');
+  assert.strictEqual(exeName('ffmpeg', 'linux'), 'ffmpeg');
+  assert.strictEqual(exeName('ffmpeg', 'win32'), 'ffmpeg.exe');
+});
+
+test('L06: archives unpack with bsdtar on Linux (zip and tar.xz, as Windows tar.exe does)', (t) => {
+  const { execFileSync } = require('child_process');
+  const { tarPath } = require('../src/main/util');
+  assert.match(tarPath('win32'), /System32.tar\.exe$/);
+  assert.strictEqual(tarPath('linux'), 'bsdtar');
+  if (process.platform === 'win32') return;
+  try { execFileSync('bsdtar', ['--version']); } catch { return t.skip('bsdtar is not installed (libarchive-tools, a dependency of the .deb)'); }
+  const fs = require('fs'); const os = require('os'); const path = require('path');
+  const { extractArchive } = require('../src/main/download/postprocess');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-l06-'));
+  fs.mkdirSync(path.join(dir, 'src')); fs.writeFileSync(path.join(dir, 'src', 'a.txt'), 'hello');
+  const made = [['a.zip', ['-a', '-cf']], ['a.tar.xz', ['-a', '-cf']]];
+  return (async () => {
+    for (const [name, args] of made) {
+      execFileSync('bsdtar', [...args, path.join(dir, name), '-C', path.join(dir, 'src'), 'a.txt']);
+      const r = await extractArchive(path.join(dir, name));
+      assert.ok(r.ok, `${name}: ${r.error}`);
+      assert.strictEqual(fs.readFileSync(path.join(r.folder, 'a.txt'), 'utf8'), 'hello', name);
+    }
+  })();
+});
