@@ -167,3 +167,15 @@ test('L09: every Windows-only text in Settings has Linux words (data-linux) or i
   for (const m of html.matchAll(/data-linux="([^"]*)"/g)) assert.doesNotMatch(m[1], /Windows|Defender|\.exe\b/, m[1]);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'settings.js'), 'utf8'), /async function init\(\) \{\n  forThisSystem\(\);/, 'swapped before anything renders');
 });
+
+test('L10: the release builds, installs and checks the .deb, and publishes it with the Windows files', () => {
+  const fs = require('fs'); const path = require('path');
+  const wf = (f) => fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', f), 'utf8');
+  const rel = wf('auto-release.yml');
+  assert.match(rel, /release:\n {4}needs: \[plan, test, linux\]/, 'no release without a good Linux build');
+  const linux = rel.slice(rel.indexOf('\n  linux:'), rel.indexOf('\n  release:'));
+  for (const step of [/npm run dist:linux/, /check-private\.js --build dist\/linux-unpacked/, /latest-linux\.yml and the \.deb match/, /apt-get install -y "\.\/dist\/NovaDM-\$VERSION-amd64\.deb"/, /check-build-security\.js --exe \/opt\/NovaDM\/novadm/])
+    assert.match(linux, step);
+  assert.match(rel, /"dist\/NovaDM-\$VERSION-amd64\.deb" dist\/latest-linux\.yml/, 'uploaded to the release (installed copies update from latest-linux.yml)');
+  assert.match(wf('ci.yml'), /test-linux:\n {4}runs-on: ubuntu-24\.04[\s\S]*libarchive-tools[\s\S]*npm test/);
+});

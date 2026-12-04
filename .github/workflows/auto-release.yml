@@ -66,8 +66,59 @@ jobs:
     if: needs.plan.outputs.release == 'true'
     uses: ./.github/workflows/ci.yml
 
-  release:
+  # The Linux .deb: built, installed on a clean Ubuntu (its dependencies and sandbox rule come with it), checked
+  # like the Windows build, and handed to the release job. A failure here stops the whole release.
+  linux:
     needs: [plan, test]
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build the .deb
+        run: npm run dist:linux -- --publish never
+      - name: No personal data in the build
+        run: node tools/check-private.js --build dist/linux-unpacked/resources/app.asar
+      - name: The update file matches the .deb
+        run: |
+          node -e "
+            const fs = require('fs'), c = require('crypto'), v = process.env.VERSION;
+            const yml = fs.readFileSync('dist/latest-linux.yml', 'utf8');
+            const fail = (m) => { console.error('::error::' + m); process.exit(1); };
+            if ((yml.match(/^version: (.+)\$/m) || [])[1].trim() !== v) fail('latest-linux.yml names another version');
+            const want = (yml.match(/^sha512: (.+)\$/m) || [])[1].trim();
+            const got = c.createHash('sha512').update(fs.readFileSync('dist/NovaDM-' + v + '-amd64.deb')).digest('base64');
+            if (got !== want) fail('.deb SHA-512 does not match latest-linux.yml');
+            console.log('latest-linux.yml and the .deb match for ' + v);
+          "
+      - name: Install the .deb on a clean Ubuntu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y "./dist/NovaDM-$VERSION-amd64.deb" xvfb
+          dpkg -s novadm | grep -E '^(Status|Version|Depends):'
+          command -v aria2c bsdtar
+      - name: Security checks on the installed app
+        run: xvfb-run -a node tools/check-build-security.js --exe /opt/NovaDM/novadm
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: |
+            dist/NovaDM-${{ needs.plan.outputs.version }}-amd64.deb
+            dist/latest-linux.yml
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: [plan, test, linux]
     if: needs.plan.outputs.release == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
@@ -108,6 +159,10 @@ jobs:
             sleep 30
           done
           echo "::error::CodeQL did not finish in 25 minutes: not releasing (run this workflow again later)"; exit 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux
+          path: dist
       - name: Release notes from the changelog, with checksums
         shell: bash
         run: |
@@ -117,9 +172,11 @@ jobs:
             echo
             echo "The files are not code-signed yet, so Windows SmartScreen may warn on first run (\"More info\" → \"Run anyway\")."
             echo
+            echo "Linux (Ubuntu 24.04 and newer, x86-64): \`sudo apt install ./NovaDM-$VERSION-amd64.deb\`."
+            echo
             echo "| File | SHA-256 |"
             echo "|---|---|"
-            for f in "NovaDM-Setup-$VERSION.exe" "NovaDM-Portable-$VERSION.exe"; do echo "| $f | \`$(sha256sum "dist/$f" | cut -d' ' -f1)\` |"; done
+            for f in "NovaDM-Setup-$VERSION.exe" "NovaDM-Portable-$VERSION.exe" "NovaDM-$VERSION-amd64.deb"; do echo "| $f | \`$(sha256sum "dist/$f" | cut -d' ' -f1)\` |"; done
           } >> notes.md
       # What the updater of installed copies checks: latest.yml names this version and the installer's SHA-512.
       - name: The update files match the installer
@@ -144,6 +201,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # A draft first (it creates no tag), so a failed upload never leaves a half-made release.
           gh release create "v$VERSION" "dist/NovaDM-Setup-$VERSION.exe" "dist/NovaDM-Setup-$VERSION.exe.blockmap" dist/latest.yml "dist/NovaDM-Portable-$VERSION.exe" \
+            "dist/NovaDM-$VERSION-amd64.deb" dist/latest-linux.yml \
             --draft --target "$GITHUB_SHA" --title "NovaDM $VERSION" --notes-file notes.md
           # Annotated tag with the notes, then publish as the latest release (installed copies update from it).
           git tag -a "v$VERSION" "$GITHUB_SHA" -F notes.md

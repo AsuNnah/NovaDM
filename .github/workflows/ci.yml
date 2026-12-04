@@ -33,3 +33,17 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
       - name: No personal data
         run: node tools/check-private.js
+
+  # 1.9.0: NovaDM also ships for Linux (.deb). bsdtar unpacks archives there (a dependency of the package).
+  test-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y libarchive-tools
+      - run: npm ci
+      - name: Unit tests
+        run: npm test
