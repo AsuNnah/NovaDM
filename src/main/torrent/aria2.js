@@ -21,6 +21,9 @@ const ARIA2 = {
   // SHA-256 of the official zip (2026-10-10: same as Scoop's aria2 manifest).
   sha256: '67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288',
 };
+// Linux: aria2 has no official Linux build; NovaDM's .deb depends on Ubuntu's aria2 package instead.
+const SYSTEM_ARIA2 = '/usr/bin/aria2c';
+const systemOnly = () => process.platform !== 'win32';
 const TRACKERS_URL = 'https://raw.githubusercontent.com/ngosang/trackerslist/master/trackers_best.txt';
 const TRACKERS_MAX_AGE = 12 * 3600 * 1000;
 
@@ -45,6 +48,7 @@ class Aria2 extends EventEmitter {
   exe() {
     const custom = this.settings.get('aria2Path');
     if (custom && fs.existsSync(custom)) return custom;
+    if (systemOnly()) return fs.existsSync(SYSTEM_ARIA2) ? SYSTEM_ARIA2 : '';
     const own = path.join(this.dir, 'aria2c.exe');
     return fs.existsSync(own) ? own : '';
   }
@@ -53,7 +57,7 @@ class Aria2 extends EventEmitter {
 
   async status() {
     const exe = this.exe();
-    if (!exe && !this.external) return { installed: false, running: false, installing: !!this.installing };
+    if (!exe && !this.external) return { installed: false, running: false, installing: !!this.installing, systemOnly: systemOnly() };
     let version = '';
     if (this.proc || this.external) { try { version = (await this.call('getVersion')).version; } catch {} }
     if (!version && exe) {
@@ -61,10 +65,11 @@ class Aria2 extends EventEmitter {
         try { execFile(exe, ['--version'], { windowsHide: true, timeout: 10000 }, (err, out) => resolve(err ? '' : (/aria2 version (\S+)/.exec(out || '') || [])[1] || '')); } catch { resolve(''); }
       });
     }
-    return { installed: !!version || this.external, version, running: !!this.proc || this.external, path: exe, custom: !!this.settings.get('aria2Path'), installing: !!this.installing, sha256: this.installedSha256 || '' };
+    return { installed: !!version || this.external, version, running: !!this.proc || this.external, path: exe, custom: !!this.settings.get('aria2Path'), system: exe === SYSTEM_ARIA2, systemOnly: systemOnly(), installing: !!this.installing, sha256: this.installedSha256 || '' };
   }
 
   install(onProgress = () => {}) {
+    if (systemOnly()) return Promise.reject(new Error('On Linux, aria2 comes from the system: sudo apt install aria2'));
     if (this.installing) return this.installing;
     this.installing = (async () => {
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-aria2-'));
@@ -232,4 +237,4 @@ function freePort() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-module.exports = { Aria2, ARIA2, parseTrackers };
+module.exports = { Aria2, ARIA2, SYSTEM_ARIA2, parseTrackers };

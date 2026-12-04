@@ -1,12 +1,12 @@
 'use strict';
 const fs = require('fs');
-const { previousVersion, restorePrevious } = require('./util');
+const { previousVersion, restorePrevious, exeName } = require('./util');
 // Settings → Add-ons: status, install, remove and "choose the .exe" for yt-dlp, FFmpeg and aria2, the same for each
 // (they were three copies in ipc.js that had drifted apart; TD-010, AU-20).
 const ADDONS = [
-  { prefix: 'ytdlp', mgr: 'ytdlp', pathKey: 'ytdlpPath', exe: 'yt-dlp.exe', filter: 'yt-dlp' },
-  { prefix: 'ffmpeg', mgr: 'ffmpeg', pathKey: 'ffmpegPath', exe: 'ffmpeg.exe', filter: 'FFmpeg' },
-  { prefix: 'torrents', mgr: 'aria2', pathKey: 'aria2Path', exe: 'aria2c.exe', filter: 'aria2' },
+  { prefix: 'ytdlp', mgr: 'ytdlp', pathKey: 'ytdlpPath', exe: 'yt-dlp', filter: 'yt-dlp' },
+  { prefix: 'ffmpeg', mgr: 'ffmpeg', pathKey: 'ffmpegPath', exe: 'ffmpeg', filter: 'FFmpeg' },
+  { prefix: 'torrents', mgr: 'aria2', pathKey: 'aria2Path', exe: 'aria2c', filter: 'aria2' },
 ];
 
 function addonHandlers(getManagers, dialog) {
@@ -24,7 +24,9 @@ function addonHandlers(getManagers, dialog) {
     h[`${a.prefix}.uninstall`] = () => { tool().uninstall(); fs.rmSync(tool().dir + '.previous', { recursive: true, force: true }); getManagers().settings.set({ [a.pathKey]: '' }); return withPrevious(); };
     h[`${a.prefix}.choose`] = async () => {
       const { win, settings } = getManagers();
-      const r = await dialog.showOpenDialog(win, { title: `Choose ${a.exe}`, properties: ['openFile'], filters: [{ name: a.filter, extensions: ['exe'] }] });
+      // Linux programs have no extension: no filter there.
+      const filters = process.platform === 'win32' ? [{ name: a.filter, extensions: ['exe'] }] : [];
+      const r = await dialog.showOpenDialog(win, { title: `Choose ${exeName(a.exe)}`, properties: ['openFile'], filters });
       if (!r.canceled && r.filePaths[0]) settings.set({ [a.pathKey]: r.filePaths[0] });
       return tool().status();
     };

@@ -80,3 +80,32 @@ test('L06: archives unpack with bsdtar on Linux (zip and tar.xz, as Windows tar.
     }
   })();
 });
+
+test('L04: aria2 on Linux is the system\'s /usr/bin/aria2c (a .deb dependency): nothing to download', async () => {
+  if (process.platform === 'win32') return;
+  const fs = require('fs');
+  const { Aria2, SYSTEM_ARIA2 } = require('../src/main/torrent/aria2');
+  const a = new Aria2({ settings: { get: () => '' }, userDataDir: '/nonexistent' });
+  await assert.rejects(a.install(), /sudo apt install aria2/, 'no Windows zip on Linux');
+  const exists = fs.existsSync;
+  fs.existsSync = (p) => (p === SYSTEM_ARIA2 ? false : exists(p));
+  try {
+    assert.strictEqual(a.exe(), '');
+    assert.deepStrictEqual(await a.status(), { installed: false, running: false, installing: false, systemOnly: true });
+    fs.existsSync = (p) => (p === SYSTEM_ARIA2 ? true : exists(p));
+    assert.strictEqual(a.exe(), SYSTEM_ARIA2, 'found without any setting');
+  } finally { fs.existsSync = exists; }
+  const mine = new Aria2({ settings: { get: (k) => (k === 'aria2Path' ? __filename : '') }, userDataDir: '/nonexistent' });
+  assert.strictEqual(mine.exe(), __filename, '"Use my own" still wins');
+});
+
+test('L05: "Use my own…" accepts a Linux program (no .exe filter off Windows)', async () => {
+  const { addonHandlers } = require('../src/main/addons-ipc');
+  const asked = [];
+  const dialog = { showOpenDialog: async (_w, o) => { asked.push(o); return { canceled: true, filePaths: [] }; } };
+  const mgr = { status: () => ({}), dir: '/nonexistent' };
+  const h = addonHandlers(() => ({ ytdlp: mgr, ffmpeg: mgr, aria2: mgr, settings: { set() {} }, win: null }), dialog);
+  await h['ffmpeg.choose']();
+  if (process.platform === 'win32') assert.deepStrictEqual(asked[0].filters[0].extensions, ['exe']);
+  else { assert.deepStrictEqual(asked[0].filters, []); assert.strictEqual(asked[0].title, 'Choose ffmpeg'); }
+});

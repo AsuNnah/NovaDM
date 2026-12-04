@@ -15,7 +15,11 @@ test('aria2 install: a download that is not the official zip is refused', async 
     download: async (_url, dest) => fs.writeFileSync(dest, 'not the real aria2 zip'),
   });
   const phases = [];
-  await assert.rejects(aria2.install((p) => phases.push(p.phase)), /did not match the expected checksum/);
+  const plat = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { value: 'win32' }); // the Windows install path (Linux uses the system's aria2)
+  try {
+    await assert.rejects(aria2.install((p) => phases.push(p.phase)), /did not match the expected checksum/);
+  } finally { Object.defineProperty(process, 'platform', plat); }
   assert.ok(phases.includes('verifying') && !phases.includes('unpacking'));
   assert.ok(!fs.existsSync(path.join(dir, 'tools', 'aria2', 'aria2c.exe')));
   fs.rmSync(dir, { recursive: true, force: true });
