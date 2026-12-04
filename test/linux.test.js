@@ -15,3 +15,28 @@ test('L01: the Linux .deb: sandbox from the package, link types, aria2 and bsdta
   assert.doesNotMatch(JSON.stringify(pkg.build.protocols), /magnet|http/, 'Windows: magnet stays an opt-in setting');
   assert.doesNotMatch(linux.maintainer, /@(?!users\.noreply\.github\.com)/, 'only the public no-reply address');
 });
+
+test('L02: Linux updates install only on "Restart to update" (the .deb asks for a password), Windows also on close', () => {
+  const Module = require('module');
+  const load = Module._load;
+  const fake = { on() {}, checkForUpdates: async () => null };
+  Module._load = function (req, ...rest) {
+    if (req === 'electron') return { app: { isPackaged: true } };
+    if (req === 'electron-updater') return { autoUpdater: fake };
+    return load.call(this, req, ...rest);
+  };
+  const plat = Object.getOwnPropertyDescriptor(process, 'platform');
+  try {
+    delete require.cache[require.resolve('../src/main/updater')];
+    const { createUpdater } = require('../src/main/updater');
+    for (const [os, onQuit] of [['linux', false], ['win32', true]]) {
+      Object.defineProperty(process, 'platform', { value: os });
+      createUpdater({ onState() {} });
+      assert.strictEqual(fake.autoInstallOnAppQuit, onQuit, os);
+      assert.strictEqual(fake.autoDownload, true);
+    }
+  } finally {
+    Module._load = load;
+    Object.defineProperty(process, 'platform', plat);
+  }
+});
