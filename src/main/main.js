@@ -640,7 +640,9 @@ let toolDownloadRef = null;
 // novadm:// links (and, if the user wants, magnet: links) from other apps open NovaDM. Never from
 // test runs; in development the app folder is passed along.
 function registerLinkHandlers() {
-  if (process.env.NOVADM_USERDATA || process.platform !== 'win32') return;
+  if (process.env.NOVADM_USERDATA) return;
+  // Linux: only the installed .deb, whose menu entry (desktopName) xdg-settings names as the handler.
+  if (process.platform !== 'win32' && !(process.platform === 'linux' && app.isPackaged)) return;
   const args = app.isPackaged ? [] : [app.getAppPath()];
   const exe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
   try {

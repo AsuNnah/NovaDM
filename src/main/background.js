@@ -103,8 +103,10 @@ class Background {
   // ---- start with Windows, keep awake -------------------------------------------------------------
 
   updateLoginItem() {
-    if (process.platform !== 'win32' || process.env.NOVADM_USERDATA) return; // never from test runs
+    if (process.env.NOVADM_USERDATA) return; // never from test runs
     const open = !!this.settings.get('startWithWindows');
+    if (process.platform === 'linux') { if (app.isPackaged) linuxAutostart(open, { dir: path.join(app.getPath('appData'), 'autostart'), exe: process.execPath }); return; }
+    if (process.platform !== 'win32') return;
     // The portable build runs from a temporary folder: register the portable .exe itself.
     const exe = process.env.PORTABLE_EXECUTABLE_FILE || process.execPath;
     const args = app.isPackaged ? ['--hidden'] : [app.getAppPath(), '--hidden'];
@@ -149,10 +151,25 @@ class Background {
   }
 }
 
+/** Linux "Start when you sign in": an XDG autostart entry (what GNOME's Startup Applications writes), or none. */
+function linuxAutostart(open, { dir, exe }) {
+  const file = path.join(dir, 'novadm.desktop');
+  try {
+    if (!open) { fs.rmSync(file, { force: true }); return; }
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, `[Desktop Entry]\nType=Application\nName=NovaDM\nExec="${exe}" --hidden\nIcon=novadm\nX-GNOME-Autostart-enabled=true\n`);
+  } catch (e) { console.error('autostart', e.message); }
+}
+
 function powerAction(action) {
   const dry = process.env.NOVADM_DRYRUN_POWER;
   if (dry) { try { fs.appendFileSync(dry, action + '\n'); } catch {} return; }
   if (action === 'exit') { app.quit(); return; }
+  if (process.platform === 'linux') {
+    // logind lets the signed-in user do both without a password (unless another user is signed in too).
+    if (action === 'shutdown' || action === 'sleep') execFile('systemctl', [action === 'shutdown' ? 'poweroff' : 'suspend'], () => {});
+    return;
+  }
   if (process.platform !== 'win32') return;
   if (action === 'shutdown') {
     // Normal shutdown: apps with unsaved work can still stop it.
@@ -164,4 +181,4 @@ function powerAction(action) {
   }
 }
 
-module.exports = { Background, powerAction, fmtSpeed };
+module.exports = { Background, powerAction, fmtSpeed, linuxAutostart };

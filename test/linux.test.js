@@ -109,3 +109,31 @@ test('L05: "Use my own…" accepts a Linux program (no .exe filter off Windows)'
   if (process.platform === 'win32') assert.deepStrictEqual(asked[0].filters[0].extensions, ['exe']);
   else { assert.deepStrictEqual(asked[0].filters, []); assert.strictEqual(asked[0].title, 'Choose ffmpeg'); }
 });
+
+test('L07: Linux "Start when you sign in" (XDG autostart) and shut down / sleep (systemctl)', () => {
+  if (process.platform !== 'linux') return;
+  const fs = require('fs'); const os = require('os'); const path = require('path');
+  const Module = require('module');
+  const load = Module._load;
+  const ran = [];
+  Module._load = function (req, ...rest) {
+    if (req === 'electron') return { app: {}, Tray: class {}, Menu: {}, nativeImage: {}, powerSaveBlocker: {} };
+    if (req === 'child_process') return { ...load.call(this, req, ...rest), execFile: (cmd, args) => ran.push([cmd, ...args].join(' ')) };
+    return load.call(this, req, ...rest);
+  };
+  try {
+    delete require.cache[require.resolve('../src/main/background')];
+    const { linuxAutostart, powerAction } = require('../src/main/background');
+    const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-l07-')), 'autostart');
+    linuxAutostart(true, { dir, exe: '/opt/NovaDM/novadm' });
+    const entry = fs.readFileSync(path.join(dir, 'novadm.desktop'), 'utf8');
+    assert.match(entry, /^Exec="\/opt\/NovaDM\/novadm" --hidden$/m, 'starts in the tray');
+    linuxAutostart(false, { dir, exe: '/opt/NovaDM/novadm' });
+    assert.strictEqual(fs.existsSync(path.join(dir, 'novadm.desktop')), false, 'off: the entry is gone');
+    powerAction('shutdown'); powerAction('sleep');
+    assert.deepStrictEqual(ran, ['systemctl poweroff', 'systemctl suspend']);
+  } finally {
+    Module._load = load;
+    delete require.cache[require.resolve('../src/main/background')];
+  }
+});
