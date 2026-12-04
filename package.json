@@ -14,7 +14,8 @@
     "test": "node --test --test-timeout=120000 test/*.test.js",
     "icon": "node tools/make-icon.js",
     "dist": "electron-builder --win",
-    "dist:dir": "electron-builder --win dir"
+    "dist:dir": "electron-builder --win dir",
+    "dist:linux": "electron-builder --linux"
   },
   "dependencies": {
     "@ghostery/adblocker-electron": "2.20.3",
@@ -74,6 +75,60 @@
     "portable": {
       "artifactName": "NovaDM-Portable-${version}.${ext}"
     },
+    "linux": {
+      "maintainer": "NovaDM <AsuNnah@users.noreply.github.com>",
+      "target": [
+        "deb"
+      ],
+      "icon": "assets/icon.png",
+      "category": "Network;WebBrowser",
+      "executableName": "novadm",
+      "synopsis": "Browser with a built-in download manager",
+      "desktop": {
+        "entry": {
+          "GenericName": "Web Browser"
+        }
+      },
+      "description": "Web browser with a built-in download manager, ad blocker, pop-up guard and media grabber",
+      "protocols": [
+        {
+          "name": "Web page",
+          "schemes": [
+            "http",
+            "https"
+          ]
+        },
+        {
+          "name": "Magnet link",
+          "schemes": [
+            "magnet"
+          ]
+        }
+      ],
+      "fileAssociations": [
+        {
+          "ext": "html",
+          "name": "Web page",
+          "mimeType": "text/html"
+        }
+      ]
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "aria2",
+        "libarchive-tools"
+      ],
+      "artifactName": "NovaDM-${version}-amd64.${ext}"
+    },
     "extraResources": [
       {
         "from": "browser-extension",
@@ -99,7 +154,8 @@
         "ext": "torrent",
         "name": "Torrent file",
         "description": "Torrent file",
-        "role": "Viewer"
+        "role": "Viewer",
+        "mimeType": "application/x-bittorrent"
       }
     ],
     "publish": [
@@ -110,5 +166,6 @@
         "releaseType": "release"
       }
     ]
-  }
+  },
+  "desktopName": "novadm.desktop"
 }
