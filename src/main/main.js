@@ -483,7 +483,7 @@ function wireEvents() {
     afterDownloadHooks('finished', rec);
     if (rec.scan === 'threat') {
       // Always shown, whatever the notification setting.
-      notify({ title: 'Microsoft Defender found a threat', body: `${rec.name}: ${rec.scanDetail || 'threat'}`, onClick: () => { showWindow(); browser.openInternal('downloads'); } });
+      notify({ title: `${process.platform === 'linux' ? 'ClamAV' : 'Microsoft Defender'} found a threat`, body: `${rec.name}: ${rec.scanDetail || 'threat'}`, onClick: () => { showWindow(); browser.openInternal('downloads'); } });
       return;
     }
     if (!settings.get('notifyOnComplete')) return;

@@ -153,3 +153,17 @@ test('L08: downloads are scanned with ClamAV on Linux: clean, threat, the daemon
   assert.strictEqual((await scanWithClamAV(path.join(dir, 'fine.txt'), 10000, [daemon, scan])).result, 'clean');
   assert.deepStrictEqual(await scanWithClamAV('/x', 1000, [path.join(dir, 'none')]), { result: 'unavailable', detail: 'ClamAV is not installed' });
 });
+
+test('L09: every Windows-only text in Settings has Linux words (data-linux) or is hidden on Linux', () => {
+  const fs = require('fs'); const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'settings.html'), 'utf8');
+  const hiddenRows = [...html.matchAll(/<div class="row" data-windows-only>[\s\S]*?\n    <\/div>/g)].map((m) => m[0]).join('\n');
+  const missing = [];
+  for (const m of html.matchAll(/<(b|span|option)\b([^>]*)>([^<]*\b(Windows|Defender|SmartScreen|aria2c\.exe)\b[^<]*)</g)) {
+    if (/data-linux="/.test(m[2]) || hiddenRows.includes(m[0])) continue;
+    missing.push(m[3].slice(0, 60));
+  }
+  assert.deepStrictEqual(missing, []);
+  for (const m of html.matchAll(/data-linux="([^"]*)"/g)) assert.doesNotMatch(m[1], /Windows|Defender|\.exe\b/, m[1]);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'settings.js'), 'utf8'), /async function init\(\) \{\n  forThisSystem\(\);/, 'swapped before anything renders');
+});

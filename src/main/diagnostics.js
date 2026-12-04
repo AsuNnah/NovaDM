@@ -57,7 +57,7 @@ async function report({ app, settings, downloads, extensions, ffmpeg, ytdlp, ari
   section('Versions');
   out.push(`NovaDM ${app.getVersion()}${app.isPackaged ? '' : ' (from source)'}`,
     `Electron ${process.versions.electron}, Chromium ${process.versions.chrome}, Node ${process.versions.node}`,
-    `Windows ${os.release()} ${os.arch()}, ${Math.round(os.totalmem() / 2 ** 30)} GB RAM, ${os.cpus().length} CPU threads`,
+    `${process.platform === 'win32' ? 'Windows' : os.type()} ${os.release()} ${os.arch()}, ${Math.round(os.totalmem() / 2 ** 30)} GB RAM, ${os.cpus().length} CPU threads`,
     `Running for ${Math.round(process.uptime() / 60)} min, ${app.getAppMetrics().length} processes`);
   try { out.push(`GPU: ${Object.entries(app.getGPUFeatureStatus()).filter(([, v]) => !/enabled/.test(v)).map(([k, v]) => `${k}=${v}`).join(', ') || 'all enabled'}`); } catch {}
 

@@ -145,7 +145,15 @@ async function renderExtensions() {
   }
 }
 
+// Linux wording for the Windows-specific texts (data-linux), and rows that mean nothing there (data-windows-only).
+function forThisSystem(doc = document, platform = navigator.platform) {
+  if (!/^Linux/.test(platform)) return;
+  for (const el of doc.querySelectorAll('[data-linux]')) el.textContent = el.dataset.linux;
+  for (const el of doc.querySelectorAll('[data-windows-only]')) el.hidden = true;
+}
+
 async function init() {
+  forThisSystem();
   if (!bridge) return;
   $('openStore').onclick = () => bridge.call('extensions.openStore');
   renderExtensions();

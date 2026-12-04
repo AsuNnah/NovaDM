@@ -65,8 +65,8 @@ button{height:32px;padding:0 14px;border-radius:7px;border:1px solid var(--line)
   <h2>Appearance</h2>
   <div class="card">
     <div class="row">
-      <div class="lbl"><b>Theme</b><span>"Like Windows" follows the Windows setting. Pages that support it follow along.</span></div>
-      <select id="theme"><option value="system">Like Windows</option><option value="dark">Dark</option><option value="light">Light</option></select>
+      <div class="lbl"><b>Theme</b><span data-linux="&quot;Like the system&quot; follows the desktop's setting. Pages that support it follow along.">"Like Windows" follows the Windows setting. Pages that support it follow along.</span></div>
+      <select id="theme"><option value="system" data-linux="Like the system">Like Windows</option><option value="dark">Dark</option><option value="light">Light</option></select>
     </div>
     <div class="row">
       <div class="lbl"><b>Accent colour</b></div>
@@ -96,7 +96,7 @@ button{height:32px;padding:0 14px;border-radius:7px;border:1px solid var(--line)
       <select id="discardTabsAfter"><option value="0">Never</option><option value="15">After 15 minutes</option><option value="30">After 30 minutes</option><option value="60">After 1 hour</option><option value="120">After 2 hours</option></select>
     </div>
     <div class="row">
-      <div class="lbl"><b>Unload tabs when memory is low</b><span>When Windows is short of memory, or NovaDM uses a large share of it, background tabs are unloaded at once, the longest unused first. The tab you're on, tabs playing sound and tabs still loading are kept.</span></div>
+      <div class="lbl"><b>Unload tabs when memory is low</b><span data-linux="When the PC is short of memory, or NovaDM uses a large share of it, background tabs are unloaded at once, the longest unused first. The tab you're on, tabs playing sound and tabs still loading are kept.">When Windows is short of memory, or NovaDM uses a large share of it, background tabs are unloaded at once, the longest unused first. The tab you're on, tabs playing sound and tabs still loading are kept.</span></div>
       <label class="sw"><input type="checkbox" id="memorySaver"><i></i></label>
     </div>
   </div>
@@ -232,7 +232,7 @@ button{height:32px;padding:0 14px;border-radius:7px;border:1px solid var(--line)
   <h2>After a download</h2>
   <div class="card">
     <div class="row">
-      <div class="lbl"><b>Unpack archives</b><span>Zip, 7z, rar, tar and similar go into a folder next to them (never ones Microsoft Defender reported). "Extract here" in the Downloads menu does it by hand.</span></div>
+      <div class="lbl"><b>Unpack archives</b><span data-linux="Zip, 7z, rar, tar and similar go into a folder next to them (never ones ClamAV reported). &quot;Extract here&quot; in the Downloads menu does it by hand.">Zip, 7z, rar, tar and similar go into a folder next to them (never ones Microsoft Defender reported). "Extract here" in the Downloads menu does it by hand.</span></div>
       <label class="sw"><input type="checkbox" id="extractArchives"><i></i></label>
     </div>
     <div class="row">
@@ -274,11 +274,11 @@ button{height:32px;padding:0 14px;border-radius:7px;border:1px solid var(--line)
       <select id="closeToTray"><option value="downloading">Keep downloading in the tray, then quit</option><option value="always">Always keep NovaDM in the tray</option><option value="never">Quit (pause downloads)</option></select>
     </div>
     <div class="row">
-      <div class="lbl"><b>Start NovaDM with Windows</b><span>Starts in the tray, ready for scheduled downloads.</span></div>
+      <div class="lbl"><b data-linux="Start NovaDM when you sign in">Start NovaDM with Windows</b><span>Starts in the tray, ready for scheduled downloads.</span></div>
       <label class="sw"><input type="checkbox" id="startWithWindows"><i></i></label>
     </div>
     <div class="row">
-      <div class="lbl"><b>Keep the computer awake while downloading</b><span>Windows won't go to sleep in the middle of a download.</span></div>
+      <div class="lbl"><b>Keep the computer awake while downloading</b><span data-linux="The PC won't go to sleep in the middle of a download.">Windows won't go to sleep in the middle of a download.</span></div>
       <label class="sw"><input type="checkbox" id="preventSleep"><i></i></label>
     </div>
   </div>
@@ -286,10 +286,10 @@ button{height:32px;padding:0 14px;border-radius:7px;border:1px solid var(--line)
   <h2>Safety</h2>
   <div class="card">
     <div class="row">
-      <div class="lbl"><b>Scan downloaded files with Microsoft Defender</b><span>The result shows in the Downloads list. A threat is always reported.</span></div>
+      <div class="lbl"><b data-linux="Scan downloaded files with ClamAV">Scan downloaded files with Microsoft Defender</b><span data-linux="When ClamAV is installed (sudo apt install clamav). The result shows in the Downloads list. A threat is always reported.">The result shows in the Downloads list. A threat is always reported.</span></div>
       <select id="scanDownloads"><option value="programs">Programs and archives</option><option value="all">All files</option><option value="off">Off</option></select>
     </div>
-    <div class="row">
+    <div class="row" data-windows-only>
       <div class="lbl"><b>Mark downloaded files as coming from the internet</b><span>Like browsers do, so Windows SmartScreen checks programs before they run and Office opens documents in Protected View.</span></div>
       <label class="sw"><input type="checkbox" id="markOfTheWeb"><i></i></label>
     </div>
@@ -314,7 +314,7 @@ button{height:32px;padding:0 14px;border-radius:7px;border:1px solid var(--line)
       <button id="openExtFolder">Show the extension folder</button>
     </div>
     <div class="row">
-      <div class="lbl"><b>Open magnet links from other apps in NovaDM</b><span>Makes NovaDM the program for magnet: links in Windows.</span></div>
+      <div class="lbl"><b>Open magnet links from other apps in NovaDM</b><span data-linux="Makes NovaDM the program for magnet: links on this PC.">Makes NovaDM the program for magnet: links in Windows.</span></div>
       <label class="sw"><input type="checkbox" id="magnetHandler"><i></i></label>
     </div>
   </div>
@@ -371,7 +371,7 @@ button{height:32px;padding:0 14px;border-radius:7px;border:1px solid var(--line)
       <div class="lbl"><b>⚠ Not part of NovaDM</b><span>These are separate programs. NovaDM downloads one only when you click its Install button (from the project's official release, checked against its published checksum), or you choose your own copy. Features that need an add-on don't work until it is installed.</span></div>
     </div>
     <div class="row">
-      <div class="lbl"><b>aria2</b><span>Downloads torrents and magnet links (the engine Motrix uses). Installed on demand from the official release (about 2.5 MB, github.com/aria2/aria2), or use your own aria2c.exe.</span><div class="status" id="a2Status">Checking…</div><div class="ffbar" id="a2Bar" hidden><i></i></div></div>
+      <div class="lbl"><b>aria2</b><span data-linux="Downloads torrents and magnet links (the engine Motrix uses). On Linux it comes from the system's aria2 package, or use your own aria2c.">Downloads torrents and magnet links (the engine Motrix uses). Installed on demand from the official release (about 2.5 MB, github.com/aria2/aria2), or use your own aria2c.exe.</span><div class="status" id="a2Status">Checking…</div><div class="ffbar" id="a2Bar" hidden><i></i></div></div>
       <div class="ffacts"><button id="a2Install">Install</button><button id="a2Choose">Use my own…</button><button id="a2Remove" hidden>Remove</button></div>
     </div>
     <div class="row">
@@ -420,7 +420,7 @@ button{height:32px;padding:0 14px;border-radius:7px;border:1px solid var(--line)
   <div class="card">
     <div class="row">
       <div class="lbl"><b>Proxy</b><span>Used for browsing and for downloads.</span></div>
-      <select id="proxyMode"><option value="system">Use Windows settings</option><option value="none">No proxy</option><option value="manual">Manual</option><option value="pac">Automatic configuration script (PAC)</option></select>
+      <select id="proxyMode"><option value="system" data-linux="Use the system settings">Use Windows settings</option><option value="none">No proxy</option><option value="manual">Manual</option><option value="pac">Automatic configuration script (PAC)</option></select>
     </div>
     <div class="row" id="proxyManualRow" hidden>
       <div class="lbl"><b>Server</b><span>host:port, for example 127.0.0.1:8080</span></div>
@@ -436,7 +436,7 @@ button{height:32px;padding:0 14px;border-radius:7px;border:1px solid var(--line)
       <input type="text" id="proxyPac" placeholder="http://" style="width:320px" spellcheck="false" />
     </div>
     <div class="row" id="proxyAuthRow" hidden>
-      <div class="lbl"><b>Sign-in (if the proxy asks)</b><span id="proxyPassState">The password is stored encrypted by Windows.</span></div>
+      <div class="lbl"><b>Sign-in (if the proxy asks)</b><span id="proxyPassState" data-linux="The password is stored encrypted by your keyring.">The password is stored encrypted by Windows.</span></div>
       <input type="text" id="proxyUser" placeholder="User name" style="width:150px" spellcheck="false" />
       <input type="password" id="proxyPass" placeholder="Password" style="width:150px" />
     </div>
@@ -451,7 +451,7 @@ button{height:32px;padding:0 14px;border-radius:7px;border:1px solid var(--line)
       <div class="row"><div class="lbl"><b>Name</b></div><input type="text" id="pfName" style="width:200px" spellcheck="false" /></div>
       <div class="row"><div class="lbl"><b>Country</b><span>Fills in the usual time zone and language.</span></div><select id="pfCountry"></select></div>
       <div class="row"><div class="lbl"><b>Proxy</b><span>host:port</span></div><select id="pfType"><option value="socks5">SOCKS5</option><option value="http">HTTP</option><option value="https">HTTPS</option></select><input type="text" id="pfServer" placeholder="host:port" style="width:200px" spellcheck="false" /></div>
-      <div class="row"><div class="lbl"><b>Sign-in (if the proxy asks)</b><span>The password is stored encrypted by Windows.</span></div><input type="text" id="pfUser" placeholder="User name" style="width:150px" spellcheck="false" /><input type="password" id="pfPass" placeholder="Password" style="width:150px" /></div>
+      <div class="row"><div class="lbl"><b>Sign-in (if the proxy asks)</b><span data-linux="The password is stored encrypted by your keyring.">The password is stored encrypted by Windows.</span></div><input type="text" id="pfUser" placeholder="User name" style="width:150px" spellcheck="false" /><input type="password" id="pfPass" placeholder="Password" style="width:150px" /></div>
       <div class="row"><div class="lbl"><b>Time zone</b></div><select id="pfTz"></select></div>
       <div class="row"><div class="lbl"><b>Language</b><span>For example en-US or de-DE.</span></div><input type="text" id="pfLang" style="width:100px" spellcheck="false" /></div>
       <div class="row"><div class="lbl"><span id="pfError"></span></div><button id="pfCancel">Cancel</button><button id="pfSave">Save profile</button></div>
