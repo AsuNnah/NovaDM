@@ -121,6 +121,7 @@ function ensureButton() {
   });
   btn.addEventListener('click', (e) => {
     e.preventDefault(); e.stopPropagation();
+    if (!e.isTrusted) return; // page script can reach this button and call click(): only a real click downloads
     send('novadm:download-video', { pageUrl: location.href });
   });
   (document.body || document.documentElement).appendChild(btn);
@@ -138,6 +139,7 @@ function positionFor(video) {
 function hideButton() { if (btn) btn.style.display = 'none'; }
 
 function onPointerMove(e) {
+  if (!e.isTrusted) return; // a page's own pointermove events don't show the button
   const el = document.elementFromPoint(e.clientX, e.clientY);
   const video = el && (el.closest ? el.closest('video') : null);
   if (video) positionFor(video); else if (btn && e.target !== btn) hideButton();
