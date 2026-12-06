@@ -28,6 +28,9 @@ test('manifests: a name, specific sites and the script are required', () => {
   assert.throws(() => readManifest(extFolder({ matches: ['https://a.example/*'] })), /no name/);
   assert.throws(() => readManifest(extFolder({ name: 'A' })), /which sites/);
   assert.throws(() => readManifest(extFolder({ name: 'A', matches: ['*://*/*'] })), /every site/);
+  // R07 (1.9.1): a wildcard over a domain ending everyone shares is every site under it.
+  for (const p of ['https://*.com/*', '*://*.co.uk/*', 'https://*.github.io/*']) assert.throws(() => readManifest(extFolder({ name: 'A', matches: [p] })), /domain ending/, p);
+  assert.ok(readManifest(extFolder({ name: 'A', matches: ['https://*.example.co.uk/*', '*://*.video.example.com/*'] })), 'a wildcard under one site is fine');
   assert.throws(() => readManifest(extFolder({ name: 'A', matches: ['https://a.example/*'], script: '../evil.js' })), /missing/);
 });
 

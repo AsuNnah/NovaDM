@@ -12,6 +12,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
 
+const { getDomain } = require('tldts-experimental');
 const MANIFEST = 'novadm-extension.json';
 const RUN_TIMEOUT = 20000;
 const MAX_ITEMS = 200;
@@ -40,6 +41,9 @@ function readManifest(dir) {
   const matches = (Array.isArray(m.matches) ? m.matches : []).map(String).filter((p) => /^(\*|https?):\/\/[^/]+\/.*$/.test(p));
   if (!matches.length) throw new Error('The extension does not say which sites it works on ("matches")');
   if (matches.some((p) => /^(\*|https?):\/\/\*\//.test(p))) throw new Error('The extension asks for every site; NovaDM only accepts extensions for specific sites');
+  // "*.com" or "*.co.uk" (a domain ending everyone shares) would be every site under it.
+  if (matches.some((p) => { const h = /^[^:]+:\/\/\*\.([^/]+)\//.exec(p); return h && !getDomain(h[1].toLowerCase(), { allowPrivateDomains: true }); }))
+    throw new Error('The extension asks for a whole domain ending (like *.com); NovaDM only accepts extensions for specific sites');
   const script = String(m.script || 'index.js');
   if (script.includes('..') || path.isAbsolute(script) || !fs.existsSync(path.join(dir, script))) throw new Error('The extension script is missing');
   return { name, version: String(m.version || '0'), description: String(m.description || '').slice(0, 300), matches, script };
