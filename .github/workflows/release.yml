@@ -1,5 +1,5 @@
 # Releasing by hand: a version tag (vX.Y.Z) pushed by a person runs the CI tests
-# again, builds the installer and the portable version, checks the build and drafts the GitHub release
+# again, builds the installer, the portable version and the Linux .deb, checks the builds and drafts the GitHub release
 # (published by hand after review). Normal releases are made by auto-release.yml when a new version is
 # merged into main; its tag is pushed with the workflow token and does not start this workflow.
 name: Release
@@ -15,8 +15,32 @@ jobs:
   test:
     uses: ./.github/workflows/ci.yml
 
-  release:
+  # The .deb's install test on a clean Ubuntu runs in auto-release.yml; a hand release is reviewed before publishing.
+  linux:
     needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build the .deb
+        run: npm run dist:linux -- --publish never
+      - name: No personal data in the build
+        run: node tools/check-private.js --build dist/linux-unpacked/resources/app.asar
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: |
+            dist/*-amd64.deb
+            dist/latest-linux.yml
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: [test, linux]
     runs-on: windows-latest
     permissions:
       contents: write
@@ -42,20 +66,16 @@ jobs:
         run: node tools/check-build-security.js
       - name: No personal data in the build
         run: node tools/check-private.js --build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux
+          path: dist
       - name: Draft GitHub release (publish it by hand after review)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           v="${GITHUB_REF_NAME#v}"
-          awk -v h="## [$v]" 'index($0, h) == 1 { on = 1; next } on && /^## \[/ { exit } on' CHANGELOG.md > notes.md
-          {
-            echo
-            echo "The files are not code-signed yet, so Windows SmartScreen may warn on first run (\"More info\" → \"Run anyway\")."
-            echo
-            echo "| File | SHA-256 |"
-            echo "|---|---|"
-            for f in "NovaDM-Setup-$v.exe" "NovaDM-Portable-$v.exe"; do echo "| $f | \`$(sha256sum "dist/$f" | cut -d' ' -f1)\` |"; done
-          } >> notes.md
+          node tools/release-notes.js "$v" "$GITHUB_REPOSITORY" dist > notes.md
           # latest.yml and the blockmap let installed copies update themselves (electron-updater).
-          gh release create "$GITHUB_REF_NAME" "dist/NovaDM-Setup-$v.exe" "dist/NovaDM-Setup-$v.exe.blockmap" dist/latest.yml "dist/NovaDM-Portable-$v.exe" --draft --verify-tag --title "NovaDM $v" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" "dist/NovaDM-Setup-$v.exe" "dist/NovaDM-Setup-$v.exe.blockmap" dist/latest.yml "dist/NovaDM-Portable-$v.exe" "dist/NovaDM-$v-amd64.deb" dist/latest-linux.yml --draft --verify-tag --title "NovaDM $v" --notes-file notes.md

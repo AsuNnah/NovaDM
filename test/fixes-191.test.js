@@ -62,3 +62,18 @@ test('R08: aria2 gets its RPC secret from a private file, never on its command l
   assert.ok((await a.call('getVersion')).version, 'the RPC answers with the secret');
   assert.ok(!fs.existsSync(path.join(a.stateDir, 'rpc.conf')), 'the file is gone once aria2 runs');
 });
+
+test('R05: release notes open with a download table for each system, then install lines, changelog and checksums', () => {
+  const { releaseNotes } = require('../tools/release-notes');
+  const changelog = '# Changelog\n\n## [2.0.0] — 2027-01-01\n\nShort summary.\n\n### Added\n- **Thing.** Text.\n\n## [1.0.0]\n\nOld.\n';
+  const md = releaseNotes({ version: '2.0.0', repo: 'o/r', changelog, sha256: (f) => 'h-' + f });
+  const at = (s) => { const i = md.indexOf(s); assert.ok(i >= 0, s); return i; };
+  assert.ok(at('Short summary.') < at('| x86-64 (64-bit) |'), 'summary, then the table');
+  at('[Installer](https://github.com/o/r/releases/download/v2.0.0/NovaDM-Setup-2.0.0.exe)');
+  at('[Portable](https://github.com/o/r/releases/download/v2.0.0/NovaDM-Portable-2.0.0.exe)');
+  at('[.deb](https://github.com/o/r/releases/download/v2.0.0/NovaDM-2.0.0-amd64.deb)');
+  assert.ok(at('sudo apt install ./NovaDM-2.0.0-amd64.deb') < at('<details>') && at('<details>') < at('### Added') && at('### Added') < at('</details>'));
+  assert.ok(!md.includes('Old.'), 'only this version\'s section');
+  at('| NovaDM-2.0.0-amd64.deb | `h-NovaDM-2.0.0-amd64.deb` |');
+  assert.throws(() => releaseNotes({ version: '3.0.0', repo: 'o/r', changelog, sha256: () => '' }), /no text/);
+});
