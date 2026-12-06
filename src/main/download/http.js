@@ -170,8 +170,8 @@ class HttpDownload extends EventEmitter {
     const from = first.start + first.done;
     const conn = await this.requestWithRetry(this.sources[0], { range: `bytes=${from}-${first.end - 1}`, first: true, extraHeaders: headers });
     this.stopIfStopped(conn);
-    if (conn.status === 200) {
-      // File changed on the server (or ranges dropped): start over with this full response.
+    if (conn.status === 200 || !rangeMatches(conn.headers, from, meta.size)) {
+      // File changed on the server (or ranges dropped, or another part or file came back): start over.
       conn.abort();
       try { fs.rmSync(this.partPath, { force: true }); } catch {}
       return null;
@@ -347,7 +347,7 @@ class HttpDownload extends EventEmitter {
       // A dead link (403/410 after data, 404...) or a full disk ends the download. Other errors end
       // only this connection while others are still running (they pick up its part).
       if (this._stopping || this._finishing) return;
-      const fatal = (err instanceof HttpError && err.fatal) || ['LINK_EXPIRED', 'NO_SPACE', 'ENOSPC'].includes(err && err.code);
+      const fatal = (err instanceof HttpError && err.fatal) || ['LINK_EXPIRED', 'NO_SPACE', 'ENOSPC', 'WRONG_PART'].includes(err && err.code); // WRONG_PART: after its retries
       if (fatal || this.activeConns() <= 1) this.fail(err);
     }).finally(() => {
       c.closed = true;
@@ -398,6 +398,9 @@ class HttpDownload extends EventEmitter {
               return;
             }
             c.skip = from;
+          } else if (range && !rangeMatches(conn.headers, from, this.size)) {
+            conn.abort();
+            throw Object.assign(new Error('Server sent the wrong part of the file'), { code: 'WRONG_PART' });
           }
         }
         await this.pump(c, conn);
@@ -732,6 +735,12 @@ function classifyFatal(err, received) {
     return e;
   }
   return err;
+}
+
+// A 206 answer must be the part asked for, of the file we know (Content-Range: bytes <start>-<end>/<total>).
+function rangeMatches(headers, from, size) {
+  const cr = /bytes\s+(\d+)-(\d+)\/(\d+|\*)/i.exec((headers && headers['content-range']) || '');
+  return !!cr && Number(cr[1]) === from && (cr[3] === '*' || !(size > 0) || Number(cr[3]) === size);
 }
 
 module.exports = { HttpDownload, MIN_PART };

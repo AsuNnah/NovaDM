@@ -25,7 +25,8 @@ function nodeOpen(url, { headers = {}, range, timeoutMs = 10000 } = {}) {
  * Test server.
  * opts: ranges, throttleMs (pause between chunks), chunkKB (default 32), dropFirst (range responses cut in half), maxConcurrent (403 above),
  *       tooMany (first N extra requests get 429 + Retry-After), etag, expireAfter (410 after N requests),
- *       claimRanges (with ranges: false: says Accept-Ranges: bytes but always sends the whole file)
+ *       claimRanges (with ranges: false: says Accept-Ranges: bytes but always sends the whole file),
+ *       shiftParts (a later part is answered from N bytes earlier, labelled honestly in Content-Range), otherTotal (Content-Range names another file size)
  */
 function makeServer(state, opts = {}) {
   const { ranges = true, throttleMs = 0, chunkKB = 32, maxConcurrent = Infinity, retryAfter = 1 } = opts;
@@ -60,8 +61,9 @@ function makeServer(state, opts = {}) {
     const ifRange = req.headers['if-range'];
     if (ranges && range && (!ifRange || ifRange === etag)) {
       const m = /bytes=(\d+)-(\d*)/.exec(range);
-      const start = Number(m[1]); const end = m[2] ? Number(m[2]) : body.length - 1;
-      res.writeHead(206, { 'Content-Range': `bytes ${start}-${end}/${body.length}`, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', 'Content-Type': 'video/mp4', ETag: etag });
+      let start = Number(m[1]); const end = m[2] ? Number(m[2]) : body.length - 1;
+      if (opts.shiftParts && start > 0) start = Math.max(0, start - opts.shiftParts);
+      res.writeHead(206, { 'Content-Range': `bytes ${start}-${end}/${opts.otherTotal && start > 0 ? opts.otherTotal : body.length}`, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', 'Content-Type': 'video/mp4', ETag: etag });
       const slice = body.subarray(start, end + 1);
       if (drops-- > 0 && start > 0) { res.write(slice.subarray(0, Math.floor(slice.length / 2))); return setTimeout(() => res.destroy(), 20); }
       return send(res, slice);
@@ -351,4 +353,14 @@ test('AU-13: when the earlier part has already finished, the whole-file answer i
   assert.ok(same(save, body));
   assert.ok(extras > 0, 'the download was split');
   assert.ok(requests < 10, `${requests} requests`);
+});
+
+test('R03: a part answered from the wrong place, or from another file, is never written into the download', async (t) => {
+  for (const opts of [{ shiftParts: 1000 }, { otherTotal: 9999999 }]) {
+    const st = { body: crypto.randomBytes(12 * 1024 * 1024) }; // slow enough that extra connections ask for later parts
+    const server = makeServer(st, { throttleMs: 20, chunkKB: 16, ...opts }); t.after(() => server.close()); const url = await listen(server);
+    const save = tmp();
+    await assert.rejects(run(new HttpDownload(base({ savePath: save, url: url + '/f.mp4', connections: 4, retries: 2 }))), /wrong part/, JSON.stringify(opts));
+    assert.ok(!same(save, st.body) && !fs.existsSync(save), 'no file is saved as finished');
+  }
 });
