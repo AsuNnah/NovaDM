@@ -38,3 +38,27 @@ test('R06: scripts and other runnable files count as programs, so the default vi
     assert.ok(wantsScan('programs', categoryOf(f)), f);
   assert.ok(!wantsScan('programs', categoryOf('photo.jpg')));
 });
+
+test('R08: aria2 gets its RPC secret from a private file, never on its command line', async (t) => {
+  const os = require('os');
+  const { spawn } = require('child_process');
+  const { Aria2 } = require('../src/main/torrent/aria2');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-r08-'));
+  const a = new Aria2({ settings: { get: (k) => ({ downloadDir: dir }[k]) }, userDataDir: dir });
+  a.trackers = async () => [];
+  const exe = a.exe();
+  if (!exe || !fs.existsSync(exe)) return t.skip('aria2 is not installed here');
+  let args = null; let confMode = null;
+  a.spawnFn = (file, argv, o) => {
+    args = argv;
+    const conf = argv.find((x) => x.startsWith('--conf-path=')).slice(12);
+    if (process.platform !== 'win32') confMode = fs.statSync(conf).mode & 0o777;
+    return spawn(file, argv, o);
+  };
+  t.after(() => a.stop());
+  await a.start();
+  assert.ok(!args.join(' ').includes(a.secret), 'the secret is not an argument');
+  if (confMode !== null) assert.strictEqual(confMode, 0o600, 'only this user can read the file');
+  assert.ok((await a.call('getVersion')).version, 'the RPC answers with the secret');
+  assert.ok(!fs.existsSync(path.join(a.stateDir, 'rpc.conf')), 'the file is gone once aria2 runs');
+});

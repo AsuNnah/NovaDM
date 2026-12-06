@@ -121,9 +121,13 @@ class Aria2 extends EventEmitter {
       this.port = await freePort();
       this.secret = crypto.randomBytes(16).toString('hex');
       const trackers = await this.trackers().catch(() => []);
+      // The RPC secret goes in a file only this user can read: a command line is visible to every account (/proc).
+      const conf = path.join(this.stateDir, 'rpc.conf');
+      fs.rmSync(conf, { force: true });
+      fs.writeFileSync(conf, `rpc-secret=${this.secret}\n`, { mode: 0o600 });
       const s = (k, d) => { const v = this.settings.get(k); return v == null ? d : v; };
       const args = [
-        '--enable-rpc=true', `--rpc-listen-port=${this.port}`, '--rpc-listen-all=false', `--rpc-secret=${this.secret}`,
+        '--enable-rpc=true', `--rpc-listen-port=${this.port}`, '--rpc-listen-all=false', `--conf-path=${conf}`,
         `--stop-with-process=${process.pid}`, '--console-log-level=warn', '--summary-interval=0', '--quiet=true',
         '--continue=true', '--follow-torrent=mem', '--bt-save-metadata=false', '--pause-metadata=true',
         '--enable-dht=true', '--enable-dht6=true', `--dht-file-path=${path.join(this.stateDir, 'dht.dat')}`, `--dht-file-path6=${path.join(this.stateDir, 'dht6.dat')}`,
@@ -145,7 +149,7 @@ class Aria2 extends EventEmitter {
         this.emit('exit', code, err.trim());
       });
       for (let i = 0; i < 50; i++) {
-        try { await this.call('getVersion'); return; } catch {}
+        try { await this.call('getVersion'); fs.rmSync(conf, { force: true }); return; } catch {}
         if (!this.proc) throw new Error('aria2 did not start: ' + (err.trim() || 'unknown error'));
         await sleep(100);
       }
