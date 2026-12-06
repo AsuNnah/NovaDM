@@ -88,8 +88,43 @@ function defenderRunning() {
   });
 }
 
+/** ClamAV's scanners, fastest first: clamdscan (the clamav-daemon package) and clamscan (loads its database on each scan). */
+const CLAMAV = ['/usr/bin/clamdscan', '/usr/bin/clamscan'];
+/** ClamAV's answer: exit 0 clean, 1 a threat ("<file>: <name> FOUND"), anything else did not finish. */
+function parseClamOutput(code, out) {
+  if (code === 0) return { result: 'clean', detail: '' };
+  if (code === 1) {
+    const m = /:\s*(.+?)\s+FOUND\s*$/m.exec(String(out || ''));
+    // --alert-exceeds-max: a file over ClamAV's size limits was not (fully) scanned; that is not a clean result either.
+    if (m && /^Heuristics\.Limits\.Exceeded/.test(m[1])) return { result: 'error', detail: 'Too large for ClamAV to scan' };
+    return { result: 'threat', detail: m ? m[1] : 'threat' };
+  }
+  const last = String(out || '').trim().split(/\r?\n/).pop();
+  return { result: 'error', detail: last || 'The scan did not finish' };
+}
+/** Linux: scan with ClamAV when it is installed. The daemon is tried first; when it isn't running, clamscan. */
+async function scanWithClamAV(file, timeoutMs, scanners = CLAMAV) {
+  const found = scanners.filter((p) => { try { return fs.statSync(p).isFile(); } catch { return false; } });
+  if (!found.length) return { result: 'unavailable', detail: 'ClamAV is not installed' };
+  let r = null;
+  for (const exe of found) {
+    // --fdpass: the daemon runs as its own user and could not open files in the user's folders by name.
+    // clamscan: -r for a torrent's folder, and files over its size limits reported instead of passed as clean.
+    const args = [...(/clamdscan$/.test(exe) ? ['--fdpass'] : ['-r', '--alert-exceeds-max']), '--no-summary', file];
+    r = await new Promise((resolve) => execFile(exe, args, { timeout: timeoutMs }, (err, stdout, stderr) => {
+      const code = err ? (typeof err.code === 'number' ? err.code : -1) : 0;
+      const parsed = parseClamOutput(code, `${stdout || ''}\n${stderr || ''}`);
+      if (parsed.result === 'error' && err && err.killed) parsed.detail = 'The scan took too long';
+      resolve(parsed);
+    }));
+    if (r.result !== 'error') return r;
+  }
+  return r;
+}
+
 /** Scan one file. Resolves { result: 'clean'|'threat'|'error'|'unavailable', detail }. */
 async function scanFile(file, { timeoutMs = 5 * 60 * 1000 } = {}) {
+  if (process.platform === 'linux') return scanWithClamAV(file, timeoutMs);
   if (defenderPath === null) defenderPath = findDefender();
   if (!defenderPath) return { result: 'unavailable', detail: 'Microsoft Defender is not available' };
   if (!(await defenderRunning())) return { result: 'unavailable', detail: 'Microsoft Defender is turned off (another antivirus is in charge)' };
@@ -115,7 +150,7 @@ const ARCHIVE_EXT = /\.(zip|7z|rar|tar|tgz|tbz2|txz|tar\.gz|tar\.bz2|tar\.xz|tar
 function isArchive(file) { return ARCHIVE_EXT.test(file || ''); }
 
 /**
- * Unpack an archive into a new folder next to it (named after it), with Windows' own tar.exe
+ * Unpack an archive into a new folder next to it (named after it), with libarchive (Windows' own tar.exe, Linux's bsdtar)
  * (libarchive: zip, tar.*, 7z, rar, cab, iso, as far as the Windows version supports them). It
  * refuses entries with absolute paths or ".." on its own. Resolves { ok, folder, error }.
  */
@@ -125,7 +160,7 @@ function extractArchive(file, { tarPath } = {}) {
   let dest = path.join(dir, base);
   for (let i = 1; fs.existsSync(dest); i++) dest = path.join(dir, `${base} (${i})`);
   fs.mkdirSync(dest, { recursive: true });
-  const tar = tarPath || path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+  const tar = tarPath || require('../util').tarPath();
   return new Promise((resolve) => {
     execFile(tar, ['-xf', file, '-C', dest], { windowsHide: true, timeout: 30 * 60 * 1000 }, (err, _out, errOut) => {
       if (err) {
@@ -181,4 +216,4 @@ async function makeFaststart(file, ffmpeg, { retries = 10, waitMs = 1000 } = {})
   }
 }
 
-module.exports = { markOfTheWeb, markTree, readMarkOfTheWeb, findDefender, parseScanOutput, scanFile, wantsScan, isArchive, extractArchive, isFragmentedMp4, makeFaststart };
+module.exports = { markOfTheWeb, markTree, readMarkOfTheWeb, findDefender, parseScanOutput, parseClamOutput, scanWithClamAV, scanFile, wantsScan, isArchive, extractArchive, isFragmentedMp4, makeFaststart };

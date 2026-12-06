@@ -6,6 +6,34 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.9.0] — 2026-12-04
+
+NovaDM on Linux: a .deb for Ubuntu 24.04 and newer with the same features as on Windows.
+
+### Added
+- **Linux package** (`NovaDM-1.9.0-amd64.deb`, x86-64). Install with `sudo apt install ./NovaDM-1.9.0-amd64.deb`:
+  it adds NovaDM to the app menu as a web browser, opens web pages, `novadm:` and magnet links and .torrent files
+  when you choose it, sets up Chromium's sandbox (an AppArmor rule on Ubuntu 24.04), and brings aria2 and bsdtar
+  with it.
+- **Updates on Linux.** NovaDM downloads the new .deb in the background, checks its SHA-512, and installs it when you
+  click **Restart to update** (the system asks for your password).
+- **Add-ons on Linux.** yt-dlp and FFmpeg install from the same official releases as on Windows (yt-dlp_linux,
+  FFmpeg's linux64 LGPL build), checked against the same checksum lists. aria2 is the system's. **Use my own…**
+  accepts any program.
+- **Virus scan on Linux** with ClamAV when it is installed (`sudo apt install clamav`); without it the Downloads list
+  says "Not scanned".
+- **Start when you sign in**, **shut down / sleep when downloads finish** and **unpack archives** work on Linux too.
+
+### Changed
+- Settings uses Linux words on Linux ("Like the system", "your keyring"). "Mark downloaded files as coming from the
+  internet" is Windows-only and hidden there.
+
+### Known limits on Linux
+- Electron checks that its app code is unchanged (asar integrity) only on Windows and macOS. On Linux, NovaDM's files
+  belong to root after installing, so other programs can't change them without your password.
+- Saved sign-ins (cookies) are encrypted with your desktop's keyring (GNOME Keyring, KWallet). On a desktop without
+  one, Chromium falls back to a fixed key that protects nothing.
+
 ## [1.8.6] — 2026-12-01
 
 ### Fixed

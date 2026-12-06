@@ -20,7 +20,8 @@ function buildArgs(template, rec) {
   return words(String(template || '')).map((a) => a.replace(/\{(file|folder|name|url|page)\}/g, (m, k) => values[k]));
 }
 
-const SHELLS = /^(cmd|powershell|powershell_ise|pwsh|wscript|cscript|mshta|bash|wsl)(\.exe)?$/i;
+// Windows shells and script hosts, and (1.9.0) Linux shells and interpreters that run a -c / -e string.
+const SHELLS = /^(cmd|powershell|powershell_ise|pwsh|wscript|cscript|mshta|bash|wsl|sh|dash|zsh|fish|ksh|mksh|csh|tcsh|busybox|env|python\d*(\.\d+)?|perl|ruby|node)(\.exe)?$/i;
 
 /** Start the user's program for a finished download. Resolves { ok, error }. */
 function runProgram(program, argsTemplate, rec, spawnFn = spawn) {

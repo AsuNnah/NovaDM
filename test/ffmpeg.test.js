@@ -19,8 +19,8 @@ const SUMS = [
 ].join('\n');
 
 test('the newest stable Windows LGPL shared build is chosen from the official list', () => {
-  assert.deepEqual(pickBuild(SUMS), { sha256: '1a905e037d829278ff69f3fbd2bc418f009f3b4ff24e82d397d5af301cb76b60', name: 'ffmpeg-n9.0-latest-win64-lgpl-shared-9.0.zip' });
-  assert.equal(pickBuild(SUMS.split('\n').filter((l) => !/-n\d/.test(l)).join('\n')).name, 'ffmpeg-master-latest-win64-lgpl-shared.zip');
+  assert.deepEqual(pickBuild(SUMS, Infinity, 'win32'), { sha256: '1a905e037d829278ff69f3fbd2bc418f009f3b4ff24e82d397d5af301cb76b60', name: 'ffmpeg-n9.0-latest-win64-lgpl-shared-9.0.zip' });
+  assert.equal(pickBuild(SUMS.split('\n').filter((l) => !/-n\d/.test(l)).join('\n'), Infinity, 'win32').name, 'ffmpeg-master-latest-win64-lgpl-shared.zip');
   assert.equal(pickBuild('nothing useful'), null);
   assert.equal(parseTime('frame=  50 fps=0.0 q=-1.0 size=1024kB time=00:01:02.50 bitrate=...'), 62.5);
 });

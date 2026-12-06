@@ -1,6 +1,7 @@
 'use strict';
 // Checks the built app (dist/win-unpacked/NovaDM.exe) against ways other programs could misuse it.
 // Run after `npm run dist`:  node tools/check-build-security.js
+// Linux: after installing the .deb,  node tools/check-build-security.js --exe /opt/NovaDM/novadm
 // Each check starts NovaDM with a throwaway profile and asks it to write a marker file in a way
 // that must not work; the marker must never appear.
 const fs = require('fs');
@@ -10,7 +11,16 @@ const net = require('net');
 const { spawn, execFileSync } = require('child_process');
 const { getCurrentFuseWire, FuseV1Options } = require('@electron/fuses');
 
-const EXE = path.join(__dirname, '..', 'dist', 'win-unpacked', 'NovaDM.exe');
+const WIN = process.platform === 'win32';
+const exeArg = process.argv.indexOf('--exe');
+const EXE = exeArg > 0 ? path.resolve(process.argv[exeArg + 1]) : WIN ? path.join(__dirname, '..', 'dist', 'win-unpacked', 'NovaDM.exe') : '/opt/NovaDM/novadm';
+// Stop NovaDM and its helpers: Windows by process tree, Linux by process group (it is started detached).
+function stop(p, force = true) {
+  if (WIN) { try { execFileSync('taskkill', ['/PID', String(p.pid), ...(force ? ['/T', '/F'] : [])], { stdio: 'ignore' }); } catch {} return; }
+  // A normal close signals NovaDM itself (it then closes its helpers after saving); the group only when forced.
+  try { if (force) process.kill(-p.pid, 'SIGKILL'); else process.kill(p.pid, 'SIGTERM'); } catch {}
+}
+const run = (exe, args, opts) => spawn(exe, args, { ...opts, detached: !WIN });
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-buildcheck-'));
 const marker = path.join(work, 'marker.txt');
 const script = path.join(work, 'script.js');
@@ -20,12 +30,12 @@ const portOpen = (port) => new Promise((r) => { const s = net.connect(port, '127
 
 async function start(exe, args, env, ms = 7000) {
   try { fs.rmSync(marker, { force: true }); } catch {}
-  const p = spawn(exe, args, { env: { ...process.env, NOVADM_USERDATA: fs.mkdtempSync(path.join(work, 'p-')), ...env }, stdio: 'ignore' });
+  const p = run(exe, args, { env: { ...process.env, NOVADM_USERDATA: fs.mkdtempSync(path.join(work, 'p-')), ...env }, stdio: 'ignore' });
   let exited = null;
   p.on('exit', (code) => { exited = code; });
   await sleep(ms);
   const inspect = await portOpen(9339);
-  try { execFileSync('taskkill', ['/PID', String(p.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {}
+  stop(p);
   await sleep(500);
   return { ran: fs.existsSync(marker), inspect, exited };
 }
@@ -33,13 +43,13 @@ async function start(exe, args, env, ms = 7000) {
 async function uiLoads(exe) {
   const profile = fs.mkdtempSync(path.join(work, 'u-'));
   let log = '';
-  const p = spawn(exe, [], { env: { ...process.env, NOVADM_USERDATA: profile, ELECTRON_ENABLE_LOGGING: '1' } });
+  const p = run(exe, [], { env: { ...process.env, NOVADM_USERDATA: profile, ELECTRON_ENABLE_LOGGING: '1' } });
   for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { log += d; });
   let exited = false;
   p.on('exit', () => { exited = true; });
   await sleep(9000);
   const alive = !exited;
-  try { execFileSync('taskkill', ['/PID', String(p.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {}
+  stop(p);
   const failed = (log.match(/Failed to load URL: \S*src\/ui\/\S+/g) || []).map((l) => l.replace(/.*src\/ui\//, ''));
   return { ok: alive && !failed.length, detail: failed.length ? `not loaded: ${failed.join(', ')}` : alive ? 'all loaded' : 'NovaDM exited' };
 }
@@ -49,22 +59,25 @@ async function cookieOnDisk(exe, args) {
   const server = require('http').createServer((req, res) => { res.setHeader('set-cookie', `session=${SECRET}; Max-Age=3600; Path=/`); res.end('<title>ok</title>ok'); });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const profile = fs.mkdtempSync(path.join(work, 'c-'));
-  const p = spawn(exe, args, { env: { ...process.env, NOVADM_USERDATA: profile, NOVADM_OPEN: `http://127.0.0.1:${server.address().port}/` }, stdio: 'ignore' });
+  const p = run(exe, args, { env: { ...process.env, NOVADM_USERDATA: profile, NOVADM_OPEN: `http://127.0.0.1:${server.address().port}/` }, stdio: 'ignore' });
   let exited = false;
   p.on('exit', () => { exited = true; });
   await sleep(8000);
-  try { execFileSync('taskkill', ['/PID', String(p.pid)], { stdio: 'ignore' }); } catch {} // a normal close: cookies are flushed
+  stop(p, false); // a normal close: cookies are flushed
   for (let i = 0; i < 40 && !exited; i++) await sleep(250);
-  if (!exited) { try { execFileSync('taskkill', ['/PID', String(p.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {} }
+  if (!exited) stop(p);
   server.close();
-  const file = path.join(profile, 'Partitions', 'browser', 'Network', 'Cookies');
-  if (!fs.existsSync(file)) return { found: false };
+  // Windows keeps it in Network/, Linux in the partition folder itself.
+  const file = ['Network', ''].map((d) => path.join(profile, 'Partitions', 'browser', d, 'Cookies')).find((f) => fs.existsSync(f));
+  if (!file) return { found: false };
   const { DatabaseSync } = require('node:sqlite');
   const db = new DatabaseSync(file, { readOnly: true });
   const row = db.prepare("SELECT value, encrypted_value FROM cookies WHERE name = 'session'").get();
   db.close();
   const raw = fs.readFileSync(file).includes(Buffer.from(SECRET));
-  return { found: !!row, plain: !!row && (row.value === SECRET || raw), encrypted: !!row && row.encrypted_value.length > 0, encryptedBytes: row ? row.encrypted_value.length : 0 };
+  // Linux: v11 is the keyring's key; v10 is Chromium's fixed, public key used when there is no keyring (no protection).
+  const prefix = row ? Buffer.from(row.encrypted_value).subarray(0, 3).toString() : '';
+  return { found: !!row, plain: !!row && (row.value === SECRET || raw), encrypted: !!row && row.encrypted_value.length > 0 && (WIN || prefix === 'v11'), encryptedBytes: row ? row.encrypted_value.length : 0, prefix };
 }
 
 (async () => {
@@ -89,7 +102,14 @@ async function cookieOnDisk(exe, args) {
   const ui = await uiLoads(EXE);
   check("NovaDM's own pages load (toolbar, panels, new tab)", ui.ok, ui.detail);
 
-  // A copy whose app code was changed must refuse to start.
+  // A copy whose app code was changed must refuse to start. Electron checks this on Windows (and macOS) only; on Linux
+  // the installed app's files belong to root, so a program running as the user can't change them.
+  if (!WIN) {
+    const asarFile = path.join(path.dirname(EXE), 'resources', 'app.asar');
+    let writable = true;
+    try { fs.accessSync(asarFile, fs.constants.W_OK); } catch { writable = false; }
+    check('app code can not be changed by the user (Linux: root-owned files; Electron has no asar integrity on Linux)', !writable && fs.statSync(asarFile).uid === 0, `owner uid ${fs.statSync(asarFile).uid}`);
+  } else {
   const copy = path.join(work, 'tampered');
   fs.cpSync(path.dirname(EXE), copy, { recursive: true });
   const asar = path.join(copy, 'resources', 'app.asar');
@@ -99,14 +119,15 @@ async function cookieOnDisk(exe, args) {
   fs.writeFileSync(asar, b);
   r = await start(path.join(copy, 'NovaDM.exe'), [], {}, 6000);
   check('a changed app.asar does not run', r.exited !== null, `exit code ${r.exited}`);
+  }
 
   // Sign-in cookies are encrypted on disk: a page sets one, NovaDM closes normally, and the cookie
   // file is read directly (as malware or a copied backup could).
   const c = await cookieOnDisk(EXE, []);
-  check('cookies are stored encrypted', c.found && !c.plain && c.encrypted, c.found ? `plain text: ${c.plain}, encrypted bytes: ${c.encryptedBytes}` : 'cookie not written');
+  check('cookies are stored encrypted', c.found && !c.plain && c.encrypted, c.found ? `plain text: ${c.plain}, encrypted bytes: ${c.encryptedBytes}${WIN ? '' : `, key ${c.prefix} (v11: the keyring)`}` : 'cookie not written');
   if (process.argv.includes('--control')) {
     // Plain Electron (no fuses) for comparison: the same cookie lands in plain text.
-    const d = await cookieOnDisk(path.join(__dirname, '..', 'node_modules', 'electron', 'dist', 'electron.exe'), [path.join(__dirname, '..')]);
+    const d = await cookieOnDisk(path.join(__dirname, '..', 'node_modules', 'electron', 'dist', WIN ? 'electron.exe' : 'electron'), [path.join(__dirname, '..')]);
     console.log(`control, plain Electron: cookie in plain text = ${d.plain}`);
   }
 

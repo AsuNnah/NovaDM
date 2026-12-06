@@ -480,7 +480,8 @@ function renderMenu() {
   if (addonsData.update) {
     const u = addonsData.update;
     // Self-updating (installed): downloading -> ready ("Restart to update"); otherwise a download link.
-    const [title, text] = u.auto && u.phase === 'ready' ? [`NovaDM ${esc(u.version)} is ready`, 'Restart NovaDM to finish updating, or it updates the next time it closes. Your settings, tabs and data are kept.']
+    const onClose = /^Linux/.test(navigator.platform) ? '' : ', or it updates the next time it closes'; // Linux installs only on click (password)
+    const [title, text] = u.auto && u.phase === 'ready' ? [`NovaDM ${esc(u.version)} is ready`, (u.error ? `Not installed: ${esc(u.error)}. ` : '') + `Restart NovaDM to finish updating${onClose}. Your settings, tabs and data are kept.`]
       : u.auto && u.phase === 'downloading' ? [`Downloading NovaDM ${esc(u.version)}… ${u.percent || 0}%`, 'It downloads in the background and is checked before it installs.']
         : u.auto && u.phase === 'error' ? [`Couldn’t download NovaDM ${esc(u.version)}`, `${esc(u.error || '')} You can download it from GitHub instead.`]
           : [`NovaDM ${esc(u.version)} is available`, `You have ${esc(addonsData.current || 'an older version')}. Download the new installer from GitHub; your settings and data are kept.`];

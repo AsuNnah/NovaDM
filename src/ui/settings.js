@@ -145,7 +145,15 @@ async function renderExtensions() {
   }
 }
 
+// Linux wording for the Windows-specific texts (data-linux), and rows that mean nothing there (data-windows-only).
+function forThisSystem(doc = document, platform = navigator.platform) {
+  if (!/^Linux/.test(platform)) return;
+  for (const el of doc.querySelectorAll('[data-linux]')) el.textContent = el.dataset.linux;
+  for (const el of doc.querySelectorAll('[data-windows-only]')) el.hidden = true;
+}
+
 async function init() {
+  forThisSystem();
   if (!bridge) return;
   $('openStore').onclick = () => bridge.call('extensions.openStore');
   renderExtensions();
@@ -408,11 +416,12 @@ async function initAria2() {
   const render = (st) => {
     const el = $('a2Status');
     el.className = 'status';
-    if (st.installed) { el.textContent = `aria2 ${st.version || ''} is ready` + (st.custom ? ` (${st.path})` : ''); el.classList.add('ok'); }
+    if (st.installed) { el.textContent = `aria2 ${st.version || ''} is ready` + (st.custom ? ` (${st.path})` : st.system ? ' (from the system)' : ''); el.classList.add('ok'); }
     else if (st.installing) el.textContent = 'Installing…';
-    else notInstalled(el, 'torrents and magnet links can\u2019t be downloaded yet.');
-    $('a2Install').hidden = !!st.installed && !st.custom;
-    $('a2Remove').hidden = !st.installed;
+    else notInstalled(el, st.systemOnly ? 'install the aria2 package: sudo apt install aria2' : 'torrents and magnet links can\u2019t be downloaded yet.');
+    // Linux: aria2 comes with the system (a .deb dependency), so there is nothing to install or remove here.
+    $('a2Install').hidden = !!st.systemOnly || (!!st.installed && !st.custom);
+    $('a2Remove').hidden = !st.installed || !!st.system;
   };
   const refresh = async () => { try { render(await bridge.call('torrents.status')); } catch {} };
   bridge.on('aria2', (p) => {

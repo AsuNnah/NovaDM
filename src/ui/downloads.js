@@ -33,12 +33,15 @@ function fmtDate(t) {
   return new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
+// Linux scans with ClamAV (when it is installed), Windows with Microsoft Defender.
+const LINUX = /^Linux/.test(navigator.platform);
+const AV = LINUX ? 'ClamAV' : 'Microsoft Defender';
 const SCAN_TEXT = {
-  scanning: 'Scanning with Microsoft Defender…',
+  scanning: `Scanning with ${AV}…`,
   clean: 'No threats found',
-  threat: '<span class="err">Threat found by Microsoft Defender</span>',
+  threat: `<span class="err">Threat found by ${AV}</span>`,
   error: 'Scan did not finish',
-  unavailable: 'Not scanned: Microsoft Defender is turned off',
+  unavailable: LINUX ? 'Not scanned: ClamAV is not installed' : 'Not scanned: Microsoft Defender is turned off',
 };
 let queueInfo = { queues: [], afterAllDone: 'nothing' };
 const queueName = (id) => { const q = queueInfo.queues.find((x) => x.id === id); return q ? q.name : 'Main'; };

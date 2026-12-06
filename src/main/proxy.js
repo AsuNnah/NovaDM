@@ -46,7 +46,7 @@ const decryptPassword = async (enc) => (await safeStorage.decryptStringAsync(Buf
 
 async function encryptPassword(pw) {
   if (!pw) return '';
-  if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('Windows could not protect the password');
+  if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error(process.platform === 'win32' ? 'Windows could not protect the password' : 'Your keyring could not protect the password (is a keyring service running?)');
   return (await safeStorage.encryptStringAsync(String(pw))).toString('base64');
 }
 
