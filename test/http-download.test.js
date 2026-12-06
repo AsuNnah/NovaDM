@@ -364,3 +364,19 @@ test('R03: a part answered from the wrong place, or from another file, is never 
     assert.ok(!same(save, st.body) && !fs.existsSync(save), 'no file is saved as finished');
   }
 });
+
+test('R03: a resumed download whose server answers from the wrong place starts over instead of mixing bytes', async (t) => {
+  const st = { body: crypto.randomBytes(4 * 1024 * 1024) };
+  const server = makeServer(st, { throttleMs: 10 }); t.after(() => server.close()); const url = await listen(server);
+  const save = tmp();
+  const dl = new HttpDownload(base({ savePath: save, url: url + '/f.mp4', connections: 1 }));
+  dl.start();
+  await new Promise((r) => dl.on('progress', (p) => { if (p.received > st.body.length * 0.4 && dl.state === 'downloading') r(); }));
+  await dl.pause();
+  // The same file, but this server answers a part from 1000 bytes earlier than asked.
+  const st2 = { body: st.body };
+  const bad = makeServer(st2, { shiftParts: 1000 }); t.after(() => bad.close()); const url2 = await listen(bad);
+  await run(new HttpDownload(base({ savePath: save, url: url2 + '/f.mp4', connections: 1 })));
+  assert.ok(same(save, st.body), 'the file is right');
+  assert.ok(st2.bytes >= st.body.length, `started over: ${st2.bytes} bytes fetched`);
+});
