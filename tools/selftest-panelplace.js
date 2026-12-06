@@ -50,9 +50,35 @@ module.exports = async ({ app, chromeView, overlayView, getWindow, ipc, browser 
     await sleep(300);
     browser.selectTab(other); await sleep(700);
     result.closedOnTabSwitch = !overlayView.getVisible();
+    // 1.9.1 (owner: "the download list and the page's download list still carry to the next tab"): every panel,
+    // and a tab switched the way people do it: a mouse click on the tab strip, and Ctrl+Tab.
+    const first = browser.activeTab().id;
+    const tabCenter = (id) => chromeView.webContents.executeJavaScript(`(() => { const r = document.querySelector('.tab[data-id="${id}"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+    const click = async (wc, p) => { wc.sendInputEvent({ type: 'mouseDown', x: p.x, y: p.y, button: 'left', clickCount: 1 }); wc.sendInputEvent({ type: 'mouseUp', x: p.x, y: p.y, button: 'left', clickCount: 1 }); };
+    result.switches = {};
+    for (const name of ['media', 'downloads', 'shields', 'history']) {
+      for (const how of ['click', 'ctrl-tab']) {
+        ipc['panel.open']({ name }); await sleep(600);
+        const was = browser.activeTab().id; const target = was === first ? other : first;
+        if (how === 'click') {
+          const p = await tabCenter(target);
+          // A click on the strip lands on whichever view is on top there: the overlay when it covers the window.
+          await click(overlayView.getVisible() && overlayView.getBounds().y <= p.y ? overlayView.webContents : chromeView.webContents, p);
+          await sleep(300);
+          if (browser.activeTab().id === was) { await click(chromeView.webContents, p); } // the first click only closed the panel
+        } else {
+          const wc = overlayView.getVisible() ? overlayView.webContents : chromeView.webContents;
+          wc.focus(); wc.sendInputEvent({ type: 'keyDown', keyCode: 'Tab', modifiers: ['control'] }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Tab', modifiers: ['control'] });
+        }
+        await sleep(700);
+        result.switches[`${name}-${how}`] = { switched: browser.activeTab().id !== was, closed: !overlayView.getVisible() };
+        ipc['panel.close'](); await sleep(300);
+      }
+    }
     const rows = [...Object.values(result.w1400), ...Object.values(result.w1000), ...Object.values(noClick), result.afterResize].filter((r) => typeof r === 'object');
     result.checked = rows.length;
-    result.ok = rows.length >= 10 && rows.every((r) => Math.abs(r.off) <= 1 && r.inside !== false) && result.closedOnTabSwitch;
+    result.ok = rows.length >= 10 && rows.every((r) => Math.abs(r.off) <= 1 && r.inside !== false) && result.closedOnTabSwitch
+      && Object.values(result.switches).every((s) => !s.switched || s.closed);
   } catch (e) {
     result.error = String(e && e.stack || e);
   }

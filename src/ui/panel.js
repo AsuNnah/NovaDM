@@ -59,7 +59,9 @@ function alignToButton() {
   Object.assign(pop.style, { right: 'auto', left: Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, left)) + 'px' });
 }
 window.addEventListener('resize', alignToButton);
-api.on('tab-switched', () => { if (current === 'downloads') close(); }); // owner, 1.8.6: it belongs to the tab you left
+// Owner (1.8.6, 1.9.1): a panel belongs to the tab you left, so it closes on a tab switch. A question waiting for an
+// answer (a page's dialog, a prompt) stays.
+api.on('tab-switched', () => { if (current && current !== 'prompt' && current !== 'dialog') close(); });
 api.on('media', (d) => { mediaData = d; if (d.ytdlpAuto) ytdlpView = null; if (current === 'media') render(); });
 // The list comes several times a second while downloads run: redrawing it under the user's hands wiped a link being
 // typed and lost clicks. While busy the update waits; it is drawn when the user lets go (AU-27).

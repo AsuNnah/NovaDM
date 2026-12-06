@@ -22,6 +22,9 @@ Safer downloads, smoother YouTube, and a release page with a download table for 
   another file), NovaDM no longer writes it into the download: it retries, and stops with an error if the server keeps
   doing it. A resumed download that gets the wrong part starts over.
 
+- **Panels don't follow you to the next tab.** The list of the page's videos and files, Guard, History and the menu
+  now close when you switch tabs, as the Downloads panel already did (a page's question waiting for an answer stays).
+
 ### Changed
 - **More file types are virus-scanned by default:** scripts and other files that run when opened (.scr, .ps1, .vbs,
   .js, .hta, .jar, .lnk, .reg on Windows; .sh, .run, .bin, .desktop on Linux) count as programs.

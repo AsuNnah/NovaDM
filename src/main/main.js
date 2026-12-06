@@ -444,7 +444,7 @@ function wireEvents() {
   on('tab-created', (tab) => { if (extensions.ready && !tab.incognito) extensions.addTab(tab.wc, win); });
   on('tab-selected', (tab) => {
     keyboardSoon();
-    if (panelOpen) sendUI('tab-switched'); // the Downloads panel closes (owner, 1.8.6)
+    if (panelOpen) sendUI('tab-switched'); // the open panel closes (owner, 1.8.6 and 1.9.1)
     const fs = pageFs[curKind];
     if (fs && fs.tabId !== tab.id && browser.tabs.has(fs.tabId)) endPageFs(browser.tabs.get(fs.tabId));
     if (extensions.ready && !tab.incognito) extensions.selectTab(tab.wc);
