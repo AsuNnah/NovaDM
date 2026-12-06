@@ -11,6 +11,14 @@ const DOC_EXT = /\.(pdf|zip|rar|7z|gz|exe|msi|apk|iso|docx?|xlsx?|pptx?|epub|tor
 const TOP = window.top === window;
 const INTERNAL = TOP && location.protocol === 'app:' && location.host === 'ui' && /^\/\w+\.html$/.test(location.pathname);
 
+// Ad-block scriptlets (for example YouTube's) run here, before any of the page's own scripts, as in uBlock Origin.
+// Each runs as a function compiled in the page's world, which the page's CSP and Trusted Types don't apply to.
+if (TOP && /^https?:$/.test(location.protocol)) {
+  let scripts = [];
+  try { scripts = ipcRenderer.sendSync('novadm:adblock-scripts', location.href) || []; } catch {}
+  for (const code of scripts) { try { contextBridge.executeInMainWorld({ func: new Function(code) }); } catch {} }
+}
+
 function abs(u) { try { return new URL(u, location.href).href; } catch { return ''; } }
 function send(channel, payload) { try { ipcRenderer.send('novadm:tab', { ch: channel, payload }); } catch {} }
 
