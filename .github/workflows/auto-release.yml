@@ -170,18 +170,8 @@ jobs:
       - name: Release notes from the changelog, with checksums
         shell: bash
         run: |
-          awk -v h="## [$VERSION]" 'index($0, h) == 1 { on = 1; next } on && /^## \[/ { exit } on' CHANGELOG.md > notes.md
-          [ -s notes.md ] || { echo "::error::The changelog section for $VERSION is empty"; exit 1; }
-          {
-            echo
-            echo "The files are not code-signed yet, so Windows SmartScreen may warn on first run (\"More info\" → \"Run anyway\")."
-            echo
-            echo "Linux (Ubuntu 24.04 and newer, x86-64): \`sudo apt install ./NovaDM-$VERSION-amd64.deb\`."
-            echo
-            echo "| File | SHA-256 |"
-            echo "|---|---|"
-            for f in "NovaDM-Setup-$VERSION.exe" "NovaDM-Portable-$VERSION.exe" "NovaDM-$VERSION-amd64.deb"; do echo "| $f | \`$(sha256sum "dist/$f" | cut -d' ' -f1)\` |"; done
-          } >> notes.md
+          # A download table per system, install lines, the changelog section folded, and each file's SHA-256.
+          node tools/release-notes.js "$VERSION" "$GITHUB_REPOSITORY" dist > notes.md
       # What the updater of installed copies checks: latest.yml names this version and the installer's SHA-512.
       - name: The update files match the installer
         shell: bash

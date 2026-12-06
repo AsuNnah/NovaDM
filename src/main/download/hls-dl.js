@@ -464,7 +464,7 @@ class HlsDownload extends EventEmitter {
     }
   }
 
-  async getBytes(url, range) {
+  async getBytes(url, range, maxBytes) {
     const r = range ? `bytes=${range.offset}-${range.offset + range.length - 1}` : undefined;
     const conn = await this.open(url, { session: this.session, headers: { ...this.headers }, range: r, timeoutMs: this.timeoutMs });
     if (!this.httpMajor) {
@@ -478,7 +478,7 @@ class HlsDownload extends EventEmitter {
       throw err;
     }
     return readAll(conn, {
-      limiter: this.limiter, taskLimiter: this.taskLimiter, timeoutMs: this.timeoutMs, stopping: () => this._stopping,
+      limiter: this.limiter, taskLimiter: this.taskLimiter, timeoutMs: this.timeoutMs, stopping: () => this._stopping, maxBytes,
       onBytes: (n) => { this.receivedBytes += n; this.sample(n); this.emitUpdate(); },
     });
   }
@@ -496,7 +496,7 @@ class HlsDownload extends EventEmitter {
   async decrypt(seg, data) {
     let key = this._keyCache.get(seg.key.url);
     if (!key) {
-      key = await this.getBytes(seg.key.url);
+      key = await this.getBytes(seg.key.url, null, 64 * 1024); // an AES-128 key is 16 bytes
       if (key.length !== 16) throw new Error('Invalid AES-128 key length');
       this._keyCache.set(seg.key.url, key);
     }

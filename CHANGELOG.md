@@ -6,6 +6,35 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.9.1] — 2026-12-06
+
+Safer downloads, smoother YouTube, and a release page with a download table for each system.
+
+### Fixed
+- **YouTube no longer stays on a black player.** A video clicked inside YouTube (a related video, for example) could
+  sit on an empty player for many seconds until the page was reloaded. The ad blocker's YouTube rules now run before
+  the page's own code, as in uBlock Origin; in tests a clicked video starts in 1–3 seconds.
+- **A web page can't start downloads by itself.** The Download button NovaDM shows over a page's video now reacts only
+  to a real click: a page's script could press it again and again and fill the disk.
+- **A broken or hostile stream can't crash NovaDM.** A stream part or key that never ends stops at a size limit
+  instead of filling memory.
+- **No silently corrupted files.** When a server sends back a different part of the file than asked (or a part of
+  another file), NovaDM no longer writes it into the download: it retries, and stops with an error if the server keeps
+  doing it. A resumed download that gets the wrong part starts over.
+
+- **Panels don't follow you to the next tab.** The list of the page's videos and files, Guard, History and the menu
+  now close when you switch tabs, as the Downloads panel already did (a page's question waiting for an answer stays).
+
+### Changed
+- **More file types are virus-scanned by default:** scripts and other files that run when opened (.scr, .ps1, .vbs,
+  .js, .hta, .jar, .lnk, .reg on Windows; .sh, .run, .bin, .desktop on Linux) count as programs.
+- **Site extensions can't claim a whole domain ending** such as `*.com` or `*.co.uk`; a wildcard under one site still
+  works.
+- **On Linux, the torrent helper's password is no longer visible to other accounts** on the same computer: aria2 reads
+  it from a private file instead of its command line.
+- **The release page starts with a download table** (Windows installer and portable, Linux .deb), then install lines,
+  what's new and the checksums.
+
 ## [1.9.0] — 2026-12-04
 
 NovaDM on Linux: a .deb for Ubuntu 24.04 and newer with the same features as on Windows.

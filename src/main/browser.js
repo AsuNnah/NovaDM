@@ -261,6 +261,7 @@ class Browser extends EventEmitter {
         enablePreferredSizeMode: false,
       },
     });
+    if (this.adblock) this.adblock.earlyTabs.add(view.webContents); // its preload runs the ad-block scriptlets early
     view.setBackgroundColor('#ffffff');
     view.webContents.setWebRTCIPHandlingPolicy(this.webrtcPolicy);
     tab.view = view;

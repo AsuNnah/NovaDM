@@ -9,7 +9,10 @@ const CATEGORIES = {
   images: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'avif', 'heic', 'tif', 'tiff', 'ico'],
   documents: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'rtf', 'odt', 'ods', 'odp', 'epub', 'csv', 'md', 'srt', 'vtt'],
   archives: ['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz', 'zst', 'iso', 'cab'],
-  programs: ['exe', 'msi', 'msix', 'appx', 'apk', 'xapk', 'bat', 'cmd', 'dmg', 'deb', 'rpm', 'appimage'],
+  // Everything a double-click can run is a program, so the default virus scan covers it.
+  programs: ['exe', 'msi', 'msix', 'appx', 'apk', 'xapk', 'bat', 'cmd', 'dmg', 'deb', 'rpm', 'appimage',
+    'scr', 'com', 'pif', 'cpl', 'msp', 'ps1', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'hta', 'jar', 'lnk', 'reg',
+    'sh', 'run', 'bin', 'desktop'],
 };
 const CATEGORY_LABELS = {
   video: 'Video', music: 'Music', images: 'Images', documents: 'Documents',

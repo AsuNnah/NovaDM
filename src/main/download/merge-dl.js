@@ -597,7 +597,7 @@ class MergeDownload extends EventEmitter {
   async decrypt(seg, data) {
     let key = this.keys.get(seg.key.url);
     if (!key) {
-      key = await this.getBytes(seg.key.url, null);
+      key = await this.getBytes(seg.key.url, null, false, null, 64 * 1024); // an AES-128 key is 16 bytes
       if (key.length !== 16) throw new Error('Invalid AES-128 key length');
       this.keys.set(seg.key.url, key);
     }
@@ -621,7 +621,7 @@ class MergeDownload extends EventEmitter {
     return t.open(url, { ...opts, direct });
   }
 
-  async getBytes(url, range, count = false, headers = null) {
+  async getBytes(url, range, count = false, headers = null, maxBytes) {
     const r = range ? `bytes=${range.offset}-${range.offset + range.length - 1}` : undefined;
     const conn = await this.open(url, { session: this.session, headers: { ...this.headers, ...(headers || {}) }, range: r, timeoutMs: this.timeoutMs });
     const cr = /\/(\d+)\s*$/.exec((conn.headers && conn.headers['content-range']) || '');
@@ -637,7 +637,7 @@ class MergeDownload extends EventEmitter {
       throw new Error('The server does not send parts of files, so this stream can’t be downloaded in pieces');
     }
     return readAll(conn, {
-      limiter: this.limiter, taskLimiter: this.taskLimiter, timeoutMs: this.timeoutMs, stopping: () => this._stopping,
+      limiter: this.limiter, taskLimiter: this.taskLimiter, timeoutMs: this.timeoutMs, stopping: () => this._stopping, maxBytes,
       onBytes: count ? (n) => { this.receivedBytes += n; this.sample(n); this.emitUpdate(); } : null,
     });
   }
@@ -869,9 +869,11 @@ function firstDecodeTime(frags, track) {
 }
 
 /** Read a whole response; chunks in order (speed limits may make them wait), end handled after them. */
-function readAll(conn, { limiter, taskLimiter, timeoutMs = 30000, stopping = () => false, onBytes = null } = {}) {
+// maxBytes: a segment or key that never ends (or is huge) would otherwise fill memory and crash the app.
+function readAll(conn, { limiter, taskLimiter, timeoutMs = 30000, stopping = () => false, onBytes = null, maxBytes = 512 * 1024 * 1024 } = {}) {
   return new Promise((resolve, reject) => {
     const chunks = [];
+    let total = 0;
     let finished = false;
     const finish = (err, v) => { if (finished) return; finished = true; clearTimeout(idle); if (err) reject(err); else resolve(v); };
     const stall = () => { conn.abort(); finish(new Error('Connection stalled')); };
@@ -886,6 +888,8 @@ function readAll(conn, { limiter, taskLimiter, timeoutMs = 30000, stopping = () 
     conn.res.on('data', (chunk) => {
       if (finished) return;
       if (stopping()) { conn.abort(); return finish(new Error('stopped')); }
+      total += chunk.length;
+      if (total > maxBytes) { conn.abort(); return finish(new Error('Response too large')); }
       if (!limited) return keep(chunk);
       conn.res.pause();
       chain = chain.then(async () => {

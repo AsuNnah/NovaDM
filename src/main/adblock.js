@@ -10,11 +10,13 @@ const { app, ipcMain, net } = require('electron');
 const fetch = (url) => require('./net').fetchBuffer(url, { timeoutMs: 60000 }).then((r) => new Response(r.body, { status: r.status }));
 const { ElectronBlocker, fromElectronDetails, adsAndTrackingLists, parseFilter } = require('@ghostery/adblocker-electron');
 const { siteOf } = require('./util');
+const { parse: parseUrl } = require('tldts-experimental');
 const privateSites = require('./private-sites');
 
 const PRELOAD_PATH = require.resolve('@ghostery/adblocker-electron-preload');
 const INJECT_CH = '@ghostery/adblocker/inject-cosmetic-filters';
 const MUTATION_CH = '@ghostery/adblocker/is-mutation-observer-enabled';
+const EARLY_CH = 'novadm:adblock-scripts';
 
 // EasyList + EasyPrivacy + uBlock Origin lists (Ghostery preset), plus OISD Big: a domain list that
 // covers pop-under / redirect ad networks.
@@ -71,6 +73,7 @@ class AdBlocker extends EventEmitter {
     this.phishAllowed = new Set(); // sites the user chose to open anyway, until NovaDM closes
     this.myApplied = []; // My filters now in the engine
     this.myStatus = { rules: 0, bad: [] };
+    this.earlyTabs = new WeakSet(); // tab pages whose preload runs the scriptlets at document start (EARLY_CH)
   }
 
   /** Put My filters into the engine (on Save, and on every new engine: a list update keeps them). */
@@ -191,7 +194,27 @@ class AdBlocker extends EventEmitter {
     ipcMain.handle(INJECT_CH, (event, url, msg) => {
       const priv = !!(event.sender && event.sender.session && !event.sender.session.isPersistent());
       if (!this.engine || this.cosmetic === false || this.siteWhitelisted(url, priv)) return; // cosmetic=false: benchmark only
+      // A tab's scriptlets already ran at document start (EARLY_CH): only the CSS here, so none runs twice.
+      if (this.earlyTabs.has(event.sender)) {
+        const wc = event.sender;
+        event = { frameId: event.frameId, processId: event.processId, sender: { insertCSS: (css, o) => wc.insertCSS(css, o), executeJavaScript: () => {} } };
+      }
       return this.engine.onInjectCosmeticFilters(event, url, msg);
+    });
+    // Scriptlets must run before the page's own code, as in uBlock Origin: injected later (after an async round trip),
+    // YouTube's player has already taken fetch, XHR and its timers, and holds a clicked video for up to 17 s (1.9.1 R04).
+    // detect-preload.js asks synchronously at document start; the lookup takes about a millisecond.
+    ipcMain.on(EARLY_CH, (event, url) => {
+      let scripts = [];
+      try {
+        const priv = !!(event.sender && event.sender.session && !event.sender.session.isPersistent());
+        if (this.engine && this.cosmetic !== false && this.earlyTabs.has(event.sender) && !this.siteWhitelisted(url, priv)) {
+          const { hostname, domain } = parseUrl(url);
+          scripts = this.engine.getCosmeticsFilters({ url, hostname: hostname || '', domain: domain || '', getBaseRules: false, getInjectionRules: true,
+            getExtendedRules: false, getRulesFromHostname: true, getRulesFromDOM: false, callerContext: { frameId: event.frameId, processId: event.processId } }).scripts || [];
+        }
+      } catch {}
+      event.returnValue = scripts; // the first assignment is the reply: set it once
     });
     ipcMain.handle(MUTATION_CH, (event) => (this.engine ? this.engine.onIsMutationObserverEnabled(event) : false));
   }
