@@ -11,7 +11,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = await fn(); if (v) return v; await sleep(150); } return null; };
 // The page's first script records what the scriptlet had set by then.
 // A strict CSP (no 'unsafe-eval'): the scriptlets must run anyway, as they did with the late path.
-const PAGE = '<!doctype html><html><head><script>window.seenFirst = window.novadmEarly;</script></head><body><div class="ad-box">ad</div><p id=p>text</p></body></html>';
+const PAGE = '<!doctype html><html><head><script>window.seenFirst = window.novadmEarly; window.seenChrome = typeof (window.chrome && window.chrome.loadTimes) + typeof (window.chrome && window.chrome.csi);</script></head><body><div class="ad-box">ad</div><p id=p>text</p></body></html>';
 
 module.exports = async ({ app, browser, adblock, settings }) => {
   const result = {};
@@ -35,9 +35,10 @@ module.exports = async ({ app, browser, adblock, settings }) => {
     result.adHidden = !!(await until(() => exec("getComputedStyle(document.querySelector('.ad-box')).display === 'none'"), 5000));
     result.textShown = await exec("getComputedStyle(document.getElementById('p')).display !== 'none'");
     result.late = late;
+    result.seenChrome = await exec('window.seenChrome'); // 1.9.3: window.chrome as in Chrome, before the page's scripts
     result.pageEvalBlocked = await exec("(() => { try { eval('1'); return false; } catch { return true; } })()"); // the CSP is in force
     server.close();
-    result.ok = result.ready && result.seenFirst === 1 && result.after === 1 && result.adHidden && result.textShown && late === 0 && result.pageEvalBlocked;
+    result.ok = result.ready && result.seenFirst === 1 && result.after === 1 && result.adHidden && result.textShown && late === 0 && result.pageEvalBlocked && result.seenChrome === 'functionfunction';
   } catch (e) { result.error = String(e && e.stack || e); }
   fs.writeFileSync(OUT, JSON.stringify(result));
   app.exit(0);
