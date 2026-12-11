@@ -200,7 +200,7 @@ class AddFlow {
     for (const [t, d] of this.armed) if (d === id) this.armed.delete(t);
     const rec = this.downloads.get(id);
     try {
-      await this.downloads.refreshLink(id, spec.kind === 'hls' || spec.kind === 'dash' ? spec.playlistUrl : spec.url, { size: spec.size, headers: spec.headers });
+      await this.downloads.refreshLink(id, spec.kind === 'hls' || spec.kind === 'dash' ? spec.playlistUrl : spec.url, { size: spec.size, headers: spec.headers, copies: spec.copies });
       this.notify({ title: 'Link refreshed', body: `Continuing ${rec.name}` });
       return { ok: true, id, refreshed: true };
     } catch (e) {

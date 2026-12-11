@@ -47,7 +47,7 @@ class MediaRegistry extends EventEmitter {
     if (!t) {
       t = {
         pageUrl: '', pageTitle: '', thumbnail: '', eme: '',
-        items: new Map(), byKey: new Map(), children: new Map(), segDirs: new Map(), pending: new Set(),
+        items: new Map(), byKey: new Map(), children: new Map(), segDirs: new Map(), pending: new Set(), copies: [],
       };
       this.tabs.set(tabId, t);
     }
@@ -56,7 +56,7 @@ class MediaRegistry extends EventEmitter {
 
   resetTab(tabId, pageUrl = '') {
     const t = this.tab(tabId);
-    t.items.clear(); t.byKey.clear(); t.children.clear(); t.segDirs.clear(); t.pending.clear();
+    t.items.clear(); t.byKey.clear(); t.children.clear(); t.segDirs.clear(); t.pending.clear(); t.copies = [];
     t.pageUrl = pageUrl; t.pageTitle = ''; t.thumbnail = ''; t.eme = '';
     this.notify(tabId);
   }
@@ -65,6 +65,19 @@ class MediaRegistry extends EventEmitter {
     this.tabs.delete(tabId);
     clearTimeout(this.notifyTimers.get(tabId));
     this.notifyTimers.delete(tabId);
+  }
+
+  /** Addresses a player script on the page lists together (page-streams.js): copies of one video. */
+  addCopies(tabId, urls) {
+    const t = this.tab(tabId);
+    if (urls.length > 1) t.copies = [urls, ...t.copies].slice(0, 20); // newest first
+  }
+
+  /** The other copies of this stream that the page lists. The download checks that they really are the same video. */
+  copiesOf(tabId, item) {
+    const mine = new Set([item.url, ...item.variants.map((v) => v.url)].map(dedupeKey));
+    const group = this.tab(tabId).copies.find((g) => g.some((u) => mine.has(dedupeKey(u))));
+    return group ? group.filter((u) => !mine.has(dedupeKey(u))) : [];
   }
 
   setPageInfo(tabId, info) {

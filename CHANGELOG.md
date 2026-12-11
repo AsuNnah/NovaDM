@@ -6,6 +6,16 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.9.4] — 2026-12-12
+
+### Fixed
+- **Stream downloads no longer stop with "HTTP 404" when a video's host has lost some of its parts.** Some video sites
+  keep several copies of a video; when a part of one copy is gone, their own player moves to the next copy. NovaDM knew
+  only the first copy and stopped at the first missing part, every time. It now reads the other copies from the player's
+  script and takes just the missing parts from there, after checking that the copy is the same video. Parts that such a
+  host replaced with a tiny placeholder picture are fetched the same way; before, they left silent gaps of some seconds.
+  To continue a download that already stopped this way, use **Refresh link**.
+
 ## [1.9.3] — 2026-12-11
 
 ### Fixed

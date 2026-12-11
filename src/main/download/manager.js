@@ -71,7 +71,7 @@ class DownloadManager extends EventEmitter {
     // Downloads from private tabs leave no trace in the saved list (the file itself stays).
     this.store.data.items = [...this.records.values()].filter((r) => !r.incognito).map((r) => ({
       id: r.id, kind: r.kind, name: r.name, savePath: r.savePath, sources: r.sources,
-      playlistUrl: r.playlistUrl, mirrors: r.mirrors, headers: headersToSave(r), pageUrl: r.pageUrl,
+      playlistUrl: r.playlistUrl, mirrors: r.mirrors, copies: r.copies || [], headers: headersToSave(r), pageUrl: r.pageUrl,
       category: r.category, state: r.state, size: r.size, received: r.received,
       convertTs: r.convertTs, addedAt: r.addedAt, completedAt: r.completedAt, error: r.error,
       allowRename: r.allowRename, resumable: r.resumable, segments: r.segments, doneSegments: r.doneSegments,
@@ -139,7 +139,7 @@ class DownloadManager extends EventEmitter {
     const rec = {
       id, kind: spec.kind, name: path.basename(savePath), savePath,
       sources: spec.sources || (spec.url ? [spec.url] : []), playlistUrl: spec.playlistUrl || '',
-      mirrors: spec.mirrors || [], headers: spec.headers || {}, pageUrl: spec.pageUrl || '',
+      mirrors: spec.mirrors || [], copies: spec.copies || [], headers: spec.headers || {}, pageUrl: spec.pageUrl || '',
       category, state: spec.start === false ? 'paused' : 'queued', size: spec.size ?? -1, received: 0, speed: 0,
       convertTs: spec.convertTs !== false, addedAt: Date.now(), completedAt: 0, error: null,
       // Name guessed from the URL: let the engine use the server's filename / add an extension.
@@ -320,7 +320,7 @@ class DownloadManager extends EventEmitter {
     }
     if (rec.kind === 'hls') {
       return new HlsDownload({
-        ...common, playlistUrl: rec.playlistUrl, mirrors: rec.mirrors,
+        ...common, playlistUrl: rec.playlistUrl, mirrors: rec.mirrors, copies: rec.copies, pageUrl: rec.pageUrl, height: (rec.meta && rec.meta.height) || 0,
         concurrency: Math.min(16, connections),
         convertTs: rec.convertTs, sizeEstimate: rec.size,
       });
@@ -577,7 +577,7 @@ class DownloadManager extends EventEmitter {
     if (!r) return null;
     return this.add({
       kind: r.kind, name: r.name, url: r.sources[0], sources: r.sources, playlistUrl: r.playlistUrl,
-      mirrors: r.mirrors, headers: r.headers, pageUrl: r.pageUrl, category: r.category,
+      mirrors: r.mirrors, copies: r.copies, headers: r.headers, pageUrl: r.pageUrl, category: r.category,
       convertTs: r.convertTs, meta: r.meta, allowRename: false, size: r.kind === 'hls' || r.kind === 'dash' ? r.size : -1,
       separateAudio: r.separateAudio, magnet: r.magnet, torrentData: r.torrentData, selectFiles: r.selectFiles, infoHash: r.infoHash,
       mergeSource: r.mergeSource, incognito: r.incognito,
@@ -722,6 +722,7 @@ class DownloadManager extends EventEmitter {
     if (wasActive) { this.pause(id); if (rec._pausing) await rec._pausing; }
     if (rec.kind === 'hls' || rec.kind === 'dash') {
       rec.playlistUrl = newUrl;
+      if (info.copies) rec.copies = info.copies; // a link pasted or caught without its page keeps the saved copies
       if (info.headers) rec.headers = info.headers;
       try { fs.rmSync(rec.savePath + '.part.m3u8', { force: true }); } catch {}
       // Merged downloads read the new manifest and keep their progress if it lists the same segments.

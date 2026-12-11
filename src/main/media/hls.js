@@ -215,4 +215,9 @@ function stripImageDisguise(buf) {
   return buf; // a real picture, or nothing NovaDM recognises: unchanged
 }
 
-module.exports = { parse, parseAttributes, isPlaylist, ivFor, variantLabel, sniffContainer, isDrmKey, stripImageDisguise };
+/** Only a picture: a placeholder some hosts serve where a video part is gone (or one NovaDM can't read). */
+function isPicture(buf) {
+  return !!buf && stripImageDisguise(buf) === buf && IMAGE_MAGIC.some((m) => m.every((b, i) => buf[i] === b));
+}
+
+module.exports = { isPicture, parse, parseAttributes, isPlaylist, ivFor, variantLabel, sniffContainer, isDrmKey, stripImageDisguise };

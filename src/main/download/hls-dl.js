@@ -34,12 +34,13 @@ const LIVE_START_SEGMENTS = 3; // a recording starts this close to the live edge
 const WAIT_STEPS_MS = [];
 for (let s = 5; s < 120000; s = Math.ceil(s * 1.1)) WAIT_STEPS_MS.push(s);
 WAIT_STEPS_MS.push(120000);
+const COPY_PIECE = 128 * 1024; // a part taken from another copy is fetched in pieces this big
 const PATIENCE_MS = 15 * 60 * 1000; // after the quick retries, a segment that keeps failing for a server reason is tried for this long
 
 class HlsDownload extends EventEmitter {
   /**
    * @param {object} opts
-   *   id, savePath, playlistUrl, mirrors[], headers, session, limiter, taskLimiter, transport,
+   *   id, savePath, playlistUrl, mirrors[], copies[] (other playlists the page lists for this video), height, headers, session, limiter, taskLimiter, transport,
    *   concurrency (max parallel segments), retries, retryDelayMs, timeoutMs, convertTs (bool),
    *   openConn/fetchText (optional, for tests), checkpointMs, checkpointBytes
    */
@@ -52,6 +53,10 @@ class HlsDownload extends EventEmitter {
     this.playlistCopyPath = opts.savePath + '.part.m3u8';
     this.playlistUrl = opts.playlistUrl;
     this.mirrors = opts.mirrors || [];
+    this.copyUrls = opts.copies || [];
+    this.pageUrl = opts.pageUrl || '';
+    this._copyBusy = 0; // pieces of parts being fetched from another copy
+    this.height = opts.height || 0; // the quality being downloaded, to pick the same one in a copy
     this.headers = opts.headers || {};
     this.session = opts.session;
     this.limiter = opts.limiter;
@@ -439,10 +444,16 @@ class HlsDownload extends EventEmitter {
         if (seg.key && seg.key.method === 'AES-128') data = await this.decrypt(seg, data);
         const clean = hls.stripImageDisguise(data);
         if (clean !== data && !this._disguised) { this._disguised = true; diagnostics.add('note', [`video download ${this.id}: segments disguised as pictures, picture header removed`]); }
-        if (this._waiting.delete(idx) && !this._waiting.size) this.setWaitNote('');
-        return clean;
+        const part = hls.isPicture(clean) ? (await this.fromCopy(idx)) || clean : clean; // a placeholder picture, not video
+        this.doneWaiting(idx);
+        return part;
       } catch (err) {
-        if (err instanceof HttpError && err.fatal && attempt >= urls.length - 1) throw err; // "no" for good (403, 404, 410): expired or forbidden
+        const no = err instanceof HttpError && err.fatal && attempt >= urls.length - 1;
+        if (no || attempt === 2) { // gone, or failing repeatedly: another copy may have this part
+          const part = await this.fromCopy(idx);
+          if (part) { this.doneWaiting(idx); return part; }
+        }
+        if (no) throw err; // "no" for good (403, 404, 410): expired or forbidden
         firstFailAt = firstFailAt || Date.now();
         // The quick retries are used up. A server that is only having a bad spell (HTTP 5xx, time-outs, dropped
         // connections) gets more time before the whole download is given up: with a long video one segment answering
@@ -462,6 +473,124 @@ class HlsDownload extends EventEmitter {
         }
         await this.backoff(attempt);
       }
+    }
+  }
+
+  doneWaiting(idx) { if (this._waiting.delete(idx) && !this._waiting.size) this.setWaitNote(''); }
+
+  // ---- other copies of the video -------------------------------------------------------------
+  // Some hosts lose single parts of a video for good (HTTP 404, or a tiny picture instead). The site's player then
+  // moves to another copy its page lists; NovaDM takes just the missing parts from there.
+
+  /** Part `idx` from another copy, or null. */
+  async fromCopy(idx) {
+    if (this.live || !this.copyUrls.length) return null;
+    this._copies = this._copies || this.loadCopies();
+    for (const segments of await this._copies) {
+      const data = await this.plainPart(segments[idx], (seg) => this.copyPart(seg));
+      if (!data) continue;
+      if (!this._usedCopy) { this._usedCopy = true; diagnostics.add('note', [`video download ${this.id}: some parts are gone at the source, taken from another copy the page lists`]); }
+      return data;
+    }
+    return null;
+  }
+
+  /** The parts of every copy that is this same video: same number of parts, same lengths, and one equal part. */
+  async loadCopies() {
+    const out = [];
+    const { isPrivateUrl, isLocalPage } = require('../netguard');
+    for (const url of this.copyUrls) {
+      // The page names these addresses: only the web, never this PC or the home network unless the page itself is there (SEC-104).
+      if (!/^https?:\/\//i.test(url) || (!isLocalPage(this.pageUrl) && await isPrivateUrl(url))) continue;
+      try {
+        let r = await this.fetchText(url);
+        let p = hls.parse(r.text, r.finalUrl || url);
+        if (p.type === 'master') {
+          const v = p.variants.length === 1 ? p.variants[0] : p.variants.find((x) => x.resolution && x.resolution.height === this.height);
+          if (!v || v.audioSeparate) continue;
+          r = await this.fetchText(v.url);
+          p = hls.parse(r.text, r.finalUrl || v.url);
+        }
+        if (p.type !== 'media' || p.live || p.encryption === 'drm' || p.segments.length !== this.segments.length) continue;
+        if (p.segments.some((s, i) => Math.abs((s.duration || 0) - (this.segments[i].duration || 0)) > 0.05)) continue;
+        if (await this.sameVideo(p.segments)) out.push(p.segments);
+      } catch {} // this copy can't be reached: the next one
+    }
+    return out;
+  }
+
+  // One equal part near the start and one near the middle: many videos of a site open with the same intro part.
+  async sameVideo(segments) {
+    const n = segments.length;
+    for (const from of n > 1 ? [0, Math.floor(n / 2)] : [0]) {
+      if (!(await this.equalPartFrom(segments, from, Math.min(n, from + 10)))) return false;
+    }
+    return true;
+  }
+
+  async equalPartFrom(segments, from, to) {
+    for (let i = from; i < to && !this._stopping; i++) {
+      const mine = await this.plainPart(this.segments[i], (seg) => this.getBytes(seg.url, seg.range));
+      if (!mine) continue; // this one is missing here too
+      // The first piece is enough to compare (an encrypted part has to be whole to be read).
+      const whole = !!(segments[i].key || segments[i].range);
+      const theirs = await this.plainPart(segments[i], async (seg) => (whole ? this.copyPart(seg) : (await this.copyPiece(seg.url, 0)).data));
+      if (!theirs || theirs.length < Math.min(mine.length, 4096)) return false;
+      return whole ? theirs.equals(mine) : mine.subarray(0, theirs.length).equals(theirs);
+    }
+    return false;
+  }
+
+  /** One part, decrypted and without a picture header; null when it can't be had or is only a picture. */
+  async plainPart(seg, get) {
+    try {
+      let data = await get(seg);
+      if (seg.key && seg.key.method === 'AES-128') data = await this.decrypt(seg, data);
+      data = hls.stripImageDisguise(data);
+      return !data.length || hls.isPicture(data) ? null : data; // an empty answer is no part
+    } catch {
+      return null;
+    }
+  }
+
+  // A second copy often sits on a slow server (measured: 20 KB/s per connection, over 2 minutes for one part), so a part
+  // comes in pieces, several at once.
+  async copyPart(seg) {
+    if (seg.range) return this.getBytes(seg.url, seg.range);
+    const first = await this.copyPiece(seg.url, 0);
+    const rest = [];
+    for (let at = first.data.length; at < first.total; at += COPY_PIECE) {
+      rest.push(this.copyPiece(seg.url, at).then((p) => {
+        if (p.total !== first.total || p.data.length !== Math.min(COPY_PIECE, first.total - at)) throw new Error('The server sent another piece than asked');
+        return p.data;
+      }));
+    }
+    return Buffer.concat([first.data, ...(await Promise.all(rest))]);
+  }
+
+  /** { data, total } of one piece; the whole part when the server doesn't do ranges. At most `concurrency` at once in all. */
+  async copyPiece(url, at) {
+    for (let a = 0; ; a++) {
+      while (this._copyBusy >= this.concurrency && !this._stopping) await this.sleep(50);
+      if (this._stopping) throw new Error('stopped');
+      this._copyBusy++;
+      try {
+        const opts = { session: this.session, headers: { ...this.headers }, range: `bytes=${at}-${at + COPY_PIECE - 1}`, timeoutMs: this.timeoutMs };
+        const conn = this._openConn ? await this._openConn(url, opts) : this.transport ? await this.transport.open(url, { ...opts, direct: this.transport.useDirect(url) }) : await net.open(url, opts);
+        if (conn.status >= 400) { conn.abort(); throw new HttpError(conn.status); }
+        const cr = /^bytes (\d+)-\d+\/(\d+)$/.exec((conn.headers && conn.headers['content-range']) || '');
+        if (conn.status === 206 ? !cr || Number(cr[1]) !== at || Number(cr[2]) > 256 * 1024 * 1024 : at > 0) { conn.abort(); throw new Error('The server sent another piece than asked'); }
+        const data = await readAll(conn, {
+          limiter: this.limiter, taskLimiter: this.taskLimiter, timeoutMs: this.timeoutMs, stopping: () => this._stopping, maxBytes: 256 * 1024 * 1024,
+          onBytes: (n) => { this.receivedBytes += n; this.sample(n); this.emitUpdate(); },
+        });
+        return { data, total: cr && conn.status === 206 ? Number(cr[2]) : data.length };
+      } catch (err) {
+        if ((err instanceof HttpError && err.fatal) || a >= 3) throw err;
+      } finally {
+        this._copyBusy--;
+      }
+      await this.backoff(a);
     }
   }
 
