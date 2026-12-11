@@ -6,6 +6,14 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.9.3] — 2026-12-11
+
+### Fixed
+- **YouTube videos no longer stop part-way with "Something went wrong. Refresh or try again later."** Long videos
+  stopped about 40 seconds in, with the ad blocker on or off. YouTube expects a few browser details that Chrome gives
+  every page and NovaDM's Electron base didn't; NovaDM now gives them too. In tests, videos that used to stop at
+  40 seconds played on without the error.
+
 ## [1.9.2] — 2026-12-11
 
 Stream downloads that a site's server refused part-way, and sign-ins on Linux that waited for a security key.
