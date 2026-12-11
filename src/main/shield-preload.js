@@ -12,6 +12,26 @@ if (cfg && !captchaFrame && (cfg.fingerprinting !== 'off' || cfg.clickToPlay)) {
   try { contextBridge.executeInMainWorld({ func: protect, args: [cfg] }); } catch {}
 }
 
+// Real Chrome gives every page window.chrome with app, csi() and loadTimes(); Electron doesn't. YouTube's player then
+// stopped about 40 s into a video ("Something went wrong", owner 1.9.2; also in plain Electron 45, and gone with this).
+if (/^https?:$/.test(location.protocol)) {
+  try { contextBridge.executeInMainWorld({ func: chromeObject }); } catch {}
+}
+function chromeObject() {
+  const c = window.chrome || (window.chrome = {});
+  if (c.app && c.csi && c.loadTimes) return;
+  // No stand-in chrome.runtime: with an empty one YouTube's clicked videos stayed on a black player.
+  const t0 = performance.timeOrigin;
+  c.app = c.app || { isInstalled: false, InstallState: { DISABLED: 'disabled', INSTALLED: 'installed', NOT_INSTALLED: 'not_installed' },
+    RunningState: { CANNOT_RUN: 'cannot_run', READY_TO_RUN: 'ready_to_run', RUNNING: 'running' }, getDetails() { return null; }, getIsInstalled() { return false; } };
+  c.csi = c.csi || function csi() { return { startE: t0, onloadT: t0 + 100, pageT: performance.now(), tran: 15 }; };
+  c.loadTimes = c.loadTimes || function loadTimes() {
+    const s = t0 / 1000;
+    return { requestTime: s, startLoadTime: s, commitLoadTime: s, finishDocumentLoadTime: 0, finishLoadTime: 0, firstPaintTime: 0, firstPaintAfterLoadTime: 0,
+      navigationType: 'Other', wasFetchedViaSpdy: true, wasNpnNegotiated: true, npnNegotiatedProtocol: 'h2', wasAlternateProtocolAvailable: false, connectionInfo: 'h2' };
+  };
+}
+
 // Passwords a page sends: main.js checks them against known data breaches (breach.js) and warns about
 // plain http://. Every frame, so sign-in boxes embedded from another site count too.
 const checkedPasswords = new Set();
