@@ -54,6 +54,7 @@ class HlsDownload extends EventEmitter {
     this.playlistUrl = opts.playlistUrl;
     this.mirrors = opts.mirrors || [];
     this.copyUrls = opts.copies || [];
+    this.pageUrl = opts.pageUrl || '';
     this._copyBusy = 0; // pieces of parts being fetched from another copy
     this.height = opts.height || 0; // the quality being downloaded, to pick the same one in a copy
     this.headers = opts.headers || {};
@@ -497,7 +498,10 @@ class HlsDownload extends EventEmitter {
   /** The parts of every copy that is this same video: same number of parts, same lengths, and one equal part. */
   async loadCopies() {
     const out = [];
+    const { isPrivateUrl, isLocalPage } = require('../netguard');
     for (const url of this.copyUrls) {
+      // The page names these addresses: only the web, never this PC or the home network unless the page itself is there (SEC-104).
+      if (!/^https?:\/\//i.test(url) || (!isLocalPage(this.pageUrl) && await isPrivateUrl(url))) continue;
       try {
         let r = await this.fetchText(url);
         let p = hls.parse(r.text, r.finalUrl || url);
@@ -515,14 +519,24 @@ class HlsDownload extends EventEmitter {
     return out;
   }
 
+  // One equal part near the start and one near the middle: many videos of a site open with the same intro part.
   async sameVideo(segments) {
-    for (let i = 0; i < segments.length && i < 10 && !this._stopping; i++) {
+    const n = segments.length;
+    for (const from of n > 1 ? [0, Math.floor(n / 2)] : [0]) {
+      if (!(await this.equalPartFrom(segments, from, Math.min(n, from + 10)))) return false;
+    }
+    return true;
+  }
+
+  async equalPartFrom(segments, from, to) {
+    for (let i = from; i < to && !this._stopping; i++) {
       const mine = await this.plainPart(this.segments[i], (seg) => this.getBytes(seg.url, seg.range));
       if (!mine) continue; // this one is missing here too
       // The first piece is enough to compare (an encrypted part has to be whole to be read).
       const whole = !!(segments[i].key || segments[i].range);
       const theirs = await this.plainPart(segments[i], async (seg) => (whole ? this.copyPart(seg) : (await this.copyPiece(seg.url, 0)).data));
-      return !!theirs && (whole ? theirs.equals(mine) : mine.subarray(0, theirs.length).equals(theirs));
+      if (!theirs || theirs.length < Math.min(mine.length, 4096)) return false;
+      return whole ? theirs.equals(mine) : mine.subarray(0, theirs.length).equals(theirs);
     }
     return false;
   }
@@ -533,7 +547,7 @@ class HlsDownload extends EventEmitter {
       let data = await get(seg);
       if (seg.key && seg.key.method === 'AES-128') data = await this.decrypt(seg, data);
       data = hls.stripImageDisguise(data);
-      return hls.isPicture(data) ? null : data;
+      return !data.length || hls.isPicture(data) ? null : data; // an empty answer is no part
     } catch {
       return null;
     }
@@ -567,7 +581,7 @@ class HlsDownload extends EventEmitter {
         const cr = /^bytes (\d+)-\d+\/(\d+)$/.exec((conn.headers && conn.headers['content-range']) || '');
         if (conn.status === 206 ? !cr || Number(cr[1]) !== at || Number(cr[2]) > 256 * 1024 * 1024 : at > 0) { conn.abort(); throw new Error('The server sent another piece than asked'); }
         const data = await readAll(conn, {
-          limiter: this.limiter, taskLimiter: this.taskLimiter, timeoutMs: this.timeoutMs, stopping: () => this._stopping,
+          limiter: this.limiter, taskLimiter: this.taskLimiter, timeoutMs: this.timeoutMs, stopping: () => this._stopping, maxBytes: 256 * 1024 * 1024,
           onBytes: (n) => { this.receivedBytes += n; this.sample(n); this.emitUpdate(); },
         });
         return { data, total: cr && conn.status === 206 ? Number(cr[2]) : data.length };

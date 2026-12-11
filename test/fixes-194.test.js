@@ -48,7 +48,7 @@ async function run(t, bad, { copies = ['/b/master.m3u8'], other = SEG, durations
   t.after(() => { server.closeAllConnections(); server.close(); });
   const savePath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-194-')), 'out.mp4');
   const dl = new HlsDownload({
-    id: 'x', savePath, playlistUrl: base + '/a/index.m3u8', copies: copies.map((c) => base + c), openConn: open, concurrency: 3, retries: 1, retryDelayMs: 5, patienceMs: 0,
+    id: 'x', savePath, playlistUrl: base + '/a/index.m3u8', copies: copies.map((c) => base + c), pageUrl: base + '/page.html', openConn: open, concurrency: 3, retries: 1, retryDelayMs: 5, patienceMs: 0,
     fetchText: async (u) => { const r = await fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status); return { text: await r.text(), finalUrl: u }; },
   });
   await new Promise((res, rej) => { dl.on('done', res); dl.on('error', rej); dl.start(); });
@@ -61,7 +61,7 @@ test('parts that are gone (404) or only a placeholder picture come from the othe
   assert.ok(mended.out.equals(whole.out), 'same bytes as a download with nothing missing');
   assert.ok(mended.pieces.length > 4 && Math.max(...mended.pieces) === 128 * 1024, 'the copy is read in pieces');
   assert.ok((await run(t, { 3: null }, { ranges: false })).out.equals(whole.out), 'a server without ranges sends the part whole');
-  assert.deepStrictEqual([...new Set(mended.hits.filter((u) => /^\/b\/\d/.test(u)))].sort(), ['/b/0.ts', '/b/1.ts', '/b/3.ts', '/b/4.ts'], 'only the missing parts, and one to compare');
+  assert.deepStrictEqual([...new Set(mended.hits.filter((u) => /^\/b\/\d/.test(u)))].sort(), ['/b/0.ts', '/b/1.ts', '/b/3.ts', '/b/4.ts', '/b/5.ts'], 'only the missing parts, and one to compare near the start and one near the middle');
 });
 
 test('a copy that is not the same video is never mixed in: the download stops as before', async (t) => {
@@ -95,4 +95,25 @@ test('copiesOf gives the other addresses of the same script, for the master or a
   assert.deepStrictEqual(m.copiesOf(1, { url: 'https://x.example/other.m3u8', variants: [] }), []);
   m.resetTab(1, 'https://next.example/');
   assert.deepStrictEqual(m.copiesOf(1, { url: 'https://p.example/a.m3u8', variants: [] }), []);
+});
+
+test('review: copies a public page lists on this PC or the home network are never fetched', async () => {
+  const { HlsDownload } = require('../src/main/download/hls-dl');
+  const asked = [];
+  const dl = Object.assign(Object.create(HlsDownload.prototype), {
+    copyUrls: ['http://127.0.0.1:631/a.m3u8', 'http://192.168.1.1/b.m3u8', 'file:///etc/c.m3u8'], pageUrl: 'https://videos.example/watch',
+    segments: [{ url: 'x', duration: 10 }], height: 0, _stopping: false,
+    fetchText: async (u) => { asked.push(u); throw new Error('no'); },
+  });
+  assert.deepStrictEqual(await dl.loadCopies(), []);
+  assert.deepStrictEqual(asked, []);
+});
+
+test('review: a copy that answers a part with nothing is not the same video', async () => {
+  const { HlsDownload } = require('../src/main/download/hls-dl');
+  const dl = Object.assign(Object.create(HlsDownload.prototype), {
+    segments: [{ url: 'mine' }], _stopping: false,
+    getBytes: async () => Buffer.alloc(9000, 7), copyPiece: async () => ({ data: Buffer.alloc(0), total: 0 }),
+  });
+  assert.strictEqual(await dl.sameVideo([{ url: 'theirs' }]), false);
 });

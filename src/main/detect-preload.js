@@ -229,7 +229,9 @@ function boot() {
 // The player's own script often lists more copies of the video (page-streams.js reads them). Embedded frames too:
 // that is where such players live.
 function sendPlayerScripts() {
-  const texts = [...document.scripts].map((s) => (s.src ? '' : s.textContent)).filter((t) => t.length < 500 * 1024 && /\.m3u8|p,a,c,k,e,d/.test(t)).slice(0, 10);
+  let room = 1024 * 1024; // at most 1 MB per frame: packed ad scripts match too, and pages can have many frames
+  const texts = [...document.scripts].map((s) => (s.src ? '' : s.textContent)).filter((t) => t.length < 500 * 1024 && /\.m3u8|p,a,c,k,e,d/.test(t))
+    .filter((t) => (room -= t.length) >= 0).slice(0, 10);
   if (texts.length) send('novadm:player-scripts', { base: location.href, texts });
 }
 if (!INTERNAL && /^https?:$/.test(location.protocol)) {

@@ -320,7 +320,7 @@ class DownloadManager extends EventEmitter {
     }
     if (rec.kind === 'hls') {
       return new HlsDownload({
-        ...common, playlistUrl: rec.playlistUrl, mirrors: rec.mirrors, copies: rec.copies, height: (rec.meta && rec.meta.height) || 0,
+        ...common, playlistUrl: rec.playlistUrl, mirrors: rec.mirrors, copies: rec.copies, pageUrl: rec.pageUrl, height: (rec.meta && rec.meta.height) || 0,
         concurrency: Math.min(16, connections),
         convertTs: rec.convertTs, sizeEstimate: rec.size,
       });
@@ -722,7 +722,7 @@ class DownloadManager extends EventEmitter {
     if (wasActive) { this.pause(id); if (rec._pausing) await rec._pausing; }
     if (rec.kind === 'hls' || rec.kind === 'dash') {
       rec.playlistUrl = newUrl;
-      rec.copies = info.copies || [];
+      if (info.copies) rec.copies = info.copies; // a link pasted or caught without its page keeps the saved copies
       if (info.headers) rec.headers = info.headers;
       try { fs.rmSync(rec.savePath + '.part.m3u8', { force: true }); } catch {}
       // Merged downloads read the new manifest and keep their progress if it lists the same segments.
