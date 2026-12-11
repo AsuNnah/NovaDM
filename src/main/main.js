@@ -664,7 +664,7 @@ function refreshFromMedia(tabId) {
   const full = media.get(tabId, item.id);
   const want = rec.meta && rec.meta.height;
   const variant = (full.variants || []).find((v) => v.resolution && v.resolution.height === want) || (full.variants || [])[0];
-  addFlow.request({ kind: 'hls', playlistUrl: variant ? variant.url : full.url, headers: full.headers, tabId }, { origin: 'media' });
+  addFlow.request({ kind: 'hls', playlistUrl: variant ? variant.url : full.url, copies: media.copiesOf(tabId, full), headers: full.headers, tabId }, { origin: 'media' });
 }
 
 let pendingPermission = null;
@@ -804,7 +804,7 @@ function downloadItem(tabId, itemId, variantUrl) {
   const tab = browser.tabs.get(tabId);
   const view = media.list(tabId).items.find((i) => i.id === itemId);
   const spec = downloadSpec(item, view, variantUrl, { convertTs: settings.get('convertTsToMp4') !== false });
-  addFlow.request({ ...spec, tabId, incognito: !!(tab && tab.incognito) }, { origin: 'media' });
+  addFlow.request({ ...spec, copies: media.copiesOf(tabId, item), tabId, incognito: !!(tab && tab.incognito) }, { origin: 'media' });
   return { ok: true };
 }
 

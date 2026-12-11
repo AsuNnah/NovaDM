@@ -12,6 +12,7 @@ const { normalizeOrder, nextColor, cleanGroup, stepTab, COLOR_HEX } = require('.
 const DETECT_PRELOAD = path.join(__dirname, 'detect-preload.js');
 const SHIELD_PRELOAD = path.join(__dirname, 'shield-preload.js');
 const { normalizeUrl, NEWTAB } = require('./address');
+const { streamsIn } = require('./media/page-streams');
 const { uiUrl } = require('./app-scheme');
 const { Hsts } = require('./hsts');
 const country = require('./country');
@@ -517,6 +518,9 @@ class Browser extends EventEmitter {
             resourceType: 'media', headers: { 'content-type': guessMime(m) },
           });
         }
+        break;
+      case 'novadm:player-scripts':
+        for (const text of ((payload && payload.texts) || []).slice(0, 10)) this.media.addCopies(tab.id, streamsIn(text, payload.base));
         break;
       case 'novadm:eme':
         this.media.markEme(tab.id, payload && payload.keySystem);
