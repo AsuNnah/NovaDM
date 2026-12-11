@@ -34,3 +34,11 @@ test('R10: a stream part refused on NovaDM\'s own connection is fetched through 
     assert.deepStrictEqual(log, ['direct', 'browser', 'browser'], name + ': no more direct tries');
   }
 });
+
+test('R10 review: after moving to the browser, an HTTP/1.1 download asks for at most 6 parts at once', () => {
+  const { HlsDownload } = require('../src/main/download/hls-dl');
+  const e = Object.assign(Object.create(HlsDownload.prototype), { transport: fakeTransport([]), concurrency: 16, httpMajor: 1, segments: [{ url: 'https://cdn.example/1.ts' }], _nextFetch: 0 });
+  assert.strictEqual(e.maxTarget(), 16);
+  e._browserOnly = true;
+  assert.strictEqual(e.maxTarget(), 6);
+});

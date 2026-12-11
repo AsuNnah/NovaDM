@@ -474,7 +474,7 @@ class MergeDownload extends EventEmitter {
   async run() {
     const done = new Promise((resolve) => { this._allDone = resolve; });
     const workers = [];
-    for (let i = 0; i < this.concurrency; i++) workers.push(this.worker());
+    for (let i = 0; i < this.concurrency; i++) workers.push(this.worker(i));
     this.writer().then(() => this._allDone(), (err) => { this.error = err; this.stop(); this._allDone(); });
     await done;
     this._stopping = this._stopping || false;
@@ -493,8 +493,10 @@ class MergeDownload extends EventEmitter {
     return best;
   }
 
-  async worker() {
+  async worker(i = 0) {
     while (!this._stopping) {
+      // Moved to the browser's connections (see getBytes): it serves 6 at a time per HTTP/1.1 server; more would time out queued.
+      if (this._browserOnly && this.httpMajor === 1 && i >= BROWSER_H1_CAP) return;
       const t = this.pickFetch();
       if (!t) {
         if (this.tracks.every((x) => x.nextFetch >= x.segments.length) && !this.isRecording()) return;

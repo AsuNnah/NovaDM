@@ -354,6 +354,7 @@ class HlsDownload extends EventEmitter {
 
   canGoDirect() {
     if (this._openConn) return true;
+    if (this._browserOnly) return false; // moved to the browser's connections after a refusal (see getBytes)
     const t = this.transport;
     if (!t || t.mode() === 'browser' || !this.segments.length) return false;
     return t.useDirect(this.segments[Math.min(this._nextFetch, this.segments.length - 1)].url);
