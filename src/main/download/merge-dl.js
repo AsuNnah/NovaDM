@@ -474,7 +474,7 @@ class MergeDownload extends EventEmitter {
   async run() {
     const done = new Promise((resolve) => { this._allDone = resolve; });
     const workers = [];
-    for (let i = 0; i < this.concurrency; i++) workers.push(this.worker());
+    for (let i = 0; i < this.concurrency; i++) workers.push(this.worker(i));
     this.writer().then(() => this._allDone(), (err) => { this.error = err; this.stop(); this._allDone(); });
     await done;
     this._stopping = this._stopping || false;
@@ -493,8 +493,10 @@ class MergeDownload extends EventEmitter {
     return best;
   }
 
-  async worker() {
+  async worker(i = 0) {
     while (!this._stopping) {
+      // Moved to the browser's connections (see getBytes): it serves 6 at a time per HTTP/1.1 server; more would time out queued.
+      if (this._browserOnly && this.httpMajor === 1 && i >= BROWSER_H1_CAP) return;
       const t = this.pickFetch();
       if (!t) {
         if (this.tracks.every((x) => x.nextFetch >= x.segments.length) && !this.isRecording()) return;
@@ -617,7 +619,7 @@ class MergeDownload extends EventEmitter {
     if (this._openConn) return this._openConn(url, opts);
     const t = this.transport;
     if (!t) return net.open(url, opts);
-    const direct = t.useDirect(url) && (t.mode() === 'direct' || (this.httpMajor === 1 && this.concurrency > BROWSER_H1_CAP));
+    const direct = !this._browserOnly && t.useDirect(url) && (t.mode() === 'direct' || (this.httpMajor === 1 && this.concurrency > BROWSER_H1_CAP));
     return t.open(url, { ...opts, direct });
   }
 
@@ -629,6 +631,12 @@ class MergeDownload extends EventEmitter {
     if (!this.httpMajor) {
       const v = conn.res && (conn.res.httpVersionMajor || Number(String(conn.res.httpVersion || conn.httpVersion || '1').split('.')[0]));
       this.httpMajor = v || 1;
+    }
+    if (conn.status >= 400 && conn.status < 500 && conn.status !== 429 && conn.transport === 'direct' && !this._browserOnly) {
+    // Refused on NovaDM's own connection (4xx) but maybe not on the browser's: some CDNs check the connection
+    // itself (owner 1.9.2: an HLS stream stopped at part 8 with 404 every time). Browser connections from here on.
+      conn.abort(); this._browserOnly = true;
+      return this.getBytes(url, range, count, headers, maxBytes);
     }
     if (conn.status >= 400) { conn.abort(); throw new HttpError(conn.status); }
     // Asked for a part but got the whole (big) file: don't read it all into memory.

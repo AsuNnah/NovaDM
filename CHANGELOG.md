@@ -6,6 +6,20 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.9.2] — 2026-12-11
+
+Stream downloads that a site's server refused part-way, and sign-ins on Linux that waited for a security key.
+
+### Fixed
+- **Stream downloads no longer stop at the same part every time.** Some video sites refuse NovaDM's own fast
+  connections for a stream's parts (NovaDM opens those when it fetches many parts at once), so a download stopped
+  early with "HTTP 404", also when started again. NovaDM now fetches a refused part through the browser's connection
+  and keeps the rest of that download there.
+- **Linux: sign-ins that ask for a passkey or security key no longer get stuck.** NovaDM on Linux has no window for
+  passkeys, so such a request waited forever with nothing on screen (a Microsoft sign-in, for example). Sites are now
+  told that passkeys aren't available here and offer the password instead. Windows uses its own Windows Security
+  window, as before.
+
 ## [1.9.1] — 2026-12-06
 
 Safer downloads, smoother YouTube, and a release page with a download table for each system.

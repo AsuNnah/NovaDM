@@ -11,6 +11,26 @@ const DOC_EXT = /\.(pdf|zip|rar|7z|gz|exe|msi|apk|iso|docx?|xlsx?|pptx?|epub|tor
 const TOP = window.top === window;
 const INTERNAL = TOP && location.protocol === 'app:' && location.host === 'ui' && /^\/\w+\.html$/.test(location.pathname);
 
+// Linux: Electron shows no passkey or security-key dialog, so such a request would wait forever with nothing on
+// screen (owner: a Microsoft sign-in stuck). Say there is no passkey support and end the request at once as
+// "not allowed": sites then offer the password. Windows and macOS show the system's own dialog; left alone.
+if (process.platform === 'linux' && /^https?:$/.test(location.protocol)) {
+  try {
+    contextBridge.executeInMainWorld({ func: () => {
+      const PKC = window.PublicKeyCredential, cred = navigator.credentials;
+      if (!PKC || !cred) return;
+      PKC.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.resolve(false);
+      PKC.isConditionalMediationAvailable = () => Promise.resolve(false);
+      for (const name of ['get', 'create']) {
+        const orig = cred[name].bind(cred);
+        cred[name] = function (opts) {
+          if (opts && opts.publicKey) return Promise.reject(new DOMException('No passkey or security key support here.', 'NotAllowedError'));
+          return orig(opts);
+        };
+      }
+    } });
+  } catch {}
+}
 // Ad-block scriptlets (for example YouTube's) run here, before any of the page's own scripts, as in uBlock Origin.
 // Each runs as a function compiled in the page's world, which the page's CSP and Trusted Types don't apply to.
 if (TOP && /^https?:$/.test(location.protocol)) {

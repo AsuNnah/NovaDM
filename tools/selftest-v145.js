@@ -25,7 +25,8 @@ async function github(url, opts = {}) {
   if (url.includes('/yt-dlp/yt-dlp/releases/latest')) return JSON.stringify({ tag_name: '2099.01.01' });
   if (url.includes('/aria2/aria2/releases/latest')) return JSON.stringify({ tag_name: 'release-1.37.0' });
   if (url.includes('/electron/electron/releases')) return JSON.stringify([{ tag_name: 'v99.0.0' }]);
-  if (url.endsWith('checksums.sha256')) return ['9.1', '10.0'].map((v) => `${'a'.repeat(64)}  ffmpeg-n${v}-latest-win64-lgpl-shared-${v}.zip`).join('\n');
+  // Both builds' names, as the real list has: Windows looks for win64 .zip, Linux for linux64 .tar.xz.
+  if (url.endsWith('checksums.sha256')) return ['9.1', '10.0'].flatMap((v) => [`${'a'.repeat(64)}  ffmpeg-n${v}-latest-win64-lgpl-shared-${v}.zip`, `${'a'.repeat(64)}  ffmpeg-n${v}-latest-linux64-lgpl-shared-${v}.tar.xz`]).join('\n');
   throw new Error('offline test: ' + url);
 }
 
@@ -91,7 +92,8 @@ module.exports = async ({ app, browser, ipc, overlayView, ytdlp, ffmpeg }) => {
       notes: result.about.notesShown && result.about.notesHeads.length === 1 && /9\.9\.9/.test(result.about.notesHeads[0]) && result.about.notesItems[0] === 'Something new for the test.',
       ytdlp: a['yt-dlp'] && a['yt-dlp'].button === 'Update',
       security: a['yt-dlp'] && a['yt-dlp'].security === 'Known security problems in 2026.08.19 (OSV.dev): CVE-2026-99999 (high). 2099.01.01 has none: update.'
-        && a.aria2 && a.aria2.security === '' && /No known security problems \(NVD\)/.test(a.FFmpeg.security || ''),
+        // aria2: checked only where it is installed (Linux often has it; the test VM does not).
+        && a.aria2 && (a.aria2.security === '' || a.aria2.security === 'No known security problems (NVD).') && /No known security problems \(NVD\)/.test(a.FFmpeg.security || ''),
       ffmpeg: a.FFmpeg && a.FFmpeg.button === 'Update anyway' && /tested with FFmpeg 9/.test(a.FFmpeg.status),
       aria2: a.aria2 && !a.aria2.button,
       electron: a['Electron (built into NovaDM)'] && /no longer gets security fixes/.test(a['Electron (built into NovaDM)'].status) && !a['Electron (built into NovaDM)'].button,

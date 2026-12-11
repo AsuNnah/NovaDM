@@ -354,6 +354,7 @@ class HlsDownload extends EventEmitter {
 
   canGoDirect() {
     if (this._openConn) return true;
+    if (this._browserOnly) return false; // moved to the browser's connections after a refusal (see getBytes)
     const t = this.transport;
     if (!t || t.mode() === 'browser' || !this.segments.length) return false;
     return t.useDirect(this.segments[Math.min(this._nextFetch, this.segments.length - 1)].url);
@@ -471,6 +472,12 @@ class HlsDownload extends EventEmitter {
       const v = conn.res && (conn.res.httpVersionMajor || Number(String(conn.res.httpVersion || conn.httpVersion || '1').split('.')[0]));
       this.httpMajor = v || 1;
     }
+    if (conn.status >= 400 && conn.status < 500 && conn.status !== 429 && conn.transport === 'direct' && !this._browserOnly) {
+      // Refused on NovaDM's own connection (4xx) but maybe not on the browser's: some CDNs check the connection
+      // itself (owner 1.9.2: an HLS stream stopped at part 8 with 404 every time). Browser connections from here on.
+      conn.abort(); this._browserOnly = true;
+      return this.getBytes(url, range, maxBytes);
+    }
     if (conn.status >= 400) {
       conn.abort();
       const err = new HttpError(conn.status);
@@ -489,7 +496,7 @@ class HlsDownload extends EventEmitter {
     if (this._openConn) return this._openConn(url, opts);
     const t = this.transport;
     if (!t) return net.open(url, opts);
-    const direct = t.useDirect(url) && (t.mode() === 'direct' || (this.httpMajor === 1 && this.target > BROWSER_H1_CAP));
+    const direct = !this._browserOnly && t.useDirect(url) && (t.mode() === 'direct' || (this.httpMajor === 1 && this.target > BROWSER_H1_CAP));
     return t.open(url, { ...opts, direct });
   }
 
