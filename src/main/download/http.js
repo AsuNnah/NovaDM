@@ -25,6 +25,7 @@ const STEAL_SECONDS = 3; // a finished connection only helps parts with more tha
 const GROW_STEAL_SECONDS = 1.5; // a new connection may take work from parts with this much time left
 const STEAL_COOLDOWN_MS = 5000;
 const TICK_MS = 250;
+const SHED_AFTER_MS = 2000; // a crawling connection is judged after this long
 const RAMP_MS = 1000; // time to measure each slow-start step
 const BROWSER_H1_CAP = 6; // Chromium's per-server limit for HTTP/1.1
 
@@ -261,7 +262,10 @@ class HttpDownload extends EventEmitter {
     this._tick = setInterval(() => this.tick(), TICK_MS);
     if (first && first.conn) this.startConnection(first.seg, first.conn);
     // On resume, other unfinished parts are picked up as the slow start opens connections.
-    this.cap = Math.max(1, Math.min(this.capLimit(), first && first.conn ? 1 : 2));
+    // All connections at once, each on its own part (as Mister Download Manager does): a slow start lost seconds
+    // on servers that cap each connection or answer slowly. A server that refuses extra connections still lowers it.
+    this.cap = Math.max(1, this.capLimit());
+    this.steady = true;
     this.fillConnections();
     this.checkDone();
     await finished;
@@ -292,8 +296,26 @@ class HttpDownload extends EventEmitter {
         this.cap = Math.max(1, active);
       }
     }
+    this.shedSlow(now);
     if (now - this._lastCheckpoint >= this.checkpointMs || this._sinceCheckpoint >= this.checkpointBytes) this.checkpoint().catch(() => {});
     this.emitUpdate();
+  }
+
+  // A connection that crawls next to fast ones (a slow server behind a load balancer, a bad route) reconnects for the
+  // rest of its part: after 2 s, under a quarter of the best speed one connection reached, with over 2 s of its own work left
+  // (as Mister Download Manager does). Not under a speed limit, where slow is on purpose.
+  shedSlow(now) {
+    if ((this.limiter && this.limiter.rate > 0) || (this.taskLimiter && this.taskLimiter.rate > 0) || !this.resumable) return;
+    const live = [...this.conns].filter((c) => !c.closed && c.abort && c.speed > 0);
+    if (!live.length) return;
+    this.bestConnSpeed = Math.max(this.bestConnSpeed || 0, ...live.map((c) => c.speed)); // see sample()
+    this.bestTotalSpeed = Math.max(this.bestTotalSpeed || 0, this.recentSpeed(1000));
+    // On a shared line each connection gets its share: the bar is never above the best total split among those receiving.
+    const best = Math.min(this.bestConnSpeed, this.bestTotalSpeed / live.length);
+    for (const c of live) {
+      const remain = c.seg.end - (c.seg.start + c.seg.got);
+      if (now - c.pumpSince >= SHED_AFTER_MS && c.speed * 4 < best && remain / c.speed > SHED_AFTER_MS / 1000) c.abort();
+    }
   }
 
   // Open connections up to the current target: unassigned parts first, then split the slowest.
@@ -349,6 +371,7 @@ class HttpDownload extends EventEmitter {
       if (this._stopping || this._finishing) return;
       const fatal = (err instanceof HttpError && err.fatal) || ['LINK_EXPIRED', 'NO_SPACE', 'ENOSPC', 'WRONG_PART'].includes(err && err.code); // WRONG_PART: after its retries
       if (fatal || this.activeConns() <= 1) this.fail(err);
+      else if (!c.total) this.cap = Math.max(1, this.activeConns() - 1); // never got a byte: the server takes no more connections
     }).finally(() => {
       c.closed = true;
       this.conns.delete(c);
@@ -404,6 +427,7 @@ class HttpDownload extends EventEmitter {
           }
         }
         await this.pump(c, conn);
+        await this.flushConn(c); // a response stopped early (shedSlow): write its bytes before the next one moves bufStart
         conn = null;
         c.retries = 0;
       } catch (err) {
@@ -425,6 +449,9 @@ class HttpDownload extends EventEmitter {
           // No ranges: the only way to retry is from the beginning.
           seg.got = 0; seg.done = 0; c.bufLen = 0; c.buf = [];
         }
+        // Cut after new data (a server or proxy that drops long connections): go on from the byte reached at once.
+        const diskError = ['ENOSPC', 'NO_SPACE'].includes(err && err.code) || (err && err.syscall === 'write');
+        if (this.resumable && !status && !diskError && seg.got - (seg.gotAtCut || 0) >= 256 * 1024) { seg.gotAtCut = seg.got; c.retries = 0; continue; }
         if (++c.retries > this.retries) throw err;
         await this.sleep(err.retryAfter || this.backoffMs(c.retries));
       }
@@ -446,6 +473,7 @@ class HttpDownload extends EventEmitter {
       };
       const armIdle = () => { clearTimeout(idle); idle = setTimeout(() => { conn.abort(); done(new Error('Connection stalled')); }, this.timeoutMs); };
       c.abort = () => { conn.abort(); done(); };
+      c.pumpSince = Date.now(); c.pumpBytes = 0;
       c.bufStart = seg.start + seg.got;
       armIdle();
       const res = conn.res;
@@ -686,6 +714,11 @@ class HttpDownload extends EventEmitter {
     while (c.samples.length && c.samples[0][0] < cut) c.samples.shift();
     const span = c.samples.length > 1 ? (now - c.samples[0][0]) / 1000 : 0;
     c.speed = span > 0.4 ? c.samples.reduce((s, x) => s + x[1], 0) / span : 0;
+    // The best one connection reached (for shedSlow): a fast connection may finish its part before c.speed exists.
+    c.pumpBytes = (c.pumpBytes || 0) + bytes;
+    c.total = (c.total || 0) + bytes;
+    const t = now - (c.pumpSince || now);
+    if (c.pumpBytes >= 256 * 1024 && t >= 100) this.bestConnSpeed = Math.max(this.bestConnSpeed || 0, (c.pumpBytes * 1000) / t);
   }
 
   recentSpeed(ms) {
