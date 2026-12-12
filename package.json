@@ -24,12 +24,12 @@
     "electron-chrome-web-store": "0.13.0",
     "electron-updater": "6.8.11",
     "mux.js": "6.3.0",
-    "tldts-experimental": "7.6.4",
-    "undici": "8.14.0"
+    "tldts-experimental": "7.6.6",
+    "undici": "8.14.1"
   },
   "devDependencies": {
     "@electron/asar": "4.3.4",
-    "electron": "45.6.0",
+    "electron": "45.6.2",
     "electron-builder": "26.18.0"
   },
   "overrides": {
