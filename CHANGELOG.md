@@ -18,6 +18,8 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
   - A server that limits each connection: **1.35× faster**.
   - One connection much slower than the others: it now reconnects for the rest of its part (1.13× faster).
   - Fast servers and small files: as fast as before.
+  - On one line shared by all connections, the bench measured about 9% slower (8 connections instead of the 2 the
+    old slow start stopped at). If your downloads feel slower, set fewer connections in Settings → Downloads.
 
 ## [1.9.5] — 2026-12-12
 
