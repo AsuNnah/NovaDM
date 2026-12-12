@@ -47,7 +47,7 @@ class MediaRegistry extends EventEmitter {
     if (!t) {
       t = {
         pageUrl: '', pageTitle: '', thumbnail: '', eme: '',
-        items: new Map(), byKey: new Map(), children: new Map(), segDirs: new Map(), pending: new Set(), copies: [],
+        items: new Map(), byKey: new Map(), children: new Map(), segDirs: new Map(), pending: new Set(), copies: [], copiesTried: new Set(),
       };
       this.tabs.set(tabId, t);
     }
@@ -56,7 +56,7 @@ class MediaRegistry extends EventEmitter {
 
   resetTab(tabId, pageUrl = '') {
     const t = this.tab(tabId);
-    t.items.clear(); t.byKey.clear(); t.children.clear(); t.segDirs.clear(); t.pending.clear(); t.copies = [];
+    t.items.clear(); t.byKey.clear(); t.children.clear(); t.segDirs.clear(); t.pending.clear(); t.copies = []; t.copiesTried.clear();
     t.pageUrl = pageUrl; t.pageTitle = ''; t.thumbnail = ''; t.eme = '';
     this.notify(tabId);
   }
@@ -71,6 +71,24 @@ class MediaRegistry extends EventEmitter {
   addCopies(tabId, urls) {
     const t = this.tab(tabId);
     if (urls.length > 1) t.copies = [urls, ...t.copies].slice(0, 20); // newest first
+  }
+
+  /**
+   * The copy the player tried doesn't answer: analyse the next one the page lists (in the page's order), as the site's
+   * player itself falls back. Each copy at most once per page; fetchText still refuses private addresses (SEC-104).
+   */
+  tryNextCopy(tabId, url, headers, now) {
+    if (!this.tabs.has(tabId)) return;
+    const t = this.tab(tabId);
+    const dk = dedupeKey(url);
+    t.copiesTried.add(dk);
+    const group = t.copies.find((g) => g.some((u) => dedupeKey(u) === dk));
+    const next = group && group.find((u) => { const k = dedupeKey(u); return !t.copiesTried.has(k) && !t.pending.has(k) && !t.byKey.has(k); });
+    if (!next) return;
+    const nk = dedupeKey(next);
+    t.copiesTried.add(nk);
+    t.pending.add(nk);
+    this.analyzeHls(tabId, next, headers, now).finally(() => t.pending.delete(nk));
   }
 
   /** The other copies of this stream that the page lists. The download checks that they really are the same video. */
@@ -232,11 +250,12 @@ class MediaRegistry extends EventEmitter {
     try {
       res = await this.fetchText(url, { headers, tabId });
     } catch {
+      this.tryNextCopy(tabId, url, headers, now);
       return;
     }
     if (!this.tabs.has(tabId)) return;
     let p;
-    try { p = hls.parse(res.text, res.finalUrl || url); } catch { return; }
+    try { p = hls.parse(res.text, res.finalUrl || url); } catch { this.tryNextCopy(tabId, url, headers, now); return; }
     const dk = dedupeKey(url);
 
     if (p.type === 'master') {
