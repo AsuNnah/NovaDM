@@ -17,3 +17,9 @@ test('a crawling connection reconnects for the rest of its part, and the file st
   const r = await once('t-slow', 8);
   assert.ok(r.ms < 12000, `took ${Math.round(r.ms)} ms`);
 });
+
+test('review: on one line shared by all connections, no connection is cut as slow', async () => {
+  SCENARIOS['t-shared'] = { size: 64 * MB, totalRate: 8 * MB, latency: 300 }; // the first connection runs alone for a round trip
+  const r = await once('t-shared', 8);
+  assert.ok(r.requests <= 9, `${r.requests} requests: connections were cut`);
+});

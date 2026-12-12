@@ -18,6 +18,7 @@ const SCENARIOS = {
   'slowconn-32m': { size: 32 * MB, rate: 2 * MB, slowEvery: 3, slowRate: 128 * 1024 },
   'maxconns-50m': { size: 50 * MB, rate: 2 * MB, maxConns: 2 },
   'drops-50m': { size: 50 * MB, rate: 4 * MB, dropEvery: 2, dropAfter: 2 * MB },
+  'shared-64m': { size: 64 * MB, totalRate: 16 * MB, latency: 100 }, // one line shared by all connections (a normal internet link)
   'small-256k': { size: 256 * 1024 },
 };
 
@@ -29,7 +30,7 @@ function body(size) {
 
 function server(sc) {
   const data = body(sc.size);
-  const st = { conns: 0, requests: 0, active: 0 };
+  const st = { conns: 0, requests: 0, active: 0, sending: 0 };
   const srv = http.createServer((req, res) => {
     st.requests++;
     const n = st.requests;
@@ -42,11 +43,12 @@ function server(sc) {
     const head = { 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes', ETag: '"b"', 'Content-Type': 'application/octet-stream' };
     if (m) head['Content-Range'] = `bytes ${start}-${end}/${data.length}`;
     const slice = data.subarray(start, end + 1);
-    const rate = sc.slowEvery && n % sc.slowEvery === 0 ? sc.slowRate : sc.rate;
+    const fixed = sc.slowEvery && n % sc.slowEvery === 0 ? sc.slowRate : sc.rate;
     const drop = sc.dropEvery && n % sc.dropEvery === 0 ? sc.dropAfter : Infinity;
     setTimeout(() => {
       res.writeHead(m ? 206 : 200, head);
-      if (!rate && drop === Infinity) return res.end(slice);
+      st.sending++; res.on('close', () => { st.sending--; }); // only connections sending share the line
+      if (!fixed && !sc.totalRate && drop === Infinity) return res.end(slice);
       const chunk = 64 * 1024;
       let at = 0;
       const step = () => {
@@ -56,6 +58,7 @@ function server(sc) {
         const piece = slice.subarray(at, at + chunk);
         at += piece.length;
         const ok = res.write(piece);
+        const rate = sc.totalRate ? sc.totalRate / Math.max(1, st.sending) : fixed;
         const wait = rate ? (piece.length / rate) * 1000 : 0;
         if (ok || wait) setTimeout(step, wait); else res.once('drain', step);
       };
