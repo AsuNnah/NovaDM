@@ -568,10 +568,11 @@ class HlsDownload extends EventEmitter {
     return Buffer.concat([first.data, ...(await Promise.all(rest))]);
   }
 
-  /** { data, total } of one piece; the whole part when the server doesn't do ranges. At most `concurrency` at once in all. */
+  /** { data, total } of one piece; the whole part when the server doesn't do ranges. At most twice `concurrency` (32 at most) at once in all. */
   async copyPiece(url, at) {
     for (let a = 0; ; a++) {
-      while (this._copyBusy >= this.concurrency && !this._stopping) await this.sleep(50);
+      // Twice the user's setting (at most 32): a copy's server is slow per connection, not in total (issue #93).
+      while (this._copyBusy >= Math.min(32, this.concurrency * 2) && !this._stopping) await this.sleep(50);
       if (this._stopping) throw new Error('stopped');
       this._copyBusy++;
       try {

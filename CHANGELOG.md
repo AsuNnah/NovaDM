@@ -6,6 +6,17 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.9.5] — 2026-12-12
+
+### Fixed
+- **Videos whose first copy doesn't answer can be downloaded again.** Some players list several copies of a video;
+  when the one they try first doesn't answer, NovaDM found no video on the page. It now offers the next copy the page
+  lists, as the player itself does.
+
+### Changed
+- **Parts taken from another copy of a video come in faster:** NovaDM uses twice your connection setting for them
+  (at most 32), since such servers are slow per connection.
+
 ## [1.9.4] — 2026-12-12
 
 ### Fixed
