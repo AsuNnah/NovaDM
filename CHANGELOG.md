@@ -6,6 +6,19 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.9.6] — 2026-12-12
+
+### Changed
+- **Faster downloads on difficult servers.** Ideas from the open-source Mister Download Manager, measured on a
+  local test server with network trouble (median of 5 runs, old → new):
+  - A server or proxy that keeps cutting connections: **4.2× faster** (8.1 s → 1.9 s). A cut connection now goes on
+    from where it stopped at once, instead of waiting longer after each cut.
+  - A slow-to-answer server (150 ms): **1.7× faster**. All connections start at once instead of being added one
+    step per second.
+  - A server that limits each connection: **1.35× faster**.
+  - One connection much slower than the others: it now reconnects for the rest of its part (1.13× faster).
+  - Fast servers and small files: as fast as before.
+
 ## [1.9.5] — 2026-12-12
 
 ### Fixed
