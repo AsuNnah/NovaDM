@@ -16,6 +16,7 @@ const { guardFor, sessionLookup, openerFor } = require('./netguard');
 const { Shields } = require('./shields');
 const { COLORS, COLOR_HEX } = require('./tab-groups');
 const exitMarker = require('./exit-marker');
+const sessionCookies = require('./session-cookies');
 
 const UI_DIR = path.join(__dirname, '..', 'ui');
 const UI_PRELOAD = path.join(UI_DIR, 'preload-ui.js');
@@ -343,6 +344,8 @@ function setupBrowsing({ settings, browser, net, userDataDir, sendUI, setPanel, 
   async function onQuit() {
     await forgetSites().catch(() => {}); // first: it reads the history for the sites' origins
     await clearOnExit();
+    await Promise.race([keepSignIns().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]); // a locked Linux keyring must not hold the close
+    await browser.normalSession.cookies.flushStore().catch(() => {}); // a sign-in made just before closing
     flushAll();
     if (settings.get('restoreTabs') === false) tabSession.clear();
     tabSession.flush();
@@ -352,8 +355,25 @@ function setupBrowsing({ settings, browser, net, userDataDir, sendUI, setPanel, 
   /** At start, before the tabs open: forgotten sites, and the clear-on-exit steps a Windows shutdown skipped (AU-11). */
   async function onStart() {
     const missed = exitMarker.startSession(settings);
+    if (keepsSignIns()) await sessionCookies.restore(browser.normalSession, SIGNIN_FILE, crypt).catch(() => {});
+    else fs.rmSync(SIGNIN_FILE, { force: true });
     await forgetSites().catch(() => {});
     if (missed) await clearOnExit();
+  }
+
+  // Session sign-ins are kept with the tabs (as Chrome's "Continue where you left off"), never when cookies are cleared.
+  const SIGNIN_FILE = path.join(userDataDir, 'session-signins.bin');
+  const { safeStorage } = require('electron');
+  const crypt = {
+    // Linux without a keyring falls back to a fixed key ('basic_text'): that is no protection, so nothing is kept.
+    available: async () => (await safeStorage.isAsyncEncryptionAvailable()) && !(safeStorage.getSelectedStorageBackend && safeStorage.getSelectedStorageBackend() === 'basic_text'),
+    encrypt: (s) => safeStorage.encryptStringAsync(s),
+    decrypt: async (b) => (await safeStorage.decryptStringAsync(b)).result,
+  };
+  const keepsSignIns = () => settings.get('restoreTabs') !== false && !settings.get('clearCookiesOnExit');
+  async function keepSignIns() {
+    if (keepsSignIns()) await sessionCookies.save(browser.normalSession, SIGNIN_FILE, crypt);
+    else fs.rmSync(SIGNIN_FILE, { force: true });
   }
 
   async function clearOnExit() {

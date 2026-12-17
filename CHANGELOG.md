@@ -6,6 +6,18 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.9.7] — 2026-12-17
+
+### Fixed
+- **Sites no longer sign you out when NovaDM closes.** Many sites keep a sign-in only "for this session", and
+  NovaDM lost those at every close. Like Chrome's "Continue where you left off", NovaDM now keeps them while
+  **Settings → Tabs → Open the tabs from last time** is on. They are stored encrypted by Windows, are put back once
+  at the next start, and are never kept when "clear cookies when NovaDM closes" is on or for private windows.
+- A sign-in made just before closing NovaDM is now written to disk before it closes.
+
+### Updated
+- Electron 45.6.2 → 45.7.0 (security fixes from Chromium, V8, Skia and others); tldts-experimental 7.6.6 → 7.6.7.
+
 ## [1.9.6] — 2026-12-12
 
 ### Changed
