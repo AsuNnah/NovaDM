@@ -205,7 +205,13 @@ function registerIpc(ctx) {
     },
     'downloads.openFolder': () => shell.openPath(getManagers().settings.get('downloadDir')),
     'downloads.openPageTab': () => getManagers().browser.openInternal('downloads'),
-    'downloads.openFile': (a) => { const r = getManagers().downloads.get(a.id); if (r) shell.openPath(r.savePath); },
+    'downloads.openFile': (a) => {
+      const r = getManagers().downloads.get(a.id);
+      if (!r) return;
+      // A threat or a checksum mismatch, or a scan or check still running, is shown in its folder, never opened.
+      const unsafe = ['threat', 'scanning'].includes(r.scan) || ['mismatch', 'checking'].includes(r.verify);
+      if (unsafe) shell.showItemInFolder(r.savePath); else shell.openPath(r.savePath);
+    },
     'downloads.showInFolder': (a) => { const r = getManagers().downloads.get(a.id); if (r) shell.showItemInFolder(r.state === 'done' ? r.savePath : r.savePath + '.part'); },
     // One link, several (pasted list), a batch pattern like img[001-100].jpg, or a cURL command
     // ("Copy as cURL" in a browser's developer tools: the same request, headers and cookies).

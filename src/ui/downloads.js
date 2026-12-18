@@ -305,7 +305,9 @@ function showQueues() {
         <div class="k">Schedule</div><div><label><input type="checkbox" data-f="enabled" ${s.enabled ? 'checked' : ''}> Start at</label> <input type="time" data-f="start" value="${esc(s.start || '01:00')}"> until <input type="time" data-f="stop" value="${esc(s.stop || '')}"> <span class="qnote">(empty = no end)</span></div>
         <div class="k">Days</div><div class="days">${DAY_NAMES.map((n, d) => `<label><input type="checkbox" data-day="${d}" ${!s.days || !s.days.length || s.days.includes(d) ? 'checked' : ''}>${n}</label>`).join('')}</div>
         <div class="qacts"><button data-a="start">Start now</button><button data-a="stop">Stop now</button><span style="flex:1"></span>${q.id === 'main' ? '' : '<button data-a="del" class="danger">Delete queue</button>'}</div>`;
-      item.addEventListener('change', () => {
+      item.addEventListener('change', (e) => {
+        // No days at all would be saved as "every day": the last ticked day stays ticked.
+        if (e.target.dataset.day && !item.querySelector('[data-day]:checked')) { e.target.checked = true; return; }
         const v = (f) => item.querySelector(`[data-f="${f}"]`);
         q.name = v('name').value.trim() || q.name;
         q.maxActive = Math.max(0, Math.min(10, Number(v('maxActive').value) || 0));
