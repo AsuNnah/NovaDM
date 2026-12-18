@@ -5,7 +5,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { app, WebContentsView, Menu, dialog, nativeImage } = require('electron');
+const { app, WebContentsView, Menu, dialog, nativeImage, safeStorage } = require('electron');
 const diagnostics = require('./diagnostics');
 const { underPressure, appMemoryBytes, cleanLeftovers } = require('./housekeeping');
 const { History, Bookmarks, TabSession, collapseVisits } = require('./library');
@@ -363,7 +363,6 @@ function setupBrowsing({ settings, browser, net, userDataDir, sendUI, setPanel, 
 
   // Session sign-ins are kept with the tabs (as Chrome's "Continue where you left off"), never when cookies are cleared.
   const SIGNIN_FILE = path.join(userDataDir, 'session-signins.bin');
-  const { safeStorage } = require('electron');
   const crypt = {
     // Linux without a keyring falls back to a fixed key ('basic_text'): that is no protection, so nothing is kept.
     available: async () => (await safeStorage.isAsyncEncryptionAvailable()) && !(safeStorage.getSelectedStorageBackend && safeStorage.getSelectedStorageBackend() === 'basic_text'),

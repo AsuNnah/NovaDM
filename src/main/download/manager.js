@@ -68,6 +68,7 @@ class DownloadManager extends EventEmitter {
   }
 
   persist() {
+    // A scan or checksum check cut short by closing is saved as unfinished ("did not finish"), not as never done.
     // Downloads from private tabs leave no trace in the saved list (the file itself stays).
     this.store.data.items = [...this.records.values()].filter((r) => !r.incognito).map((r) => ({
       id: r.id, kind: r.kind, name: r.name, savePath: r.savePath, sources: r.sources,
@@ -77,8 +78,8 @@ class DownloadManager extends EventEmitter {
       allowRename: r.allowRename, resumable: r.resumable, segments: r.segments, doneSegments: r.doneSegments,
       activeMs: r.activeMs || 0, meta: r.meta || null, percent: r.percent || 0,
       wasRunning: !!r.wasRunning, errorCode: r.errorCode || null,
-      speedLimitKBps: r.speedLimitKBps || 0, expectedHash: r.expectedHash || '', verify: r.verify || '',
-      native: !!r.native, queue: r.queue || 'main', scan: r.scan === 'scanning' ? '' : r.scan || '', scanDetail: r.scanDetail || '',
+      speedLimitKBps: r.speedLimitKBps || 0, expectedHash: r.expectedHash || '', verify: r.verify === 'checking' ? 'error' : r.verify || '',
+      native: !!r.native, queue: r.queue || 'main', scan: r.scan === 'scanning' ? 'error' : r.scan || '', scanDetail: r.scanDetail || '',
       separateAudio: !!r.separateAudio, reresolve: !!r.reresolve, live: !!r.live, recordedSeconds: r.recordedSeconds || 0,
       from: r.from || '',
       magnet: r.magnet || '', torrentData: r.torrentData || '', gid: r.gid || '', selectFiles: r.selectFiles || '', infoHash: r.infoHash || '',

@@ -6,6 +6,19 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.9.8] — 2026-12-18
+
+### Fixed
+- **A flagged download is no longer opened with one click.** In the Downloads page and panel, a file the virus scan
+  flagged as a threat, or whose checksum doesn't match, now opens its folder instead of the file itself, as the
+  "Download finished" notification already did. The same holds while the scan or checksum check is still running.
+  This matters most on Linux, where ClamAV reports a threat but leaves the file in place.
+- A virus scan or checksum check cut short by closing NovaDM now shows "did not finish" instead of looking like a
+  file that was never checked (or staying at "Checking checksum…" for good).
+- **Unticking every day no longer makes a queue run every day.** A queue schedule with no days was saved the
+  same way as "every day"; the last ticked day now stays ticked.
+- Saved sign-ins are put back together at start, so the first tab waits less.
+
 ## [1.9.7] — 2026-12-17
 
 ### Fixed
