@@ -6,7 +6,7 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
-## [1.10.0] — 2026-12-19
+## [1.10.0] — 2026-12-20
 
 ### Changed
 - **A new look for all of NovaDM, "Quiet Frame", with a new logo.** The window, menus, panels, dialogs and every page of

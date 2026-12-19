@@ -1,5 +1,5 @@
 'use strict';
-// Draws the NovaDM icon (Track N: a white N with a blue block on a dark tile) and writes assets/icon.png (512 px) and
+// Draws the NovaDM icon (Track N: a white N with a blue block above a gap, on a dark tile) and writes assets/icon.png (512 px) and
 // assets/icon.ico (16-256 px, PNG-compressed entries). The private window's icon (assets/icon-private.*) is the same
 // mark in one colour on a light tile, the way a private window swaps the frame's light and dark.
 const fs = require('fs');
@@ -9,9 +9,9 @@ const { encode } = require('./png');
 const SS = 8; // supersampling per axis for anti-aliasing
 // Each size is drawn on its own pixel grid, so the uprights and the block stay sharp (the same shapes as src/ui/ui.js).
 const GRID = {
-  16: { n: [[2, 14], [2, 2], [5, 2], [11, 9.5], [11, 5], [14, 5], [14, 14], [11, 14], [5, 6.5], [5, 14]], cut: 6, block: [10, 2, 14, 5], r: 3 },
-  32: { n: [[5, 27], [5, 5], [10, 5], [22, 20], [22, 10], [27, 10], [27, 27], [22, 27], [10, 12], [10, 27]], cut: 12, block: [19, 5, 27, 10], r: 6 },
-  48: { n: [[8, 40], [8, 8], [15, 8], [33, 30], [33, 16], [40, 16], [40, 40], [33, 40], [15, 18], [15, 40]], cut: 19, block: [29, 8, 40, 16], r: 9 },
+  16: { n: [[2, 14], [2, 2], [5, 2], [11, 9.5], [11, 6], [14, 6], [14, 14], [11, 14], [5, 6.5], [5, 14]], block: [10, 2, 14, 5], r: 3 },
+  32: { n: [[5, 27], [5, 5], [10, 5], [22, 20], [22, 12], [27, 12], [27, 27], [22, 27], [10, 12], [10, 27]], block: [19, 5, 27, 10], r: 6 },
+  48: { n: [[8, 40], [8, 8], [15, 8], [33, 30], [33, 19], [40, 19], [40, 40], [33, 40], [15, 18], [15, 40]], block: [29, 8, 40, 16], r: 9 },
 };
 const inside = (poly, x, y) => poly.reduce((hit, [ax, ay], i) => {
   const [bx, by] = poly[(i + poly.length - 1) % poly.length];
@@ -24,8 +24,7 @@ function inTile(x, y, g, r) {
 
 function pixelAt(size, priv) {
   const g = size < 24 ? 16 : size < 40 ? 32 : 48;
-  const { n, cut, block: [x0, y0, x1, y1], r } = GRID[g];
-  const shape = priv ? n.map(([x, y], i) => (i === 4 || i === 5 ? [x, cut] : [x, y])) : n; // one colour: a gap under the block
+  const { n, block: [x0, y0, x1, y1], r } = GRID[g];
   const [tile, ink, blue] = priv ? [[243, 243, 243], [27, 27, 27], [27, 27, 27]] : [[27, 27, 27], [255, 255, 255], [96, 205, 255]];
   return (px, py) => {
     const sum = [0, 0, 0]; let cov = 0;
@@ -33,7 +32,7 @@ function pixelAt(size, priv) {
       const x = ((px + (sx + 0.5) / SS) * g) / size; const y = ((py + (sy + 0.5) / SS) * g) / size;
       if (!inTile(x, y, g, r)) continue;
       cov++;
-      const c = x >= x0 && x < x1 && y >= y0 && y < y1 ? blue : inside(shape, x, y) ? ink : tile;
+      const c = x >= x0 && x < x1 && y >= y0 && y < y1 ? blue : inside(n, x, y) ? ink : tile;
       for (let i = 0; i < 3; i++) sum[i] += c[i];
     }
     return cov ? [...sum.map((v) => Math.round(v / cov)), Math.round((cov / (SS * SS)) * 255)] : [0, 0, 0, 0];

@@ -22,17 +22,17 @@ const MARKS = {
 const icon = (name, size = 16) => `<svg viewBox="0 0 20 20" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 const mark = (state) => `<svg class="mk ${state}" viewBox="0 0 11 11" width="11" height="11" aria-hidden="true">${MARKS[state]}</svg>`;
 
-// The logo, Track N: an N whose top right corner is a block in the accent colour. Each size has its own pixel grid, so it stays sharp.
+// The logo, Track N: an N whose top right corner is a block in the accent colour, set apart by a gap. Each size has its own pixel grid, so it stays sharp.
 const LOGO = {
-  16: ['M2 14V2h3l6 7.5V5h3v9h-3L5 6.5V14z', 'M2 14V2h3l6 7.5V6h3v8h-3L5 6.5V14z', 'M10 2h4v3h-4z'],
-  32: ['M5 27V5h5l12 15V10h5v17h-5L10 12v15z', 'M5 27V5h5l12 15V12h5v15h-5L10 12v15z', 'M19 5h8v5h-8z'],
-  48: ['M8 40V8h7l18 22V16h7v24h-7L15 18v22z', 'M8 40V8h7l18 22V19h7v21h-7L15 18v22z', 'M29 8h11v8H29z'],
+  16: ['M2 14V2h3l6 7.5V6h3v8h-3L5 6.5V14z', 'M10 2h4v3h-4z'],
+  32: ['M5 27V5h5l12 15V12h5v15h-5L10 12v15z', 'M19 5h8v5h-8z'],
+  48: ['M8 40V8h7l18 22V19h7v21h-7L15 18v22z', 'M29 8h11v8H29z'],
 };
-/** `mono` is one colour, with a gap under the block to set it apart. */
+/** `mono` is one colour. */
 function trackN(size, mono = false) {
   const g = size < 24 ? 16 : size < 40 ? 32 : 48;
-  const [n, cut, block] = LOGO[g];
-  return `<svg class="logo" viewBox="0 0 ${g} ${g}" width="${size}" height="${size}" aria-hidden="true"><path fill="currentColor" d="${mono ? cut : n}"/><path fill="${mono ? 'currentColor' : 'var(--accent)'}" d="${block}"/></svg>`;
+  const [n, block] = LOGO[g];
+  return `<svg class="logo" viewBox="0 0 ${g} ${g}" width="${size}" height="${size}" aria-hidden="true"><path fill="currentColor" d="${n}"/><path fill="${mono ? 'currentColor' : 'var(--accent)'}" d="${block}"/></svg>`;
 }
 
 function drawIcons(root = document) {
