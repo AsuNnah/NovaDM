@@ -26,7 +26,7 @@ module.exports = async ({ app, browser, ipc, ytdlp, settings }) => {
     result.versionOk = result.before.version === app.getVersion();
     result.buildOk = /Electron \d/.test(result.before.build) && /Chromium \d/.test(result.before.build);
     await tab.wc.executeJavaScript(`document.getElementById('aboutCheck').click()`);
-    result.after = await until(async () => { const r = await read(); return r && r.update !== 'Checking…' && r.update !== result.before.update ? r : null; }, 20000);
+    result.after = await until(async () => { const r = await read(); return r && r.update !== 'Checking…' && r.update !== result.before.update ? r : null; }, 30000); // longer than the 20 s NovaDM waits for a security database that doesn't answer
     result.checkAnswered = !!result.after;
     // yt-dlp on YouTube by itself (stand-in yt-dlp; the tab's address is set, never loaded).
     let runs = 0;

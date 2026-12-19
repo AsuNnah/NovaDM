@@ -53,4 +53,23 @@ test('queue times: what can be typed, and which days a schedule runs', () => {
   assert.deepStrictEqual(['1', '7.5', '23:59', '24:00', '1:75', 'soon', ''].map(timeOf), ['01:00', '07:05', '23:59', '', '', '', '']);
   const night = { enabled: true, start: '22:00', stop: '06:30', days: [1] }; // Monday night goes on into Tuesday
   assert.deepStrictEqual([1, 2, 3].map((d) => runsOn(night, d)), [[[1320, 1440]], [[0, 390]], []]);
+  assert.deepStrictEqual(runsOn({ ...night, stop: '22:00' }, 1), [[1320, 1440]]); // the same time twice: until midnight, as the scheduler does
+});
+
+test('"Folder…" after a full disk keeps the checksum, limit and queue; "Download again" starts plain', () => {
+  const { DownloadManager } = require('../src/main/download/manager');
+  const r = { kind: 'http', name: 'a.zip', sources: ['https://x.test/a.zip'], expectedHash: 'ab', speedLimitKBps: 500, queue: 'night' };
+  const run = (dir) => DownloadManager.prototype.redownload.call({ records: new Map([['1', r]]), add: (s) => s }, '1', dir);
+  const { expectedHash, speedLimitKBps, queue, dir } = run('/other');
+  assert.deepStrictEqual([expectedHash, speedLimitKBps, queue, dir], ['ab', 500, 'night', '/other']);
+  assert.equal(run().queue, undefined);
+});
+
+test('the New download dialog says "starts now" for a queue whose time is now', () => {
+  const { AddFlow } = require('../src/main/add-flow');
+  const two = (n) => String(n).padStart(2, '0'); const now = new Date(); const h = now.getHours();
+  const at = (from, to) => ({ enabled: true, start: `${two((h + from + 24) % 24)}:00`, stop: `${two((h + to + 24) % 24)}:00` });
+  const next = (schedule) => AddFlow.prototype.queueChoices.call({ downloads: { queues: () => [{ id: 'q', name: 'Q', schedule }] } })[0].next;
+  assert.equal(next(at(-1, 2)), 0);
+  assert.ok(next(at(2, 4)) > Date.now());
 });

@@ -14,8 +14,8 @@ function timeOf(text) { const m = /^\s*(\d{1,2})(?:[:.](\d{1,2}))?\s*$/.exec(tex
 function runsOn(s, day) {
   const on = (d) => !s.days || !s.days.length || s.days.includes(d);
   const a = minutesOf(s.start || '00:00'); const b = s.stop ? minutesOf(s.stop) : 1440;
-  const over = s.stop && b <= a;
-  return [over && on((day + 6) % 7) && b > 0 ? [0, b] : null, on(day) ? [a, over ? 1440 : b] : null].filter(Boolean);
+  const over = s.stop && b < a;
+  return [over && on((day + 6) % 7) && b > 0 ? [0, b] : null, on(day) ? [a, over || b === a ? 1440 : b] : null].filter(Boolean);
 }
 
 function showQueues() {

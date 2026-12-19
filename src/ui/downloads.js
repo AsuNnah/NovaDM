@@ -77,11 +77,13 @@ function updateRow(el, d) {
   const want = dlAct(d).join();
   if (el.dataset.act !== want) {
     el.dataset.act = want;
+    const had = el.contains(document.activeElement) && document.activeElement.matches('button');
     for (const b of el.querySelectorAll('button')) b.remove();
     const act = actButton(d, ctx); act.onclick = (e) => { e.stopPropagation(); runAct(act.dataset.act, find(d.id), ctx); };
     const more = iconButton(`More for ${d.name}`, 'more', 16, (e) => { e.stopPropagation(); popMenu(more, dlMenu(find(d.id), ctx), 290); });
     act.tabIndex = more.tabIndex = -1; more.setAttribute('aria-haspopup', 'menu');
     el.append(act, more);
+    if (had) act.focus({ preventScroll: true });
   }
   el.setAttribute('aria-label', `${d.name}. ${line}. ${dlAct(d)[2]}: Enter`);
 }
@@ -135,6 +137,7 @@ function focusRow(id) { const r = rows.get(id); if (r) r.focus(); }
 $('list').addEventListener('keydown', (e) => {
   const row = e.target.closest('.r'); if (!row) return;
   const d = find(row.dataset.id); if (!d) return;
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('button')) return; // the button does its own thing
   const act = { ' ': () => tick(d.id, !ticked.has(d.id)), Enter: () => (e.altKey ? toggleDetails(d.id) : runAct(dlAct(d)[0], d, ctx)), Delete: () => askDelete(ticked.size ? tickedFiles() : [d]), F10: () => popMenu(row.querySelector('.icb'), dlMenu(d, ctx), 290), ContextMenu: () => popMenu(row.querySelector('.icb'), dlMenu(d, ctx), 290) }[e.key];
   if (!act || (e.key === 'F10' && !e.shiftKey)) return;
   e.preventDefault(); act();
@@ -175,7 +178,7 @@ async function drawDetails() {
 
   const status = done ? 'Finished' : s === 'run' ? `${p.state === 'connecting' ? 'Connecting' : 'Downloading'}, ${Math.floor(d.percent || 0)}%` : s === 'pause' ? `Paused, ${Math.floor(d.percent || 0)}%` : s === 'fail' ? dlFail(d).slice(0, 2).filter(Boolean).join(', ') : 'Waiting';
   const limit = row('Speed limit', '');
-  if (det.limit) { const l = limitPick(p.speedLimitKBps || 0, async (v) => { await api.call('downloads.setSpeedLimit', { id, kbps: v }); det.limit = false; drawDetails(); }); l.firstChild.dataset.k = 'limit'; limit.lastChild.append(l); }
+  if (det.limit) { const l = limitPick(p.speedLimitKBps || 0, async (v, final) => { if (!final) return; await api.call('downloads.setSpeedLimit', { id, kbps: v }); det.limit = false; drawDetails(); }); l.firstChild.dataset.k = 'limit'; limit.lastChild.append(l); }
   else limit.lastChild.append(p.speedLimitKBps ? `${fmtSize(p.speedLimitKBps * 1024)}/s` : 'None', ' ', link('Set', 'limit', () => { det.limit = true; drawDetails(); }));
   const check = !p.expectedHash ? 'None given' : CHECKED[p.verify] ? CHECKED[p.verify][0].toUpperCase() + CHECKED[p.verify].slice(1) : 'When the download finishes';
   const when = done ? p.completedAt : p.modifiedAt;
@@ -277,11 +280,21 @@ async function loadSpace() {
   $('where').textContent = r.dir; $('where').title = r.dir;
   if (r.free) $('free').innerHTML = `${fmtSize(r.free)} free`;
 }
-let detAt = 0;
+// The details follow at most about once a second; the last change always gets there. Not while text in them is selected, to copy it.
+let detTimer = 0;
+function followDetails() {
+  if (detTimer) return;
+  detTimer = setTimeout(() => {
+    detTimer = 0;
+    const s = getSelection();
+    if (det && !s.isCollapsed && $('det').contains(s.anchorNode)) return followDetails();
+    redraw(() => { if (det && !det.limit) drawDetails(); });
+  }, 900);
+}
 function apply(data) {
   items = data.list || [];
-  draw();
-  if (det && Date.now() - detAt > 900 && !det.limit) { detAt = Date.now(); drawDetails(); }
+  redraw(draw);
+  if (det && !det.limit) followDetails();
 }
 /** The list ('') or the queues page ('queues'), each with its own address, so Back works. */
 function goTo(section) {

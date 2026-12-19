@@ -36,6 +36,7 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 - **Unticking every day no longer makes a queue run every day.** A queue schedule with no days was saved the
   same way as "every day"; the last ticked day now stays ticked.
 - Saved sign-ins are put back together at start, so the first tab waits less.
+- "Folder…" on a download that didn't fit on the disk keeps its checksum, speed limit and queue.
 
 (1.9.8 was not released on its own; its fixes are in this version.)
 

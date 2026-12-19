@@ -111,16 +111,16 @@ function closeMenu() { if (!openedMenu) return false; const { m, back } = opened
 document.addEventListener('pointerdown', (e) => { if (openedMenu && !openedMenu.m.contains(e.target)) closeMenu(); }, true);
 document.addEventListener('keydown', (e) => { if (openedMenu && (e.key === 'Escape' || e.key === 'Tab')) { e.preventDefault(); e.stopImmediatePropagation(); closeMenu(); } }, true);
 
-/** A speed limit in KB/s as words: No limit, the usual speeds, or a number of your own. fn(kbps). */
+/** A speed limit in KB/s as words: No limit, the usual speeds, or a number of your own. fn(kbps, final): final is false while the number is still being typed. */
 function limitPick(value, fn, width) {
   const box = make('span', 'pair');
   const STEPS = [[0, 'No limit'], [500, '500 KB/s'], [1024, '1 MB/s'], [2048, '2 MB/s'], [5120, '5 MB/s'], [10240, '10 MB/s'], [51200, '50 MB/s']];
   const has = STEPS.some(([v]) => v === value);
   const sel = pickList([...STEPS, ...(has ? [] : [[value, `${value} KB/s`]]), ['own', 'A number…']], value, (v) => {
-    if (v !== 'own') return fn(Number(v));
+    if (v !== 'own') return fn(Number(v), true);
     const inp = make('input', 'inp'); inp.type = 'number'; inp.min = 0; inp.value = value || ''; inp.setAttribute('aria-label', 'Speed limit in KB/s'); inp.placeholder = 'KB/s'; inp.style.width = `${width || 110}px`;
-    inp.onchange = () => fn(Math.max(0, Math.round(Number(inp.value) || 0)));
-    inp.oninput = inp.onchange;
+    const give = (final) => () => fn(Math.max(0, Math.round(Number(inp.value) || 0)), final);
+    inp.oninput = give(false); inp.onchange = give(true);
     sel.replaceWith(inp); inp.focus();
   }, width || 110);
   sel.setAttribute('aria-label', 'Speed limit');
@@ -152,5 +152,15 @@ function dialogBox(title, body, buttons) {
   d.showModal();
   return d;
 }
+/** Runs a redraw that comes by itself, but never between a press and its release: the button under the pointer would be replaced and the click lost. The newest one waits. */
+let pressing = false; let waiting = null;
+function redraw(fn) { if (pressing) waiting = fn; else fn(); }
+{
+  const free = () => { pressing = false; setTimeout(() => { if (waiting && !pressing) { const fn = waiting; waiting = null; fn(); } }, 0); }; // after the click ran
+  document.addEventListener('pointerdown', () => { pressing = true; }, true);
+  for (const e of ['pointerup', 'pointercancel']) document.addEventListener(e, free, true);
+  window.addEventListener('blur', free);
+}
+
 /** One of a page's own addresses, for history.pushState. A private window's page keeps its mark, so a reload still looks and acts private. */
 const ownUrl = (page, section) => { const q = new URLSearchParams(location.search).has('private') ? ['private=1'] : []; if (section) q.unshift(`section=${section}`); return page + (q.length ? `?${q.join('&')}` : ''); };

@@ -148,7 +148,7 @@ function drawFolders() {
     return b;
   }));
 }
-function openFolder(id) { at = id; $('q').value = ''; sel.clear(); render(); }
+function openFolder(id) { at = id; editing = null; $('q').value = ''; sel.clear(); render(); }
 async function move(id, to) {
   const res = await bridge.call('bookmarks.move', { id, ...to });
   if (res && !res.ok) say('That folder can’t go inside itself.', true);

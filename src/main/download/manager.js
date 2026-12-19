@@ -582,6 +582,7 @@ class DownloadManager extends EventEmitter {
       convertTs: r.convertTs, meta: r.meta, allowRename: false, size: r.kind === 'hls' || r.kind === 'dash' ? r.size : -1,
       separateAudio: r.separateAudio, magnet: r.magnet, torrentData: r.torrentData, selectFiles: r.selectFiles, infoHash: r.infoHash,
       mergeSource: r.mergeSource, incognito: r.incognito, dir,
+      ...(dir && { expectedHash: r.expectedHash, speedLimitKBps: r.speedLimitKBps, queue: r.queue }), // moved to another folder: the same download
     });
   }
 

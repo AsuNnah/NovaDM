@@ -54,7 +54,7 @@ async function drawPages() {
 if (!document.documentElement.classList.contains('private')) {
   clock(); setInterval(clock, 10000);
   stats(); setInterval(stats, 4000);
-  bridge.on('downloads', (d) => drawDownloads(d.list));
+  bridge.on('downloads', (d) => redraw(() => drawDownloads(d.list)));
   bridge.call('downloads.list').then((d) => drawDownloads(d.list));
   drawPages();
 }

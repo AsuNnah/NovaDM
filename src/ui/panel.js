@@ -45,6 +45,8 @@ function alignPanel() {
   Object.assign(pop.style, { width: `${w}px`, left: `${Math.max(EDGE, Math.min(innerWidth - w - EDGE, left))}px`, top: `${p.top || 0}px` });
 }
 window.addEventListener('resize', alignPanel);
+// A screen reader hears the panel's own title.
+new MutationObserver(() => { const h = content.querySelector('h1, h2, .tt b'); if (h) pop.setAttribute('aria-label', h.textContent); else pop.removeAttribute('aria-label'); }).observe(content, { childList: true });
 
 /** Forget what was open (the main process already hid the view, or is told by close()). */
 function reset() { current = null; placed = null; pressed = false; pop.hidden = true; $('backdrop').hidden = true; content.innerHTML = ''; closeMenu(); }
@@ -89,12 +91,12 @@ api.on('close-panel', reset);
 // Owner (1.8.6, 1.9.1): a panel belongs to the tab you left, so it closes on a tab switch. A question waiting for an
 // answer stays.
 api.on('tab-switched', () => { if (current && (!placed || !/dialog|question/.test(placed.name))) close(); });
-api.on('media', (d) => { mediaData = d; if (d.ytdlpAuto) ytdlpView = null; if (current === 'media' && document.activeElement.tagName !== 'SELECT') render(); });
+api.on('media', (d) => { mediaData = d; if (d.ytdlpAuto) ytdlpView = null; if (current !== 'media') return; if (busy()) held = true; else render(); });
 // The list comes several times a second while downloads run: redrawing it under the user's hands wiped a link being
 // typed and lost clicks. While busy the update waits; it is drawn when the user lets go (AU-27).
-let pressed = false; let dlHeld = false;
-function busy() { const a = document.activeElement; return (!!a && a.tagName === 'INPUT' && !!a.value && content.contains(a)) || pressed || !!openedMenu; }
-function drawHeld() { if (dlHeld && !busy()) { dlHeld = false; if (current === 'downloads') render(); } }
+let pressed = false; let held = false;
+function busy() { const a = document.activeElement; return (!!a && a.tagName === 'INPUT' && !!a.value && content.contains(a)) || (!!a && a.tagName === 'SELECT' && current === 'media') || pressed || !!openedMenu; }
+function drawHeld() { if (held && !busy()) { held = false; if (/^(downloads|media)$/.test(current)) render(); } }
 document.addEventListener('pointerdown', () => { pressed = true; }, true);
 document.addEventListener('pointerup', () => { pressed = false; setTimeout(drawHeld, 0); }, true); // after the click ran
 document.addEventListener('focusout', () => setTimeout(drawHeld, 0), true);
@@ -103,7 +105,7 @@ document.addEventListener('focusout', () => setTimeout(drawHeld, 0), true);
 const letGo = () => { pressed = false; };
 document.addEventListener('pointercancel', letGo, true);
 window.addEventListener('blur', letGo);
-api.on('downloads', (d) => { dlData = d; if (current !== 'downloads') return; if (busy()) dlHeld = true; else render(); });
+api.on('downloads', (d) => { dlData = d; if (current !== 'downloads') return; if (busy()) held = true; else render(); });
 api.on('shields', (d) => { shieldsData = d; if (current === 'shields') render(); });
 api.on('addons', (d) => { addonsData = d; if (current === 'menu') render(); });
 api.call('addons.state').then((d) => { addonsData = d; }).catch(() => {});
@@ -353,7 +355,7 @@ function renderShields() {
   if (s.forget !== null && s.forget !== undefined) sw('Forget this site when NovaDM closes', 'You’ll be signed out.', s.forget, 'shields.toggleForget');
   // "Browse from" and "Check what sites see" (REQ-312, REQ-314)
   const profiles = s.profiles || []; const cur = profiles.find((p) => p.id === s.profile);
-  const name = (p) => esc(p.country ? `${p.name}, ${p.country}` : p.name);
+  const name = (p) => (p.country ? `${p.name}, ${p.country}` : p.name);
   if (profiles.length) {
     const sel = named(pickList([['', 'Your connection'], ...profiles.map((p) => [p.id, name(p)])], s.profile || '', async (id) => { routeCheck = null; await api.call('shields.setProfile', { id }); }), 'from');
     sel.classList.add('gsel'); sel.setAttribute('aria-label', 'Browse from'); sel.style.maxWidth = '160px';
@@ -412,7 +414,7 @@ function ytdlpResult(r) {
   if (!r || !r.ok) return make('div', 'note', esc((r && r.error) || 'yt-dlp found nothing here.'));
   const view = make('div', 'vid', `<div class="thumb">${icon('video', 18)}</div><div><b class="cut">${esc(r.title)}</b><small>${[r.duration ? minutes(r.duration) : '', 'found by yt-dlp'].filter(Boolean).join(', ')}</small></div>`);
   if (!r.choices.length) { view.querySelector('small').textContent = 'yt-dlp found nothing NovaDM can download.'; return view; }
-  const sel = pickList(r.choices.map((label, i) => [i, esc(label)]), 0, null, 190); sel.setAttribute('aria-label', 'Quality');
+  const sel = pickList(r.choices.map((label, i) => [i, label]), 0, null, 190); sel.setAttribute('aria-label', 'Quality');
   view.children[1].append(sel);
   view.append(button('Download', 'pri', '', () => api.call('media.ytdlpDownload', { index: Number(sel.value) })), make('i'));
   return view;
@@ -428,7 +430,7 @@ function videoRow(it, first) {
   let url = null;
   if (many && !locked) {
     url = picks.get(it.id) || it.variants[0].url;
-    const sel = named(pickList(it.variants.map((v) => [v.url, esc([picture(v), bytes(v)].filter(Boolean).join(', '))]), url, (v) => { url = v; picks.set(it.id, v); }, 190), `q${it.id}`);
+    const sel = named(pickList(it.variants.map((v) => [v.url, [picture(v), bytes(v)].filter(Boolean).join(', ')]), url, (v) => { url = v; picks.set(it.id, v); }, 190), `q${it.id}`);
     sel.setAttribute('aria-label', 'Quality'); row.children[1].append(sel);
   }
   const drop = () => api.call('media.remove', { id: it.id });
@@ -562,7 +564,7 @@ api.on('afterdone-ask', (d) => {
 
 // ---- new download ----
 let ask = null; // { reqId, nameEdited, origName, folder, folderChosen, limit }
-const queueWords = (q) => `${esc(q.name)}, ${q.next ? fmtNext(q.next) : 'starts now'}`;
+const queueWords = (q) => `${q.name}, ${q.next ? fmtNext(q.next) : 'starts now'}`;
 const queuePick = (list, id) => { const s = pickList((list || [{ id: 'main', name: 'Main' }]).map((q) => [q.id, queueWords(q)]), 'main', null, 220); s.id = id; s.setAttribute('aria-label', 'Queue'); return s; };
 const formRow = (form, label, ...things) => { form.append(make('label', '', label), ...things); if (things[0].id) form.children[form.children.length - 1 - things.length].htmlFor = things[0].id; };
 async function showFree(dir, node) { const r = await api.call('downloads.freeSpace', { dir }); if (node.isConnected && r.free) node.textContent = `${fmtSize(r.free)} free on this drive`; }
@@ -753,14 +755,14 @@ api.on('bookmark-popup', async (d) => {
 
 // ---- notices: a mark, what happened and the button that helps. Good news leaves after 6 seconds; a failure stays. ----
 function showNotice(d) {
-  const n = make('div', 'toast', `<div class="tt">${mark(d.state)}<b>${esc(d.title)}</b></div>${d.body ? `<p>${esc(d.body)}</p>` : ''}`);
+  const n = make('div', `toast${d.state === 'fail' ? ' fail' : ''}`, `<div class="tt">${mark(d.state)}<b>${esc(d.title)}</b></div>${d.body ? `<p>${esc(d.body)}</p>` : ''}`);
   const gone = () => { n.remove(); sizeNotices(); };
   n.gone = gone;
   n.firstChild.append(iconButton('Close', 'close', 12, gone));
   if (d.actions.length) { const acts = make('div', 'acts'); d.actions.forEach((label, action) => acts.append(button(esc(label), '', '', () => { api.call('notice.act', { id: d.id, action }); gone(); }))); n.append(acts); }
   const host = $('notices');
   host.append(n);
-  while (host.children.length > 4) host.firstChild.remove();
+  while (host.children.length > 4) (host.querySelector('.toast:not(.fail)') || host.firstChild).remove(); // a failure stays until it's closed
   if (d.state !== 'fail') { const leave = () => setTimeout(() => { if (n.matches(':hover, :focus-within')) leave(); else if (n.isConnected) gone(); }, 6000); leave(); }
   sizeNotices();
 }

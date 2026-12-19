@@ -91,7 +91,7 @@ function render() {
   for (const k of SELECTS) $(k).value = current[k];
   for (const k of TEXTS) if (document.activeElement !== $(k)) $(k).value = current[k] || '';
   $('sumFiles').textContent = current.maxActive; $('sumConns').textContent = current.connections; $('sumAll').textContent = current.maxActive * current.connections;
-  for (const k of LIMITS) if (!$(k).contains(document.activeElement)) $(k).replaceChildren(limitPick(current[k] || 0, (v) => save({ [k]: v }), 190));
+  for (const k of LIMITS) if (!$(k).contains(document.activeElement)) $(k).replaceChildren(limitPick(current[k] || 0, (v, final) => final && save({ [k]: v }), 190));
   if (document.activeElement !== $('torrentSeedRatio')) $('torrentSeedRatio').value = current.torrentSeedRatio ?? 1;
   $('askEach').checked = !current.skipEditor;
   const pm = current.proxyMode;

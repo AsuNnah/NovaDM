@@ -27,16 +27,16 @@ module.exports = async ({ app, browser }) => {
     const read = (wc) => wc.executeJavaScript(`(() => ({
       title: document.getElementById('title') && document.getElementById('title').textContent,
       hint: document.getElementById('hint') && document.getElementById('hint').textContent,
-      buttons: [...document.querySelectorAll('.buttons button')].map((b) => b.textContent + (getComputedStyle(b).order === '-1' ? ' (left)' : '')),
+      buttons: [...document.querySelectorAll('.acts .btn')].map((b) => b.textContent + (getComputedStyle(b).order === '-1' ? ' (left)' : '')),
       advHidden: document.getElementById('adv') && document.getElementById('adv').hidden,
       proceed: document.getElementById('proceed') && document.getElementById('proceed').textContent,
       proceedHidden: document.getElementById('proceed') && document.getElementById('proceed').hidden,
-      page: document.title,
+      page: document.getElementById('route').textContent,
     }))()`).catch(() => null);
 
     const id = browser.createTab({ url });
     const tab = browser.tabs.get(id);
-    result.warning = await until(async () => { const r = await read(tab.wc); return r && r.title === 'Your connection is not private' ? r : null; });
+    result.warning = await until(async () => { const r = await read(tab.wc); return r && r.title === 'Your connection isn’t private' ? r : null; });
     await tab.wc.executeJavaScript("document.getElementById('settings').click()");
     await sleep(200);
     result.afterAdvanced = await read(tab.wc);
@@ -57,7 +57,7 @@ module.exports = async ({ app, browser }) => {
     const pid = browser.createTab({ url, incognito: true });
     const ptab = browser.tabs.get(pid);
     const pw = await until(async () => { const r = await read(ptab.wc); return r && r.title ? r : null; });
-    result.privateWarns = !!(pw && pw.title === 'Your connection is not private');
+    result.privateWarns = !!(pw && pw.title === 'Your connection isn’t private');
     browser.closeTab(pid);
     // 1.8.0 (SEC-107): a site that asked for HTTPS only gets no Proceed (localhost: another host, same server).
     browser.hsts.n.note('localhost', 'max-age=1000');
@@ -78,22 +78,22 @@ module.exports = async ({ app, browser }) => {
       const id3 = browser.createTab({ url: url + 'again' });
       const r3 = await until(async () => { const r = await read(browser.tabs.get(id3).wc); return r && (r.title || r.page === 'Other cert') ? r : null; });
       result.otherCert = r3;
-      result.otherCertWarns = !!(r3 && r3.title === 'Your connection is not private');
+      result.otherCertWarns = !!(r3 && r3.title === 'Your connection isn’t private');
       server2.close();
     } else result.otherCertWarns = 'not run (no cert2.pem)';
 
     const w = result.warning || {};
     const a = result.afterAdvanced || {};
     result.checks = {
-      warningPage: w.title === 'Your connection is not private' && /steal your information from 127\.0\.0\.1/.test(w.hint || '') && w.advHidden === true,
-      buttons: JSON.stringify(w.buttons) === JSON.stringify(['Back to safety', 'Advanced (left)']),
-      advanced: a.advHidden === false && a.proceed === `Proceed to ${host} (unsafe)` && a.buttons.includes('Hide advanced (left)'),
+      warningPage: w.title === 'Your connection isn’t private' && /127\.0\.0\.1/.test(w.page || '') && w.advHidden === true,
+      buttons: JSON.stringify(w.buttons) === JSON.stringify(['Back to safety', 'Advanced']),
+      advanced: a.advHidden === false && a.proceed === `Proceed to ${host} (unsafe)` && a.buttons.includes('Hide advanced'),
       proceeds: result.opened,
       noLock: result.lockAfterProceed === false,
       fastEngineFingerprint: result.fpMatches,
       secondTab: result.secondTabOpens,
       privateApart: result.privateWarns,
-      hstsNoProceed: !!(result.hsts && result.hsts.title === 'Your connection is not private' && result.hsts.proceedHidden === true) && result.hstsRefused,
+      hstsNoProceed: !!(result.hsts && result.hsts.title === 'Your connection isn’t private' && result.hsts.proceedHidden === true) && result.hstsRefused,
       certSpecific: result.otherCertWarns === true || typeof result.otherCertWarns === 'string',
     };
     result.ok = Object.values(result.checks).every(Boolean);

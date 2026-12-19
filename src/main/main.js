@@ -245,11 +245,11 @@ const TO_ALL = new Set(['dns-warning', 'downloads', 'addons', 'bookmarks', 'down
 // video". The button's place is read from the toolbar here, the one way every opening goes (1.8.5 had it on clicks only).
 const PANEL_BUTTONS = { grabber: ['grab-btn'], history: ['history-btn'], media: ['media-btn'], downloads: ['dl-btn'], shields: ['shield-pill', 'route-pill'], menu: ['menu-btn'] };
 // What the user opened gets the keyboard. Anything that comes by itself doesn't: it would swallow what's being typed.
-const TAKES_KEYS = /^(open-panel|bookmark-popup|download-ask|links-ask|torrent-files)$/;
+const TAKES_KEYS = /^(open-panel|bookmark-popup|download-ask|links-ask)$/;
 const OPENS = /^(open-panel|omni-suggest|bookmark-popup|[a-z-]+-ask|torrent-files|password-warning)$/;
 function sendUI(name, data) {
   if (OPENS.test(name) && wins[curKind]) { wins[curKind].place = PLACES[name === 'open-panel' ? data.name : name] || 'bar'; layout(); }
-  if (TAKES_KEYS.test(name) && data.origin !== 'clipboard' && !overlayView.webContents.isDestroyed()) overlayView.webContents.focus();
+  if (TAKES_KEYS.test(name) && !/^(clipboard|page)$/.test(data.origin) && !overlayView.webContents.isDestroyed()) overlayView.webContents.focus();
   if (name === 'open-panel' && data && PANEL_BUTTONS[data.name] && !data.anchor && chromeView && !chromeView.webContents.isDestroyed()) {
     const ids = JSON.stringify(PANEL_BUTTONS[data.name]);
     // A fixed script: only the button ids, from the table above, are put into it.

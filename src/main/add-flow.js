@@ -9,7 +9,7 @@
 const { dialog } = require('electron');
 const util = require('./util');
 const net = require('./net');
-const { nextStart } = require('./scheduler');
+const { nextStart, isInWindow } = require('./scheduler');
 const { torrentInfo, parseMagnet } = require('./torrent/bencode');
 
 class AddFlow {
@@ -97,7 +97,7 @@ class AddFlow {
 
   // Queues to choose from in the dialogs (only shown when there is more than Main).
   queueChoices() {
-    return this.downloads.queues().map((q) => ({ id: q.id, name: q.name, next: q.schedule && q.schedule.enabled ? (nextStart(q.schedule) || new Date(0)).getTime() : 0 }));
+    return this.downloads.queues().map((q) => ({ id: q.id, name: q.name, next: q.schedule && q.schedule.enabled && !isInWindow(q.schedule) ? (nextStart(q.schedule) || new Date(0)).getTime() : 0 }));
   }
 
   async probeFor(req) {
