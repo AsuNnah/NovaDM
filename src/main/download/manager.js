@@ -573,7 +573,7 @@ class DownloadManager extends EventEmitter {
   }
 
   // Start the same download again as a new entry (new file name if the old file still exists).
-  redownload(id) {
+  redownload(id, dir) {
     const r = this.records.get(id);
     if (!r) return null;
     return this.add({
@@ -581,7 +581,21 @@ class DownloadManager extends EventEmitter {
       mirrors: r.mirrors, copies: r.copies, headers: r.headers, pageUrl: r.pageUrl, category: r.category,
       convertTs: r.convertTs, meta: r.meta, allowRename: false, size: r.kind === 'hls' || r.kind === 'dash' ? r.size : -1,
       separateAudio: r.separateAudio, magnet: r.magnet, torrentData: r.torrentData, selectFiles: r.selectFiles, infoHash: r.infoHash,
-      mergeSource: r.mergeSource, incognito: r.incognito,
+      mergeSource: r.mergeSource, incognito: r.incognito, dir,
+    });
+  }
+
+  /** How full each 32nd (or fewer: one per connection) of a file is, in percent, for the picture in Properties. */
+  parts(r) {
+    const e = this.engines.get(r.id);
+    const segs = e && e.segments && e.segments[0] && 'got' in e.segments[0] ? e.segments : null;
+    const n = Math.max(12, Math.min(32, r.connections || 0));
+    if (!segs || !(r.size > 0)) return Array(n).fill(Math.round(r.state === 'done' ? 100 : r.percent || 0));
+    const step = r.size / n;
+    return Array.from({ length: n }, (_, i) => {
+      const a = i * step; const b = a + step;
+      const have = segs.reduce((sum, s) => sum + Math.max(0, Math.min(b, s.start + s.got) - Math.max(a, s.start)), 0);
+      return Math.min(100, Math.round((have / step) * 1000) / 10);
     });
   }
 
@@ -823,10 +837,10 @@ class DownloadManager extends EventEmitter {
     return {
       ...this.summary(r),
       folder: path.dirname(r.savePath), sourceUrl: r.kind === 'hls' || r.kind === 'dash' ? r.playlistUrl : (r.sources[0] || ''),
-      mirrors: r.mirrors || [], activeMs, modifiedAt, fileExists,
+      parts: this.parts(r), mirrors: r.mirrors || [], activeMs, modifiedAt, fileExists,
       avgSpeed: activeMs > 1000 ? Math.round(r.received / (activeMs / 1000)) : 0,
       meta: r.meta || null, convertTs: r.convertTs,
-      connections: r.state === 'downloading' ? r.connections || 0 : 0, directConnections: r.directConnections || 0,
+      directConnections: r.directConnections || 0,
       speedLimitKBps: r.speedLimitKBps || 0, expectedHash: r.expectedHash || '', verify: r.verify || '',
       native: !!r.native, incognito: !!r.incognito, scanDetail: r.scanDetail || '',
       infoHash: r.infoHash || '', btFiles: r.btFiles || null, selectFiles: r.selectFiles || '', uploaded: r.uploaded || 0, magnet: r.magnet || '',
@@ -837,7 +851,7 @@ class DownloadManager extends EventEmitter {
     const hls = r.kind === 'hls' || r.kind === 'dash' || r.kind === 'merge';
     return {
       id: r.id, kind: r.kind, name: r.name, savePath: r.savePath, category: r.category,
-      state: r.state, size: r.size, received: r.received, speed: r.speed || 0,
+      state: r.state, size: r.size, received: r.received, speed: r.speed || 0, connections: r.state === 'downloading' ? r.connections || 0 : 0,
       percent: r.state === 'done' ? 100 : hls ? (r.percent || 0) : r.size > 0 ? Math.min(100, (r.received / r.size) * 100) : (r.percent || 0),
       sizeIsEstimate: hls && r.state !== 'done', resumable: r.resumable,
       pageUrl: r.pageUrl, addedAt: r.addedAt, completedAt: r.completedAt, error: r.error,

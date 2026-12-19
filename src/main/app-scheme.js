@@ -7,7 +7,7 @@ const path = require('path');
 const SCHEME = 'app';
 const ORIGIN = 'app://ui';
 const UI_DIR = path.join(__dirname, '..', 'ui');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.woff2': 'font/woff2' };
 
 // Before app 'ready' (Electron's rule for privileged schemes).
 function registerPrivileged(protocol) {

@@ -23,7 +23,7 @@ module.exports = async ({ app, browser, ipc, ytdlp, settings }) => {
     await until(async () => { const r = await read(); return r && r.build; });
     await sleep(800); // the page scrolls to the section after 300 ms
     result.before = await read();
-    result.versionOk = result.before.version === `NovaDM ${app.getVersion()}`;
+    result.versionOk = result.before.version === app.getVersion();
     result.buildOk = /Electron \d/.test(result.before.build) && /Chromium \d/.test(result.before.build);
     await tab.wc.executeJavaScript(`document.getElementById('aboutCheck').click()`);
     result.after = await until(async () => { const r = await read(); return r && r.update !== 'Checking…' && r.update !== result.before.update ? r : null; }, 20000);

@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
-const { app, BaseWindow, WebContentsView, shell, ipcMain, protocol, dialog, session: electronSession, nativeTheme, screen, webContents } = require('electron');
+const { app, BaseWindow, WebContentsView, shell, ipcMain, protocol, dialog, session: electronSession, nativeTheme, systemPreferences, screen, webContents } = require('electron');
 const { Settings } = require('./settings');
 const { AdBlocker } = require('./adblock');
 const { PopupGuard } = require('./popup');
@@ -14,6 +14,7 @@ const { guardFor, sessionLookup, openerFor } = require('./netguard');
 const { AddFlow, specFromUrl } = require('./add-flow');
 const { ClipboardWatcher } = require('./clipboard-watch');
 const { notify } = require('./notify');
+const { fmtSize, dlFail } = require('../ui/format');
 const country = require('./country');
 const { applyProxy, proxyCredentials, encryptPassword, primeCredentials, decryptedPassword } = require('./proxy');
 const { Scheduler } = require('./scheduler');
@@ -187,12 +188,26 @@ function endPageFs(tab, closed) {
   setPageFs(tab, false);
 }
 
+// The panel view covers the page from where its panel starts. With no panel open it's only as big as the notices
+// in the corner, so the page around them stays usable.
+const PLACES = { tabsearch: 'tabs', shortcuts: 'page', 'download-ask': 'page', 'links-ask': 'page', 'torrent-files': 'page' };
+const NOTICE_W = 392;
+function overlayBounds(cb) {
+  const c = wins[curKind];
+  if (!panelOpen && c.noticeH) {
+    const w = Math.min(cb.width, Math.round(NOTICE_W * browsing.scale())); const h = Math.min(cb.height, Math.round(c.noticeH * browsing.scale()));
+    return { x: cb.x + cb.width - w, y: cb.y + cb.height - h, width: w, height: h };
+  }
+  const y = browsing.panelTop(c.place || 'bar');
+  return { x: 0, y, width: cb.width, height: Math.max(0, cb.y + cb.height - y) };
+}
+
 function layout() {
   if (!win || win.isDestroyed() || !chromeView) return;
   const [w] = win.getContentSize();
   chromeView.setBounds({ x: 0, y: 0, width: w, height: pageFs[curKind] ? 0 : browsing.chromeHeight() });
   const cb = contentBounds();
-  overlayView.setBounds(cb);
+  overlayView.setBounds(overlayBounds(cb));
   browser.setBounds(cb);
   if (browsing.findView) browsing.findView.setBounds(browsing.findBounds(cb));
 }
@@ -215,21 +230,26 @@ function ensureKeyboard() {
 const keyboardSoon = () => { const kind = curKind; setTimeout(() => inCtx(kind, ensureKeyboard), 30); };
 
 function restack() {
-  // Keep z-order: page tab (bottom) < find bar < overlay < chrome (top). Nothing to do once the
+  // Keep z-order: page tab (bottom) < find bar < chrome < overlay (top). Nothing to do once the
   // window is gone (tabs are still being closed while NovaDM quits).
   if (!win || win.isDestroyed()) return;
   const root = win.contentView;
   if (browsing && browsing.findView) { try { root.addChildView(browsing.findView); } catch {} }
-  try { root.addChildView(overlayView); } catch {}
   try { root.addChildView(chromeView); } catch {}
+  try { root.addChildView(overlayView); } catch {} // on top: panels reach over the bookmarks bar
 }
 
 // Downloads, add-ons and bookmarks show in every window; everything else in the current one.
 const TO_ALL = new Set(['dns-warning', 'downloads', 'addons', 'bookmarks', 'download-complete', 'adblock-ready']);
 // Toolbar panels open under their button however they were opened: a click, a shortcut, the ☰ menu, "download the
 // video". The button's place is read from the toolbar here, the one way every opening goes (1.8.5 had it on clicks only).
-const PANEL_BUTTONS = { history: ['history-btn'], media: ['media-btn'], downloads: ['dl-btn'], shields: ['shield-pill', 'route-pill'], menu: ['menu-btn'] };
+const PANEL_BUTTONS = { grabber: ['grab-btn'], history: ['history-btn'], media: ['media-btn'], downloads: ['dl-btn'], shields: ['shield-pill', 'route-pill'], menu: ['menu-btn'] };
+// What the user opened gets the keyboard. Anything that comes by itself doesn't: it would swallow what's being typed.
+const TAKES_KEYS = /^(open-panel|bookmark-popup|download-ask|links-ask|torrent-files)$/;
+const OPENS = /^(open-panel|omni-suggest|bookmark-popup|[a-z-]+-ask|torrent-files|password-warning)$/;
 function sendUI(name, data) {
+  if (OPENS.test(name) && wins[curKind]) { wins[curKind].place = PLACES[name === 'open-panel' ? data.name : name] || 'bar'; layout(); }
+  if (TAKES_KEYS.test(name) && data.origin !== 'clipboard' && !overlayView.webContents.isDestroyed()) overlayView.webContents.focus();
   if (name === 'open-panel' && data && PANEL_BUTTONS[data.name] && !data.anchor && chromeView && !chromeView.webContents.isDestroyed()) {
     const ids = JSON.stringify(PANEL_BUTTONS[data.name]);
     // A fixed script: only the button ids, from the table above, are put into it.
@@ -250,8 +270,27 @@ function sendNow(name, data) {
 function setPanel(open) {
   panelOpen = open;
   if (wins[curKind]) wins[curKind].panelOpen = open;
-  overlayView.setVisible(open);
+  overlayView.setVisible(open || !!(wins[curKind] && wins[curKind].noticeH));
+  layout();
   if (open) restack();
+}
+
+// Notices: in NovaDM's corner while one of its windows is in front, otherwise the system's own. `state` picks the mark,
+// `actions` are [label, what it does]. Good news leaves by itself; a failure stays until it's closed.
+const notices = new Map(); // id -> actions
+let noticeSeq = 0;
+function notice(n) {
+  const kind = Object.keys(wins).find((k) => wins[k].win.isFocused());
+  if (!kind) return notify(n);
+  const id = ++noticeSeq;
+  notices.set(id, (n.actions || []).map(([, fn]) => fn));
+  inCtx(kind, () => sendUI('notice', { id, state: n.state || 'done', title: n.title, body: String(n.body || '').slice(0, 250), actions: (n.actions || []).map(([label]) => label) }));
+  return null;
+}
+function noticeSize(height) {
+  wins[curKind].noticeH = Math.max(0, Math.min(2000, Math.round(Number(height) || 0)));
+  setPanel(panelOpen);
+  if (wins[curKind].noticeH) restack();
 }
 
 function showWindow() {
@@ -271,7 +310,7 @@ function createWindow(kind = 'normal', { restore = true, bounds = null } = {}) {
   const place = onScreen(bounds) ? bounds : {};
   const w = new BaseWindow({
     width: 1280, height: 820, ...place, minWidth: 680, minHeight: 480, frame: false,
-    backgroundColor: priv ? '#120a1f' : '#08090b', title: priv ? 'NovaDM – Private' : 'NovaDM', show: priv || !startHidden, icon,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#2B2B2B' : '#FBFBFB', title: priv ? 'NovaDM – Private' : 'NovaDM', show: priv || !startHidden, icon,
   });
   // Its own taskbar button with the private icon, so a private window is easy to tell apart.
   if (priv && w.setAppDetails) w.setAppDetails({ appId: 'app.novadm.browser.private', appIconPath: icon, appIconIndex: 0 });
@@ -483,28 +522,32 @@ function wireEvents() {
     afterDownloadHooks('finished', rec);
     if (rec.scan === 'threat') {
       // Always shown, whatever the notification setting.
-      notify({ title: `${process.platform === 'linux' ? 'ClamAV' : 'Microsoft Defender'} found a threat`, body: `${rec.name}: ${rec.scanDetail || 'threat'}`, onClick: () => { showWindow(); browser.openInternal('downloads'); } });
+      notice({ state: 'fail', title: `${process.platform === 'linux' ? 'ClamAV' : 'Microsoft Defender'} found a threat`, body: `${rec.name}: ${rec.scanDetail || 'threat'}`, onClick: () => { showWindow(); browser.openInternal('downloads'); } });
       return;
     }
     if (!settings.get('notifyOnComplete')) return;
     const bad = rec.verify === 'mismatch';
-    notify({
-      title: bad ? 'Download finished, but the checksum does not match' : 'Download finished',
-      body: rec.name,
+    const folder = () => shell.showItemInFolder(rec.savePath);
+    const open = () => ipcHandlers['downloads.openFile']({ id: rec.id });
+    notice({
+      state: bad ? 'fail' : 'done',
+      title: bad ? `${rec.name}: the checksum doesn’t match` : `${rec.name} is ready`,
+      body: bad ? 'The file may be damaged or changed. It stays in your folder.' : [rec.size > 0 ? `${fmtSize(rec.size)}.` : '', rec.scan === 'clean' ? 'No threats found.' : ''].filter(Boolean).join(' '),
       // Programs and archives open their folder; other files open directly.
-      onClick: () => (['programs', 'archives'].includes(rec.category) || bad ? shell.showItemInFolder(rec.savePath) : shell.openPath(rec.savePath)),
+      onClick: () => (['programs', 'archives'].includes(rec.category) || bad ? folder() : open()),
+      actions: bad ? [['Show in folder', folder]] : [['Open', open], ['Show in folder', folder]],
     });
   });
   downloads.on('failed', (rec) => {
     afterDownloadHooks('failed', rec);
-    if (rec.errorCode === 'NEEDS_FFMPEG') {
-      notify({ title: 'This video needs FFmpeg', body: 'Install it in Settings → Add-ons, then retry the download.', onClick: () => { showWindow(); browser.openInternal('settings'); } });
-      return;
-    }
-    if (!settings.get('notifyOnComplete')) return;
-    notify({
-      title: 'Download failed', body: `${rec.name}: ${rec.error || 'error'}`,
-      onClick: () => { if (win) { win.focus(); browser.openInternal('downloads'); } },
+    const needs = { NEEDS_FFMPEG: 'FFmpeg', NEEDS_ARIA2: 'aria2' }[rec.errorCode];
+    if (!needs && !settings.get('notifyOnComplete')) return;
+    const list = () => { showWindow(); browser.openInternal('downloads'); };
+    const addons = () => { showWindow(); browser.openInternal('settings?section=addons'); };
+    const [what, code] = dlFail(rec);
+    notice({
+      state: 'fail', title: `${rec.name} failed`, body: `${[what, code].filter(Boolean).join(', ')}.`, onClick: needs ? addons : list,
+      actions: needs ? [['Install…', addons]] : rec.errorCode === 'LINK_EXPIRED' ? [['Refresh link…', list]] : [['Retry', () => downloads.resume(rec.id)], ['Show downloads', list]],
     });
   });
 }
@@ -521,9 +564,9 @@ function onPageDownload(event, item, info) {
     net.fetchBuffer(info.url, { session: ses, headers: info.pageUrl ? { referer: info.pageUrl } : {}, maxBytes: 20 * 1024 * 1024, timeoutMs: 20000 })
       .then((r) => {
         const res = addFlow.requestTorrentFile(r.body, { origin: 'page', pageUrl: info.pageUrl, tabId: info.tabId, incognito: info.incognito });
-        if (res && res.ok === false) notify({ title: 'Not a torrent file', body: res.error });
+        if (res && res.ok === false) notice({ state: 'fail', title: 'Not a torrent file', body: res.error });
       })
-      .catch((e) => notify({ title: 'Could not open the torrent', body: e.message }));
+      .catch((e) => notice({ state: 'fail', title: 'Could not open the torrent', body: e.message }));
     return;
   }
   if (http && !info.viaPost) {
@@ -552,9 +595,9 @@ function siteCredentials(host) {
 // Theme (system / dark / light) for NovaDM and the pages it shows, and the accent colour of its own UI.
 const uiCssKeys = new Map();
 function accentCss() {
-  const c = /^#[0-9a-f]{6}$/i.test(settings.get('accent') || '') ? settings.get('accent') : '#5b7cfa';
-  const dark = '#' + [1, 3, 5].map((i) => Math.round(parseInt(c.slice(i, i + 2), 16) * 0.82).toString(16).padStart(2, '0')).join('');
-  return `:root{--accent:${c} !important;--accent2:${dark} !important;}`;
+  let system = '';
+  try { system = systemPreferences.getAccentColor(); } catch {} // not on every Linux desktop
+  return require('./accent').accentCss(settings.get('accent'), system);
 }
 async function styleUi(wc) {
   if (!wc || wc.isDestroyed()) return;
@@ -575,7 +618,7 @@ function applyAppearance() {
 function afterDownloadHooks(event, rec) {
   if (rec.kind === 'convert') return;
   if (event === 'finished' && settings.get('afterProgram')) {
-    hooks.runProgram(settings.get('afterProgram'), settings.get('afterArgs'), rec).then((r) => { if (!r.ok) notify({ title: 'Could not start your program', body: r.error }); });
+    hooks.runProgram(settings.get('afterProgram'), settings.get('afterArgs'), rec).then((r) => { if (!r.ok) notice({ state: 'fail', title: 'Could not start your program', body: r.error }); });
   }
   if (settings.get('webhookUrl')) hooks.sendWebhook(settings.get('webhookUrl'), event, rec).then((r) => { if (!r.ok) console.error('webhook', r.error || r.status); });
 }
@@ -624,7 +667,7 @@ ipcMain.handle('siteext:fetch', (e, url, opts) => siteExt.fetchFor(e.sender.id, 
 function handleLaunch(argv) {
   for (const item of parseLaunchArgs(argv.slice(1))) {
     if (item.torrentFile) {
-      try { addFlow.requestTorrentFile(fs.readFileSync(item.torrentFile), { origin: 'link' }); } catch (e) { notify({ title: 'Could not open the torrent', body: e.message }); }
+      try { addFlow.requestTorrentFile(fs.readFileSync(item.torrentFile), { origin: 'link' }); } catch (e) { notice({ state: 'fail', title: 'Could not open the torrent', body: e.message }); }
       continue;
     }
     const spec = specFromUrl(item.url, { pageUrl: item.referer || '' });
@@ -691,7 +734,8 @@ function handleShortcut(tab, action) {
   const wc = tab.wc;
   const pick = (i) => { if (browser.order[i] != null) browser.selectTab(browser.order[i]); };
   switch (action) {
-    case 'find': return browsing.openFind();
+    // In Settings, Ctrl+F finds a setting.
+    case 'find': if (/^novadm:\/\/settings/.test(tab.url) && wc) { wc.focus(); return wc.executeJavaScript("document.getElementById('settingsSearch').focus()").catch(() => {}); } return browsing.openFind();
     case 'find-next': case 'find-prev': return browsing.findOpen ? sendFindStep(action === 'find-next') : browsing.openFind();
     case 'bookmark': return browsing.toggleActiveBookmark();
     case 'bookmark-all': return ipcHandlers['bookmarks.addAllTabs']();
@@ -706,6 +750,10 @@ function handleShortcut(tab, action) {
     case 'close-tab': return browser.closeTab(tab.id);
     case 'close-window': return win && win.close();
     case 'reopen-tab': return browser.reopenClosed(!!(tab && tab.incognito));
+    // F6: the newest notice if one is on the screen, otherwise the address box.
+    case 'next-area': if (wins[curKind].noticeH && !panelOpen) { overlayView.webContents.focus(); return sendUI('notice-focus', {}); }
+      // On the Downloads page with the details open: between them and the list.
+      if (/^novadm:\/\/downloads/.test(tab.url) && wc) { wc.executeJavaScript('nextArea()').then((done) => { if (!done) handleShortcut(tab, 'focus-address'); }).catch(() => {}); return; } // falls through
     case 'focus-address': leavePageFs(); chromeView.webContents.focus(); return sendUI('focus-address', {});
     case 'reload': return browser.reload(tab.id);
     case 'hard-reload': return wc && wc.reloadIgnoringCache();
@@ -773,7 +821,8 @@ async function showTaskManager() {
 }
 
 function showShortcutList() {
-  dialog.showMessageBox(win, { type: 'info', title: 'Keyboard shortcuts', message: 'Keyboard shortcuts', detail: SHORTCUT_LIST.map(([h, t]) => `${h}\n${t}`).join('\n\n'), buttons: ['OK'] });
+  setPanel(true);
+  sendUI('open-panel', { name: 'shortcuts', list: SHORTCUT_LIST });
 }
 
 // F3 / Ctrl+G while the find bar is open: next or previous match of what it holds.
@@ -867,7 +916,7 @@ app.whenReady().then(async () => {
   adblock.protection = (url, incognito) => hardening.protectionFor(settings, url, incognito);
   transport = new Transport({ session: browser.normalSession, settings, certFor: (host) => browser.acceptedCerts(host) });
   downloads = new DownloadManager(settings, browser.normalSession, { transport, privateSession: browser.incognitoSession });
-  addFlow = new AddFlow({ downloads, settings, browser, sendUI, setPanel, getWindow: () => win, notify });
+  addFlow = new AddFlow({ downloads, settings, browser, sendUI, setPanel, getWindow: () => win, notify: notice });
   // Helper tools on demand (FFmpeg, aria2): downloaded with NovaDM's own engine (speed limit and
   // proxy apply) and checked before use.
   const toolText = async (url) => (await net.fetchText(url, { session: browser.normalSession, timeoutMs: 20000 })).text;
@@ -1026,6 +1075,7 @@ app.whenReady().then(async () => {
   // Appearance: theme now, accent once NovaDM's own views have loaded, and on every change.
   applyAppearance();
   settings.on('change', (c) => { if ('theme' in c || 'accent' in c) applyAppearance(); });
+  if (systemPreferences.on) systemPreferences.on('accent-color-changed', applyAppearance); // "Auto" follows Windows
   // Started with a link or file (command line, novadm://, magnet:, .torrent).
   setTimeout(() => handleLaunch(process.argv), 800);
   // "Resume unfinished downloads when NovaDM starts".
@@ -1034,7 +1084,7 @@ app.whenReady().then(async () => {
   scheduler = new Scheduler({ settings, downloads });
   downloads.scheduler = scheduler;
   scheduler.start();
-  background = new Background({ settings, downloads, getWindow: () => (wins[browser.normalWindow()] ? wins[browser.normalWindow()].win : null), showWindow, notify, sendUI, setPanel }); // the tray hides the main window
+  background = new Background({ settings, downloads, getWindow: () => (wins[browser.normalWindow()] ? wins[browser.normalWindow()].win : null), showWindow, notify: notice, sendUI, setPanel }); // the tray hides the main window
   background.start();
   // Extensions start after the window exists; tabs opened before that are registered now.
   extensions.init({ browser, getWindow: () => win })
@@ -1050,7 +1100,9 @@ app.whenReady().then(async () => {
 
   ipcHandlers = registerIpc({
     getManagers: () => ({ settings, adblock, popup, media, downloads, browser, win, extensions, addFlow, scheduler, background, ffmpeg, aria2, api, ytdlp, siteExt, toolDownloadFn: () => toolDownloadRef, getApiStatus: () => apiStatus, getDnsStatus: () => dnsStatus }),
-    setPanel, sendUI, sendMediaState,
+    setPanel, sendUI, sendMediaState, noticeSize,
+    showShortcutList,
+    noticeAct: (id, i) => { const fn = (notices.get(id) || [])[i]; notices.delete(id); if (fn) fn(); },
     inSenderCtx: (sender, fn) => inCtx(viewKind.get(sender.id) || curKind, fn), // a call from a window's toolbar acts in that window
     downloadItem,
     reviewBlockedPopup,
@@ -1133,10 +1185,10 @@ app.whenReady().then(async () => {
     if (!INTERNAL.test(method) || !ipcHandlers[method]) throw new Error('Unknown method ' + method);
     return inCtx(kindOfArgs([browser.tabIdForWc(event.sender.id)]), () => ipcHandlers[method](args || {}));
   });
-  // Live updates for open Downloads pages.
+  // Live updates for open Downloads pages, and new tab pages (not in a private window).
   downloads.on('changed', () => {
-    const tabs = browser.internalTabs('downloads');
-    if (!tabs.length) return; // no Downloads page open: don't build the list a second time
+    const tabs = [...browser.internalTabs('downloads'), ...browser.newTabPages()];
+    if (!tabs.length) return; // no such page open: don't build the list a second time
     const data = { list: downloads.list(), summary: downloads.activeSummary() };
     for (const t of tabs) t.wc.send('novadm:internal-event', 'downloads', data);
   });

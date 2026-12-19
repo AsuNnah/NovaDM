@@ -99,7 +99,7 @@ module.exports = async ({ app, browser, ipc, browsing, downloads, adblock, setti
     // 3. Downloads popup and badge in the private window: its own downloads only.
     const pPanel = viewOf(privWin(), 'panel');
     await until(() => pPanel.executeJavaScript(`(dlData.list || []).some((d) => d.name === 'private-done.bin')`), 5000);
-    const shown = await pPanel.executeJavaScript(`renderDownloads(); [...content.querySelectorAll('.row .nm')].map((e) => e.textContent)`);
+    const shown = await pPanel.executeJavaScript(`renderDownloads(); [...content.querySelectorAll('.dp .nm')].map((e) => e.textContent)`);
     result.privatePopup = shown;
     c.privatePopupListsOwnOnly = shown.includes('private-done.bin') && !shown.some((n) => /^normal-/.test(n));
     await until(() => downloads.list().some((d) => d.name === 'normal-running.bin' && d.state === 'downloading'), 8000);

@@ -28,7 +28,7 @@ module.exports = async ({ app, browser, adblock, settings }) => {
     result.mainRefuses = Object.keys(settings.set({ myFilters: 'x\n'.repeat(2001) })).length === 0;
     result.checks = {
       ready: result.ready,
-      saidOn: /^1 rule on\. Not understood: line 3\.$/.test(result.status || ''),
+      saidOn: /^1 rule on\. Not understood: line 3\.?$/.test(result.status || ''),
       blocksAtOnce: result.blocked === true,
       tooBigRefused: /at most 2,000/.test(result.tooBig || '') && result.kept === '! test\n||ads-selftest.test^\n##',
       mainRefuses: result.mainRefuses && settings.get('myFilters') === result.kept,

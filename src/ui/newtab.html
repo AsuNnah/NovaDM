@@ -1,55 +1,30 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; font-src 'self';" />
 <title>New tab</title>
-<style>
-:root{color-scheme:dark;--bg:#1b1d22;--card:#24272e;--line:#3a3f4b;--fg:#e6e8ec;--fg2:#a6adbb;--fg3:#767d8c;--accent:#5b7cfa;}
-@media (prefers-color-scheme: light){:root{color-scheme:light;--bg:#f4f6f9;--card:#fafafa;--line:#e2e5ea;--fg:#1c1e24;--fg2:#5a6271;--fg3:#8b93a3;}}
-*{box-sizing:border-box;}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.5 'Segoe UI Variable','Segoe UI',system-ui,sans-serif;}
-.wrap{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;gap:22px;animation:nv-fade var(--dur-fast) var(--ease-out);}
-form{width:min(620px,92%);}
-.search{display:flex;align-items:center;gap:10px;height:52px;padding:0 20px;background:color-mix(in srgb,var(--fg) 5%,transparent);box-shadow:var(--ring);border-radius:999px;transition:box-shadow var(--dur-quick) var(--ease-out),background-color var(--dur-quick) var(--ease-out);}
-.search:focus-within{background:var(--bg2);box-shadow:0 0 0 1.5px var(--accent),0 0 0 6px color-mix(in srgb,var(--accent) 16%,transparent);}
-.search input{flex:1;border:none;outline:none;background:transparent;color:var(--fg);font-size:16px;}
-.search svg{color:var(--fg3);flex:none;}
-.clock{font-family:var(--font-display);font-size:76px;font-weight:400;line-height:1;letter-spacing:1px;}
-.greet{font-family:var(--font-display);font-size:24px;color:var(--fg2);margin-top:-8px;}
-.stats{display:flex;gap:32px;color:var(--fg2);font-size:13px;margin-top:6px;}
-.stats b{display:block;font-size:22px;font-weight:600;color:var(--fg);}
-.stat{text-align:center;}
-.hint{color:var(--fg3);font-size:12.5px;}
-.privnote{display:none;max-width:560px;padding:18px 22px;border-radius:var(--r-lg);background:var(--card);box-shadow:var(--ring);color:var(--fg2);font-size:13px;line-height:1.6;}
-.privnote b{color:var(--fg);}
-.privnote ul{margin:6px 0 10px;padding-left:18px;}
-:root.private .privnote{display:block;}
-:root.private .stats,:root.private .hint{display:none;}
-</style>
 <link rel="stylesheet" href="theme.css" />
+<link rel="stylesheet" href="pages.css" />
 </head>
 <body>
-  <div class="wrap">
-    <div class="clock" id="clock">--:--</div>
-    <div class="greet" id="greet"></div>
-    <form id="f">
-      <div class="search">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
-        <input id="q" type="text" placeholder="Search the web or type a URL" spellcheck="false" />
-      </div>
-    </form>
-    <div class="stats">
-      <div class="stat"><b id="s-ads">0</b> ads blocked</div>
-      <div class="stat"><b id="s-pop">0</b> pop-ups stopped</div>
-      <div class="stat"><b id="s-dl">0</b> downloads</div>
-    </div>
-    <div class="privnote">
-      <b>NovaDM won't keep</b> from this window: the pages you visit, cookies and site data, sign-ins, and what you type into forms. They are deleted when you close the private window.
-      <ul><li>Files you download and bookmarks you add are kept.</li><li>Websites, your employer or school, and your internet provider can still see what you visit.</li></ul>
-    </div>
-    <div class="hint">Play a video on any site, then click the media icon in the toolbar to download it.</div>
+<div class="pg"><div class="nt">
+  <h1 class="priv">This window forgets when you close it</h1>
+  <div class="ntop"><form id="f"><label class="inp big"><i data-ic="search" data-s="14"></i><input id="q" type="text" placeholder="Search the web or type an address" aria-label="Search the web or type an address" spellcheck="false" autocomplete="off" /></label></form><span class="q n" id="clock"></span></div>
+  <div class="norm">
+    <div id="dlBox" hidden><h3>Downloads</h3><div id="dls"></div></div>
+    <div class="two"><div id="bmBox" hidden><h3>Bookmarks</h3><div id="bms"></div></div><div id="hBox" hidden><h3>Where you left off</h3><div id="hs"></div></div></div>
+    <p class="tip"><span class="n" id="s-ads">0</span> ads blocked, <span class="n" id="s-pop">0</span> pop-ups stopped, <span class="n" id="s-dl">0</span> downloads. Play a video on any site, then press Videos in the toolbar to download it.</p>
   </div>
-  <script src="newtab.js"></script>
+  <div class="priv">
+    <div class="two"><div><h3>NovaDM won’t keep</h3><div class="hr" data-mark="fail">The pages you visit</div><div class="hr" data-mark="fail">Cookies and site data</div><div class="hr" data-mark="fail">Sign-ins</div><div class="hr" data-mark="fail">What you type into forms</div></div>
+      <div><h3>What stays</h3><div class="hr" data-mark="done">Files you download</div><div class="hr" data-mark="done">Bookmarks you add</div></div></div>
+    <p class="tip">Websites, your employer or school, and your internet provider can still see what you visit.</p>
+  </div>
+</div></div>
+<script src="format.js"></script>
+<script src="ui.js"></script>
+<script src="dl-actions.js"></script>
+<script src="newtab.js"></script>
 </body>
 </html>

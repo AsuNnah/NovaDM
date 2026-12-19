@@ -60,7 +60,7 @@ module.exports = async ({ app, browser, settings }) => {
       language: p.lang === 'de-DE' && /^de-DE/.test(p.langs) && /^de/.test(p.locale),
       locationRefused: /^refused 1$/.test(p.geo || ''),
       failsClosed: !!result.failedTo && result.seen.length === before,
-      saysProxyDown: /proxy for "Selftest exit" isn't answering/i.test(result.errorText),
+      saysProxyDown: /proxy for “Selftest exit” isn’t answering/i.test(result.errorText),
       switchBackButton: result.switchedBack,
       backToRealTimeZone: result.tzAfter === realTz,
     };

@@ -1,5 +1,5 @@
 'use strict';
-// How a new download gets added, whatever started it (a page, "Download link with NovaDM", the
+// How a new download gets added, whatever started it (a page, "Download link", the
 // Downloads page, the clipboard):
 //  - Refresh link: if the user is getting a fresh link for a failed download in this tab, the new
 //    link continues that download instead of starting another one.
@@ -9,6 +9,7 @@
 const { dialog } = require('electron');
 const util = require('./util');
 const net = require('./net');
+const { nextStart } = require('./scheduler');
 const { torrentInfo, parseMagnet } = require('./torrent/bencode');
 
 class AddFlow {
@@ -96,7 +97,7 @@ class AddFlow {
 
   // Queues to choose from in the dialogs (only shown when there is more than Main).
   queueChoices() {
-    return this.downloads.queues().map((q) => ({ id: q.id, name: q.name, scheduled: !!(q.schedule && q.schedule.enabled) }));
+    return this.downloads.queues().map((q) => ({ id: q.id, name: q.name, next: q.schedule && q.schedule.enabled ? (nextStart(q.schedule) || new Date(0)).getTime() : 0 }));
   }
 
   async probeFor(req) {
@@ -201,10 +202,10 @@ class AddFlow {
     const rec = this.downloads.get(id);
     try {
       await this.downloads.refreshLink(id, spec.kind === 'hls' || spec.kind === 'dash' ? spec.playlistUrl : spec.url, { size: spec.size, headers: spec.headers, copies: spec.copies });
-      this.notify({ title: 'Link refreshed', body: `Continuing ${rec.name}` });
+      this.notify({ title: 'Link refreshed', body: `Continuing ${rec.name} where it stopped.` });
       return { ok: true, id, refreshed: true };
     } catch (e) {
-      this.notify({ title: 'Could not refresh the link', body: `${rec.name}: ${e.message || e}` });
+      this.notify({ state: 'fail', title: 'Could not refresh the link', body: `${rec.name}: ${e.message || e}` });
       return { ok: false, error: e.message };
     }
   }

@@ -1,491 +1,313 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; font-src 'self';" />
 <title>Settings</title>
-<style>
-:root{color-scheme:dark;--bg:#1b1d22;--card:#24272e;--line:#3a3f4b;--fg:#e6e8ec;--fg2:#a6adbb;--fg3:#767d8c;--accent:#3b6ef5;--ok:#35c28a;--warn:#e6a23c;}
-@media (prefers-color-scheme: light){:root{color-scheme:light;--bg:#f4f6f9;--card:#fafafa;--line:#e2e5ea;--fg:#1c1e24;--fg2:#5a6271;--fg3:#8b93a3;}}
-*{box-sizing:border-box;}
-[hidden]{display:none !important;}
-html,body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 'Segoe UI Variable','Segoe UI',system-ui,sans-serif;}
-.wrap{max-width:720px;margin:0 auto;padding:32px 24px 60px;}
-h1{font-size:24px;font-weight:600;margin:0 0 24px;}
-h2{font-family:var(--font-display);font-size:19px;font-weight:400;color:var(--fg);margin:32px 0 12px;}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;}
-.row{display:flex;align-items:center;gap:16px;padding:14px 18px;border-top:1px solid var(--line);}
-.row:first-child{border-top:none;} #aboutAddons .row:first-child{border-top:1px solid var(--line);}
-.lbl{flex:1;min-width:0;}
-.lbl b{display:block;font-weight:500;}
-.lbl span{display:block;color:var(--fg3);font-size:12.5px;}
-select,input[type=number],input[type=text],input[type=password]{height:32px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:inherit;padding:0 10px;outline:none;}
-select:focus,input:focus{border-color:var(--accent);}
-input[type=number]{width:96px;}
-.mini{display:flex;gap:6px;flex-wrap:wrap;align-items:center;}
-.mini input[type=text],.mini input[type=password]{width:150px;}
-.mini input[type=number]{width:80px;}
-.mini.capped{align-items:flex-end;}
-.mini label{display:flex;flex-direction:column;gap:2px;font-size:11.5px;color:var(--fg3);}
-.ffacts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;}
-.ffbar{height:4px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:8px;max-width:320px;}
-.ffbar>i{display:block;height:100%;width:0;background:var(--accent);}
-input[type=text]{width:280px;}
-.path{max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg2);font-size:12.5px;}
-button{height:32px;padding:0 14px;border-radius:7px;border:1px solid var(--line);background:transparent;color:var(--fg);font:inherit;cursor:pointer;}
-.sw{position:relative;width:40px;height:22px;flex:none;}
-#settingsSearch{width:100%;height:38px;margin:0 0 6px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--fg);font:inherit;outline:none;}
-#settingsSearch:focus{border-color:var(--accent);}
-.nomatch{display:none !important;}
-.empty-search{color:var(--fg3);padding:30px 0;text-align:center;}
-.note-row{background:color-mix(in srgb,var(--warn) 10%,transparent);}
-.chk,.mini label.chk{display:flex;flex-direction:row;align-items:center;gap:6px;font-size:13px;color:var(--fg2);}
-.sw input{opacity:0;width:0;height:0;}
-.sw i{position:absolute;inset:0;border-radius:999px;background:var(--line);cursor:pointer;transition:.15s;}
-.sw i::after{content:'';position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.15s;}
-.sw input:checked + i{background:var(--accent);}
-.sw input:checked + i::after{left:21px;}
-.notes h3{font-size:14px;margin:0 0 4px;} .notes h4{font-size:12.5px;margin:10px 0 2px;color:var(--fg2);}
-.notes ul{margin:0;padding-left:18px;color:var(--fg3);font-size:12.5px;} .notes li{margin:2px 0;}
-.status{font-size:12.5px;margin-top:4px;}
-.status.ok{color:var(--ok);} .status.warn{color:var(--warn);}
-.myf{display:block;width:100%;box-sizing:border-box;min-height:96px;margin-top:8px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:12.5px/1.5 ui-monospace,Consolas,monospace;padding:8px 10px;resize:vertical;outline:none;} .myf:focus-visible{border-color:var(--accent);} .myfbar{display:flex;align-items:center;gap:10px;margin-top:6px;}
-.forget{margin-top:8px;} .frow{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line);} .frow:first-child{border-top:0;} .frow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;} .fx{border:0;background:none;color:var(--fg3);border-radius:6px;width:26px;height:26px;cursor:default;} .fx:hover{background:var(--hover);color:var(--fg);} .fx:focus-visible{outline:2px solid var(--accent);} .fempty{color:var(--fg3);font-size:12.5px;}
-.saved{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 16px;font-size:12.5px;opacity:0;transition:opacity .2s;}
-.saved.on{opacity:1;}
-</style>
 <link rel="stylesheet" href="theme.css" />
+<link rel="stylesheet" href="settings.css" />
 </head>
 <body>
-<div class="wrap">
-  <h1>Settings</h1>
-  <input type="search" id="settingsSearch" placeholder="Search settings" spellcheck="false" autocomplete="off" />
-  <div class="empty-search" id="noMatch" hidden>No settings match your search.</div>
-
-  <h2>Appearance</h2>
-  <div class="card">
-    <div class="row">
-      <div class="lbl"><b>Theme</b><span data-linux="&quot;Like the system&quot; follows the desktop's setting. Pages that support it follow along.">"Like Windows" follows the Windows setting. Pages that support it follow along.</span></div>
-      <select id="theme"><option value="system" data-linux="Like the system">Like Windows</option><option value="dark">Dark</option><option value="light">Light</option></select>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Accent colour</b></div>
-      <select id="accent"><option value="#5b7cfa">Blue</option><option value="#8b5cf6">Violet</option><option value="#ec4899">Pink</option><option value="#ef4444">Red</option><option value="#f59e0b">Amber</option><option value="#10b981">Green</option><option value="#06b6d4">Teal</option></select>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Size of NovaDM's screens</b><span>Toolbar, menus and NovaDM's own pages.</span></div>
-      <select id="uiScale"><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="125">125%</option><option value="150">150%</option></select>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Page size</b><span>Ctrl + plus / minus zooms a page; Ctrl + 0 goes back to 100%. The zoom applies to every page of that site.</span></div>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Show the bookmarks bar</b><span>Under the address bar, once you have bookmarks (Ctrl+Shift+B).</span></div>
-      <label class="sw"><input type="checkbox" id="showBookmarksBar"><i></i></label>
-    </div>
-  </div>
-
-  <h2>Tabs</h2>
-  <div class="card">
-    <div class="row">
-      <div class="lbl"><b>Open the tabs from last time</b><span>Only the tab you were on loads right away; the others load when you click them. Sites you are signed in to keep you signed in. Private windows are never kept.</span></div>
-      <label class="sw"><input type="checkbox" id="restoreTabs"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Unload inactive tabs</b><span>Frees the memory and CPU of tabs you haven't looked at for a while. They stay in the tab strip and load again when clicked, back where you were. Tabs playing sound are kept.</span></div>
-      <select id="discardTabsAfter"><option value="0">Never</option><option value="15">After 15 minutes</option><option value="30">After 30 minutes</option><option value="60">After 1 hour</option><option value="120">After 2 hours</option></select>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Unload tabs when memory is low</b><span data-linux="When the PC is short of memory, or NovaDM uses a large share of it, background tabs are unloaded at once, the longest unused first. The tab you're on, tabs playing sound and tabs still loading are kept.">When Windows is short of memory, or NovaDM uses a large share of it, background tabs are unloaded at once, the longest unused first. The tab you're on, tabs playing sound and tabs still loading are kept.</span></div>
-      <label class="sw"><input type="checkbox" id="memorySaver"><i></i></label>
-    </div>
-  </div>
-
-  <h2 id="privacy">Privacy and security</h2>
-  <div class="card">
-    <div class="row">
-      <div class="lbl"><b>Secure DNS</b><span>Looks up sites over an encrypted connection. Fixes sites that open in other browsers but show a certificate error here.</span><div class="status" id="dnsStatus"></div></div>
-      <select id="secureDns"></select>
-    </div>
-    <div class="row" id="strictRow">
-      <div class="lbl"><b>Strict only</b><span>Never fall back to your network's DNS. If the secure servers don't answer, pages won't load.</span></div>
-      <label class="sw"><input type="checkbox" id="secureDnsStrict"><i></i></label>
-    </div>
-    <div class="row" id="customRow" hidden>
-      <div class="lbl"><b>Custom DNS-over-HTTPS address</b><span>For example https://dns.nextdns.io/your-id</span></div>
-      <input type="text" id="secureDnsCustom" placeholder="https://" />
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Block ads and trackers</b><span>Turn it off for one site from the shield in the address bar.</span></div>
-      <label class="sw"><input type="checkbox" id="adblock"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>My filters</b><span>Your own blocking rules, one per line, in the usual ad-block style. Lines starting with ! are notes. Kept only on this PC.</span>
-        <textarea id="myFilters" class="myf" spellcheck="false" aria-label="My filters"></textarea>
-        <div class="myfbar"><button id="myFiltersSave">Save</button><span id="myFiltersStatus" class="status" role="status"></span></div>
-      </div>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Pop-ups and new windows</b><span>Ask: pop-ups and links that open another site in a new tab ask first. Block: pop-ups are blocked; links to other sites still ask. Ad-site pop-ups are always blocked. For one annoying site, open the Guard button in the address bar and choose "Always block pop-ups on this site" (or tick "Remember my choice" when NovaDM asks): that site's pop-ups are then blocked without asking.</span></div>
-      <select id="popupMode"><option value="ask">Ask me (recommended)</option><option value="block">Block pop-ups</option><option value="allow">Allow all</option></select>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Block third-party cookies</b><span>Sites embedded in other sites (ads, trackers, "like" buttons) can't keep cookies there. A few embedded sign-ins and comment boxes may need you to open the site itself. Takes effect after NovaDM restarts.</span></div>
-      <label class="sw"><input type="checkbox" id="blockThirdPartyCookies"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Guard Extended: fingerprinting protection</b><span>Standard (like Brave): canvas and audio read-outs get tiny noise, different on every site. Strict (like Tor Browser): those read-outs are blocked, WebGL is off, and CPU, memory, screen and device APIs look the same for everyone; drawing apps, some games and some sites' “are you human” checks may not work. Turn Guard Extended off for one site from the Guard button.</span></div>
-      <select id="fingerprinting"><option value="standard">Standard</option><option value="strict">Strict</option><option value="off">Off</option></select>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Guard Extended: security level</b><span>Levels modelled on Tor Browser's (NovaDM does not use the Tor network). Safer: no JIT compiler (scripts about 2× slower; WebAssembly off), JavaScript off on http:// sites, no web fonts, audio and video play when clicked, strict fingerprinting. Safest: JavaScript off everywhere; many sites break. The JIT part applies after NovaDM restarts and can't be turned off per site.</span></div>
-      <select id="securityLevel"><option value="standard">Standard</option><option value="safer">Safer</option><option value="safest">Safest</option></select>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Use HTTPS when the site supports it</b><span>http:// links open over an encrypted connection; sites without HTTPS open as before.</span></div>
-      <label class="sw"><input type="checkbox" id="httpsUpgrade"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Skip tracking redirects</b><span>Links that pass through a tracker first (google.com/url, l.facebook.com…) go straight to the page.</span></div>
-      <label class="sw"><input type="checkbox" id="debounceLinks"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Remove tracking codes from addresses</b><span>fbclid, gclid, msclkid and similar click identifiers.</span></div>
-      <label class="sw"><input type="checkbox" id="stripTrackingParams"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Open the original page instead of AMP</b><span>Google AMP copies of news pages open on the publisher's own site.</span></div>
-      <label class="sw"><input type="checkbox" id="deAmp"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Warn about leaked passwords</b><span>When a site gets a password you type, NovaDM checks it against Have I Been Pwned's list of passwords from data breaches. Only the first 5 characters of a scrambled (hashed) form of it leave this PC, never the password. NovaDM also warns when a password is sent without HTTPS.</span></div>
-      <label class="sw"><input type="checkbox" id="breachCheck"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Warn about deceptive sites</b><span>Stops pages on lists of phishing and malware sites (Phishing URL Blocklist, uBlock Badware risks), with a choice to continue anyway. The lists are downloaded once a day; the sites you visit are checked on this PC and never sent anywhere. Works even with Guard off.</span></div>
-      <label class="sw"><input type="checkbox" id="phishingCheck"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Tell me when a new version is out</b><span>Once a day NovaDM asks GitHub which NovaDM release is the newest (nothing else is sent). In the installed version a new release downloads in the background and is installed when you close NovaDM; the portable version only shows it on the menu button.</span></div>
-      <label class="sw"><input type="checkbox" id="updateCheck"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>When NovaDM closes, clear</b><span>Cookies and site data sign you out of sites.</span>
-        <div class="mini" style="margin-top:8px;gap:16px">
-          <label class="chk"><input type="checkbox" id="clearHistoryOnExit"> History</label>
-          <label class="chk"><input type="checkbox" id="clearCookiesOnExit"> Cookies and site data</label>
-          <label class="chk"><input type="checkbox" id="clearCacheOnExit"> Cached files</label>
-        </div>
-      </div>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Forget these sites when NovaDM closes</b><span>Their cookies and site data are deleted when NovaDM closes, and again at the next start. Turn it on for a site in the Guard panel.</span>
-        <div id="forgetList" class="forget"></div>
-      </div>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Clear browsing data</b><span>History, cookies and cached files, now.</span></div>
-      <button id="clearNow">Clear…</button>
-    </div>
-  </div>
-
-  <h2>Downloads</h2>
-  <div class="card">
-    <div class="row">
-      <div class="lbl"><b>Save to</b><div class="path" id="downloadDir"></div></div>
-      <button id="chooseDir">Change</button>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Ask before each download</b><span>Shows the file name, folder and options before a download starts. Videos from the media button start right away.</span></div>
-      <label class="sw"><input type="checkbox" id="askEach"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Resume unfinished downloads when NovaDM starts</b><span>Downloads that were running when NovaDM closed continue by themselves.</span></div>
-      <label class="sw"><input type="checkbox" id="autoResume"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Notifications</b><span>Tell me when a download finishes or fails.</span></div>
-      <label class="sw"><input type="checkbox" id="notifyOnComplete"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Sort into folders by type</b><span>Video, Music, Documents, Archives, Programs, Images</span></div>
-      <label class="sw"><input type="checkbox" id="categoryFolders"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Connections per download</b><span>More connections are faster on most servers (1 to 32).</span></div>
-      <input type="number" id="connections" min="1" max="32" />
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Connection method</b><span>Automatic uses NovaDM's own fast connections where the browser would allow only 6 per server, and the browser's connections everywhere else.</span></div>
-      <select id="downloadTransport"><option value="auto">Automatic (recommended)</option><option value="browser">Browser only (max 6 per server)</option><option value="direct">Always NovaDM's own</option></select>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Downloads at the same time</b></div>
-      <input type="number" id="maxActive" min="1" max="10" />
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Speed limit (KB/s)</b><span>0 means no limit.</span></div>
-      <input type="number" id="speedLimitKBps" min="0" step="100" />
-    </div>
-  </div>
-
-  <h2>After a download</h2>
-  <div class="card">
-    <div class="row">
-      <div class="lbl"><b>Unpack archives</b><span data-linux="Zip, 7z, rar, tar and similar go into a folder next to them (never ones ClamAV reported). &quot;Extract here&quot; in the Downloads menu does it by hand.">Zip, 7z, rar, tar and similar go into a folder next to them (never ones Microsoft Defender reported). "Extract here" in the Downloads menu does it by hand.</span></div>
-      <label class="sw"><input type="checkbox" id="extractArchives"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>…and delete the archive afterwards</b></div>
-      <label class="sw"><input type="checkbox" id="deleteAfterExtract"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Start a program</b><span>For each finished download. It is started directly, not through a command shell.</span><div class="path" id="afterProgramShow"></div></div>
-      <div class="ffacts"><button id="afterProgramChoose">Choose…</button><button id="afterProgramClear">None</button></div>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Its arguments</b><span>{file} {folder} {name} {url} {page} are filled in.</span></div>
-      <input type="text" id="afterArgs" spellcheck="false" />
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Tell a web address (webhook)</b><span>Gets a JSON note (POST) when a download finishes or fails.</span></div>
-      <input type="text" id="webhookUrl" placeholder="https://" spellcheck="false" />
-    </div>
-  </div>
-
-  <h2>Rules</h2>
-  <div class="card">
-    <div class="row">
-      <div class="lbl"><b>Categories and folders</b><span>The first rule that fits decides the category and, if set, the folder of a new download.</span></div>
-      <button id="ruleAdd">Add rule</button>
-    </div>
-    <div id="ruleList"></div>
-    <div class="row">
-      <div class="lbl"><b>Settings for a site</b><span>Connections, browser name (user agent), speed limit and a sign-in for one site and its subdomains.</span></div>
-      <button id="siteAdd">Add site</button>
-    </div>
-    <div id="siteList"></div>
-  </div>
-
-  <h2>Background</h2>
-  <div class="card">
-    <div class="row">
-      <div class="lbl"><b>When the window is closed</b><span>NovaDM can keep downloading from the system tray (next to the clock).</span></div>
-      <select id="closeToTray"><option value="downloading">Keep downloading in the tray, then quit</option><option value="always">Always keep NovaDM in the tray</option><option value="never">Quit (pause downloads)</option></select>
-    </div>
-    <div class="row">
-      <div class="lbl"><b data-linux="Start NovaDM when you sign in">Start NovaDM with Windows</b><span>Starts in the tray, ready for scheduled downloads.</span></div>
-      <label class="sw"><input type="checkbox" id="startWithWindows"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Keep the computer awake while downloading</b><span data-linux="The PC won't go to sleep in the middle of a download.">Windows won't go to sleep in the middle of a download.</span></div>
-      <label class="sw"><input type="checkbox" id="preventSleep"><i></i></label>
-    </div>
-  </div>
-
-  <h2>Safety</h2>
-  <div class="card">
-    <div class="row">
-      <div class="lbl"><b data-linux="Scan downloaded files with ClamAV">Scan downloaded files with Microsoft Defender</b><span data-linux="When ClamAV is installed (sudo apt install clamav). The result shows in the Downloads list. A threat is always reported.">The result shows in the Downloads list. A threat is always reported.</span></div>
-      <select id="scanDownloads"><option value="programs">Programs and archives</option><option value="all">All files</option><option value="off">Off</option></select>
-    </div>
-    <div class="row" data-windows-only>
-      <div class="lbl"><b>Mark downloaded files as coming from the internet</b><span>Like browsers do, so Windows SmartScreen checks programs before they run and Office opens documents in Protected View.</span></div>
-      <label class="sw"><input type="checkbox" id="markOfTheWeb"><i></i></label>
-    </div>
-  </div>
-
-  <h2>Other browsers and apps</h2>
-  <div class="card">
-    <div class="row">
-      <div class="lbl"><b>Let the NovaDM browser extension and other apps add downloads</b><span>Turns on NovaDM's local connection (only this PC can reach it, and it needs the key below). The extension for Chrome, Edge and Brave sends downloads and videos from those browsers to NovaDM.</span><div class="status" id="apiStatus"></div></div>
-      <label class="sw"><input type="checkbox" id="apiEnabled"><i></i></label>
-    </div>
-    <div class="row" id="apiKeyRow" hidden>
-      <div class="lbl"><b>Key for the extension</b><span>Paste it in the extension's options. A new key disconnects everything that used the old one.</span><div class="path" id="apiKey" style="font-family:Consolas,monospace"></div></div>
-      <div class="ffacts"><button id="apiCopy">Copy</button><button id="apiNewKey">New key</button></div>
-    </div>
-    <div class="row" id="apiPortRow" hidden>
-      <div class="lbl"><b>Port</b><span>Change it only if another program uses this one. The extension must use the same port.</span></div>
-      <input type="number" id="apiPort" min="1024" max="65535" />
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Browser extension</b><span>In Chrome, Edge or Brave: open the extensions page, turn on Developer mode, choose "Load unpacked" and pick this folder.</span></div>
-      <button id="openExtFolder">Show the extension folder</button>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Open magnet links from other apps in NovaDM</b><span data-linux="Makes NovaDM the program for magnet: links on this PC.">Makes NovaDM the program for magnet: links in Windows.</span></div>
-      <label class="sw"><input type="checkbox" id="magnetHandler"><i></i></label>
-    </div>
-  </div>
-
-  <h2>Site extensions</h2>
-  <div class="card">
-    <div class="row">
-      <div class="lbl"><b>Site extensions</b><span>Small scripts that find the downloads of a particular site; what they find shows in the media panel. Each one can only read the sites it names, and runs in a closed sandbox. Only install extensions from people you trust.</span></div>
-      <div class="ffacts"><button id="seFolder">Add from a folder…</button></div>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Add from GitHub</b><span>The address of the extension's repository.</span></div>
-      <input type="text" id="seGitHub" placeholder="https://github.com/owner/repository" style="width:260px" spellcheck="false" />
-      <button id="seGitHubAdd">Add</button>
-    </div>
-    <div id="seList"></div>
-    <div class="row" id="seMsg" hidden><div class="lbl"><span id="seMsgText"></span></div></div>
-  </div>
-
-  <h2>Torrents</h2>
-  <div class="card">
-    <div class="row">
-      <div class="lbl"><b>Torrents use the aria2 add-on</b><span>Install it under Add-ons below; the settings here apply once it's installed.</span></div>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Choose the files before downloading</b><span>For torrents with several files.</span></div>
-      <label class="sw"><input type="checkbox" id="torrentAskFiles"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Open .torrent links with NovaDM</b></div>
-      <label class="sw"><input type="checkbox" id="openTorrentFiles"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Stop seeding at ratio</b><span>Uploaded ÷ downloaded. 0 means no ratio limit.</span></div>
-      <input type="number" id="torrentSeedRatio" min="0" max="100" step="0.1" />
-    </div>
-    <div class="row">
-      <div class="lbl"><b>…or after (minutes)</b><span>0 means no time limit.</span></div>
-      <input type="number" id="torrentSeedMinutes" min="0" step="10" />
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Upload limit (KB/s)</b><span>0 means no limit.</span></div>
-      <input type="number" id="torrentUploadKBps" min="0" step="50" />
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Add public trackers</b><span>An up-to-date list (github.com/ngosang/trackerslist), refreshed twice a day, helps find peers.</span></div>
-      <label class="sw"><input type="checkbox" id="torrentTrackerList"><i></i></label>
-    </div>
-  </div>
-
-  <h2 id="addons">Add-ons (installed separately)</h2>
-  <div class="card">
-    <div class="row note-row">
-      <div class="lbl"><b>⚠ Not part of NovaDM</b><span>These are separate programs. NovaDM downloads one only when you click its Install button (from the project's official release, checked against its published checksum), or you choose your own copy. Features that need an add-on don't work until it is installed.</span></div>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>aria2</b><span data-linux="Downloads torrents and magnet links (the engine Motrix uses). On Linux it comes from the system's aria2 package, or use your own aria2c.">Downloads torrents and magnet links (the engine Motrix uses). Installed on demand from the official release (about 2.5 MB, github.com/aria2/aria2), or use your own aria2c.exe.</span><div class="status" id="a2Status">Checking…</div><div class="ffbar" id="a2Bar" hidden><i></i></div></div>
-      <div class="ffacts"><button id="a2Install">Install</button><button id="a2Choose">Use my own…</button><button id="a2Remove" hidden>Remove</button></div>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>FFmpeg</b><span>Optional. Makes downloaded videos start at once and jump without delay in every player, joins picture and sound that come as WebM or plain MP4 files, saves a video's sound, and repairs videos. NovaDM downloads the official build (about 80 MB, from github.com/BtbN/FFmpeg-Builds) and checks it against its published checksum.</span><div class="status" id="ffStatus">Checking…</div><div class="ffbar" id="ffBar" hidden><i></i></div></div>
-      <div class="ffacts"><button id="ffInstall">Install</button><button id="ffChoose">Use my own…</button><button id="ffBack" hidden></button><button id="ffRemove" hidden>Remove</button></div>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>yt-dlp</b><span>Optional. Finds the videos of over a thousand sites that NovaDM's own detection can't see ("Find with yt-dlp" in the media panel); NovaDM then downloads them. From github.com/yt-dlp/yt-dlp, checked against its published checksums. Each site's own terms apply.</span><div class="status" id="ytStatus">Checking…</div><div class="ffbar" id="ytBar" hidden><i></i></div></div>
-      <div class="ffacts"><button id="ytInstall">Install</button><button id="ytChoose">Use my own…</button><button id="ytBack" hidden></button><button id="ytRemove" hidden>Remove</button></div>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Use yt-dlp by itself on YouTube</b><span>When yt-dlp is installed and you open a YouTube video, NovaDM asks yt-dlp in the background, so the download choices are already in the media panel. yt-dlp then talks to YouTube like the page does.</span></div>
-      <label class="sw"><input type="checkbox" id="ytdlpAuto"><i></i></label>
-    </div>
-  </div>
-
-  <h2>Video detection</h2>
-  <div class="card">
-    <div class="row">
-      <div class="lbl"><b>Convert TS streams to MP4</b><span>Saves streamed videos as .mp4 so every player can open them.</span></div>
-      <label class="sw"><input type="checkbox" id="convertTsToMp4"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Name files after the page title</b></div>
-      <label class="sw"><input type="checkbox" id="pageTitleNames"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>Ignore media smaller than (KB)</b><span>Hides short clips and sounds from the detected list.</span></div>
-      <input type="number" id="minMediaKB" min="0" step="50" />
-    </div>
-  </div>
-
-  <h2>Clipboard</h2>
-  <div class="card">
-    <div class="row">
-      <div class="lbl"><b>Offer to download copied links</b><span>When you copy a link to one of the file types below (in any app), NovaDM asks whether to download it. Nothing is saved or sent anywhere.</span></div>
-      <label class="sw"><input type="checkbox" id="clipboardWatch"><i></i></label>
-    </div>
-    <div class="row">
-      <div class="lbl"><b>File types</b><span>Separated by spaces. .m3u8 streams always count.</span></div>
-      <input type="text" id="clipboardExtensions" style="width:320px" spellcheck="false" />
-    </div>
-  </div>
-
-  <h2>Proxy</h2>
-  <div class="card">
-    <div class="row">
-      <div class="lbl"><b>Proxy</b><span>Used for browsing and for downloads.</span></div>
-      <select id="proxyMode"><option value="system" data-linux="Use the system settings">Use Windows settings</option><option value="none">No proxy</option><option value="manual">Manual</option><option value="pac">Automatic configuration script (PAC)</option></select>
-    </div>
-    <div class="row" id="proxyManualRow" hidden>
-      <div class="lbl"><b>Server</b><span>host:port, for example 127.0.0.1:8080</span></div>
-      <select id="proxyType"><option value="http">HTTP</option><option value="https">HTTPS</option><option value="socks5">SOCKS5</option><option value="socks4">SOCKS4</option></select>
-      <input type="text" id="proxyServer" placeholder="host:port" style="width:200px" spellcheck="false" />
-    </div>
-    <div class="row" id="proxyBypassRow" hidden>
-      <div class="lbl"><b>No proxy for</b><span>Separated by ; for example &lt;local&gt;;*.example.com</span></div>
-      <input type="text" id="proxyBypass" style="width:260px" spellcheck="false" />
-    </div>
-    <div class="row" id="proxyPacRow" hidden>
-      <div class="lbl"><b>Script address</b></div>
-      <input type="text" id="proxyPac" placeholder="http://" style="width:320px" spellcheck="false" />
-    </div>
-    <div class="row" id="proxyAuthRow" hidden>
-      <div class="lbl"><b>Sign-in (if the proxy asks)</b><span id="proxyPassState" data-linux="The password is stored encrypted by your keyring.">The password is stored encrypted by Windows.</span></div>
-      <input type="text" id="proxyUser" placeholder="User name" style="width:150px" spellcheck="false" />
-      <input type="password" id="proxyPass" placeholder="Password" style="width:150px" />
-    </div>
-  </div>
-
-  <h2 id="network">Country profiles</h2>
-  <div class="card">
-    <div class="row"><div class="lbl"><b>Browse as if from another country</b><span>A profile is a proxy or VPN exit you have, with the time zone and language sites should see. Switch in the Guard panel. While a profile is on, NovaDM never connects without its proxy, and torrents wait.</span></div></div>
-    <div id="profileList"></div>
-    <div class="row"><div class="lbl"></div><button id="profileAdd">Add a profile</button></div>
+<div class="sets">
+  <nav class="side" aria-label="Sections">
+    <label class="inp"><i data-ic="search" data-s="13"></i><input type="search" id="settingsSearch" placeholder="Find a setting" aria-label="Find a setting" spellcheck="false" autocomplete="off" /></label>
+    <div class="sh">Browsing</div>
+    <button class="si" data-section="appearance">Appearance</button>
+    <button class="si" data-section="tabs">Tabs</button>
+    <button class="si" data-section="search">Search</button>
+    <button class="si" data-section="extensions">Extensions</button>
+    <div class="sh">Privacy and network</div>
+    <button class="si" data-section="privacy">Privacy</button>
+    <button class="si" data-section="proxy">Proxy</button>
+    <button class="si" data-section="country-profiles">Country profiles</button>
+    <div class="sh">Downloading</div>
+    <button class="si" data-section="downloads">Downloads</button>
+    <button class="si" data-section="after-a-download">After a download</button>
+    <button class="si" data-section="rules">Rules</button>
+    <button class="si" data-section="safety">Safety</button>
+    <button class="si" data-section="torrents">Torrents</button>
+    <button class="si" data-section="video-detection">Video detection</button>
+    <button class="si" data-section="clipboard">Clipboard</button>
+    <div class="sh">Connected programs</div>
+    <button class="si" data-section="add-ons">Add-ons</button>
+    <button class="si" data-section="site-extensions">Site extensions</button>
+    <button class="si" data-section="other-browsers-and-apps">Other browsers and apps</button>
+    <div class="sh">NovaDM</div>
+    <button class="si" data-section="background">Background</button>
+    <button class="si" data-section="about">About</button>
+  </nav>
+  <main class="pane">
+  <p class="q" id="noMatch" hidden>No setting matches your search.</p>
+  <section id="appearance" hidden>
+    <h1>Appearance</h1>
+    <h3>NovaDM’s look</h3>
+    <div class="card">
+      <div class="set"><b>Theme</b><span class="help"><span data-linux="Auto follows light or dark on your desktop. Pages that support it follow along.">Auto follows light or dark in Windows. Pages that support it follow along.</span></span><span class="ctl"><select class="inp" id="theme" style="width:170px" aria-label="Theme"><option value="system">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select></span></div>
+      <div class="set"><b>Accent colour</b><span class="help"><span data-linux="Auto uses your desktop’s colour. Or pick Blue, Violet, Pink, Red, Amber, Green or Teal.">Auto uses your Windows colour. Or pick Blue, Violet, Pink, Red, Amber, Green or Teal.</span></span><span class="ctl"><span class="dot"><select class="inp" id="accent" style="width:170px" aria-label="Accent colour"><option value="auto">Auto</option><option value="#2563eb">Blue</option><option value="#8b5cf6">Violet</option><option value="#ec4899">Pink</option><option value="#ef4444">Red</option><option value="#f59e0b">Amber</option><option value="#10b981">Green</option><option value="#06b6d4">Teal</option></select></span></span></div>
+    </div>
+    <h3>Size</h3>
+    <div class="card">
+      <div class="set"><b>Size of NovaDM’s screens</b><span class="help"><span>Toolbar, menus and NovaDM’s own pages. From 90% to 150%.</span></span><span class="ctl"><select class="inp" id="uiScale" style="width:170px" aria-label="Size of NovaDM’s screens"><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="125">125%</option><option value="150">150%</option></select></span></div>
+      <div class="set"><b>Page size</b><span class="help"><span>Ctrl + plus or minus zooms a page, and Ctrl + 0 goes back to 100%. It applies to every page of that site.</span></span><span class="ctl"><span class="q">Set on the page</span></span></div>
+    </div>
+    <h3>Window</h3>
+    <div class="card">
+      <div class="set"><b>Show the bookmarks bar</b><span class="help"><span>Under the address bar, once you have bookmarks. Ctrl+Shift+B.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="showBookmarksBar" aria-label="Show the bookmarks bar"></label></span></div>
+    </div>
+  </section>
+  <section id="tabs" hidden>
+    <h1>Tabs</h1>
+    <h3>When NovaDM starts</h3>
+    <div class="card">
+      <div class="set"><b>Open the tabs from last time</b><span class="help"><span>Only the tab you were on loads right away. Sites keep you signed in.</span> <button class="lnk more" aria-expanded="false">More</button><span class="long" hidden>The other tabs load when you click them. Private windows are never kept.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="restoreTabs" aria-label="Open the tabs from last time"></label></span></div>
+    </div>
+    <h3>Memory</h3>
+    <div class="card">
+      <div class="set"><b>Unload inactive tabs</b><span class="help"><span>Frees the memory of tabs you haven’t looked at for a while.</span> <button class="lnk more" aria-expanded="false">More</button><span class="long" hidden>They stay in the tab strip and load again when clicked, back where you were. Tabs playing sound are kept.</span></span><span class="ctl"><select class="inp" id="discardTabsAfter" style="width:190px" aria-label="Unload inactive tabs"><option value="0">Never</option><option value="15">After 15 minutes</option><option value="30">After 30 minutes</option><option value="60">After 1 hour</option><option value="120">After 2 hours</option></select></span></div>
+      <div class="set"><b>Unload tabs when memory is low</b><span class="help"><span>The longest unused tabs go first.</span> <button class="lnk more" aria-expanded="false">More</button><span class="long" hidden data-linux="When the PC is short of memory, or NovaDM uses a large share of it, background tabs are unloaded at once. The tab you’re on, tabs playing sound and tabs still loading are kept.">When Windows is short of memory, or NovaDM uses a large share of it, background tabs are unloaded at once. The tab you’re on, tabs playing sound and tabs still loading are kept.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="memorySaver" aria-label="Unload tabs when memory is low"></label></span></div>
+    </div>
+  </section>
+  <section id="search" hidden>
+    <h1>Search</h1>
+    <h3>Address bar</h3>
+    <div class="card">
+      <div class="set"><b>Search engine</b><span class="help"><span>Used when you type words in the address bar.</span></span><span class="ctl"><select class="inp" id="searchEngine" style="width:190px" aria-label="Search engine"></select></span></div>
+    </div>
+  </section>
+  <section id="extensions" hidden>
+    <h1>Extensions</h1>
+    <h3>Chrome Web Store</h3>
+    <div class="card">
+      <div class="set"><b>Get extensions</b><span class="help"><span>Install them with “Add to Chrome”. Most work; some Chrome-only features may not.</span></span><span class="ctl"><button class="btn" id="openStore">Open the store</button></span></div>
+    </div>
+    <h3>Installed</h3>
+    <div class="card" id="extList"></div>
+  </section>
+  <section id="privacy" hidden>
+    <h1>Privacy</h1>
+    <h3>Blocking</h3>
+    <div class="card">
+      <div class="set"><b>Block ads and trackers</b><span class="help"><span>Turn it off for one site from the shield in the address bar.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="adblock" aria-label="Block ads and trackers"></label></span></div>
+      <div class="set"><b>My filters</b><span class="help"><span>Your own blocking rules, one per line. Kept only on this PC.</span></span><span class="ctl"><span class="q" id="myFiltersStatus" role="status"></span><button class="btn" id="myFiltersEdit" aria-expanded="false">Edit</button></span><div class="wide" id="myFiltersBox" hidden><textarea class="inp" id="myFilters" rows="8" spellcheck="false" aria-label="My filters"></textarea><div class="acts"><button class="btn pri" id="myFiltersSave">Save</button><span class="q">The usual ad-block style. Lines that start with ! are notes.</span></div></div></div>
+      <div class="set"><b>Pop-ups and new windows</b><span class="help"><span>Asks before a page opens another site. Known ad pop-ups are always blocked.</span> <button class="lnk more" aria-expanded="false">More</button><span class="long" hidden>Ask: pop-ups, and links that open another site in a new tab, ask first. Block: pop-ups are blocked; links to other sites still ask. For one annoying site, turn on Block pop-ups in the shield panel, or tick “Remember my choice” when NovaDM asks.</span></span><span class="ctl"><select class="inp" id="popupMode" style="width:190px" aria-label="Pop-ups and new windows"><option value="ask">Ask me (recommended)</option><option value="block">Block pop-ups</option><option value="allow">Allow all</option></select></span></div>
+      <div class="set"><b>Block third-party cookies</b><span class="help"><span>Sites embedded in other sites can’t keep cookies there.</span> <button class="lnk more" aria-expanded="false">More</button><span class="long" hidden>A few embedded sign-ins and comment boxes may need you to open the site itself. Takes effect after NovaDM restarts.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="blockThirdPartyCookies" aria-label="Block third-party cookies"></label></span></div>
+      <div class="set"><b>Warn about deceptive sites</b><span class="help"><span>Stops pages on lists of phishing and malware sites. You can still continue.</span> <button class="lnk more" aria-expanded="false">More</button><span class="long" hidden>The lists (Phishing URL Blocklist, uBlock Badware risks) are downloaded once a day. The sites you visit are checked on this PC and never sent anywhere. Works even with Guard off.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="phishingCheck" aria-label="Warn about deceptive sites"></label></span></div>
+    </div>
+    <h3>Connection</h3>
+    <div class="card">
+      <div class="set"><b>Secure DNS</b><span class="help"><span>Looks up sites over an encrypted connection.</span><span id="dnsStatus" role="status"></span></span><span class="ctl"><select class="inp" id="secureDns" style="width:190px" aria-label="Secure DNS"></select></span></div>
+      <div class="set" id="strictRow"><b>Strict only</b><span class="help"><span>Never fall back to your network’s DNS. If the secure servers don’t answer, pages won’t load.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="secureDnsStrict" aria-label="Strict only"></label></span></div>
+      <div class="set" id="customRow"><b>Custom DNS-over-HTTPS address</b><span class="help"><span>For example https://dns.nextdns.io/your-id</span></span><span class="ctl"><input class="inp" type="text" id="secureDnsCustom" placeholder="None" style="width:190px" spellcheck="false" aria-label="Custom DNS-over-HTTPS address"></span></div>
+      <div class="set"><b>Use HTTPS when the site supports it</b><span class="help"><span>Sites without HTTPS open as before.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="httpsUpgrade" aria-label="Use HTTPS when the site supports it"></label></span></div>
+    </div>
+    <h3>Tracking</h3>
+    <div class="card">
+      <div class="set"><b>Fingerprinting protection</b><span class="help"><span>Part of Guard Extended. Adds tiny noise to what sites can measure.</span> <button class="lnk more" aria-expanded="false">More</button><span class="long" hidden>Standard, like Brave: canvas and audio read-outs get noise that differs on every site. Strict, like Tor Browser: those read-outs are blocked, WebGL is off, and processor, memory, screen and device details look the same for everyone. Drawing apps, some games and some “are you human” checks may not work. Turn Guard Extended off for one site in the shield panel.</span></span><span class="ctl"><select class="inp" id="fingerprinting" style="width:190px" aria-label="Fingerprinting protection"><option value="standard">Standard</option><option value="strict">Strict</option><option value="off">Off</option></select></span></div>
+      <div class="set"><b>Security level</b><span class="help"><span>Part of Guard Extended. Safer levels switch off more page features.</span> <button class="lnk more" aria-expanded="false">More</button><span class="long" hidden>Modelled on Tor Browser’s levels (NovaDM does not use the Tor network). Safer: scripts run about 2× slower, WebAssembly is off, JavaScript is off on http:// sites, no web fonts, sound and video play when clicked, strict fingerprinting. Safest: JavaScript is off everywhere, and many sites break. The slower scripts apply after NovaDM restarts and can’t be turned off for one site.</span></span><span class="ctl"><select class="inp" id="securityLevel" style="width:190px" aria-label="Security level"><option value="standard">Standard</option><option value="safer">Safer</option><option value="safest">Safest</option></select></span></div>
+      <div class="set"><b>Skip tracking redirects</b><span class="help"><span>Links that pass through a tracker go straight to the page.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="debounceLinks" aria-label="Skip tracking redirects"></label></span></div>
+      <div class="set"><b>Remove tracking codes from addresses</b><span class="help"><span>fbclid, gclid, msclkid and similar.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="stripTrackingParams" aria-label="Remove tracking codes from addresses"></label></span></div>
+      <div class="set"><b>Open the original page instead of AMP</b><span class="help"><span>Google’s copies of news pages open on the publisher’s own site.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="deAmp" aria-label="Open the original page instead of AMP"></label></span></div>
+    </div>
+    <h3>Passwords and clearing</h3>
+    <div class="card">
+      <div class="set"><b>Warn about leaked passwords</b><span class="help"><span>Checks a password against known data breaches without sending it.</span> <button class="lnk more" aria-expanded="false">More</button><span class="long" hidden>Only the first 5 characters of a scrambled (hashed) form of it go to Have I Been Pwned, never the password. NovaDM also warns when a password is sent without HTTPS.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="breachCheck" aria-label="Warn about leaked passwords"></label></span></div>
+      <div class="set"><b>When NovaDM closes, clear</b><span class="help"><span>Cookies and site data sign you out of sites.</span></span><span class="ctl"><label class="ck"><input type="checkbox" id="clearHistoryOnExit"><span>History</span></label><label class="ck"><input type="checkbox" id="clearCookiesOnExit"><span>Cookies</span></label><label class="ck"><input type="checkbox" id="clearCacheOnExit"><span>Cache</span></label></span></div>
+      <div class="set"><b>Forget these sites when NovaDM closes</b><span class="help"><span>Turn it on for a site in the shield panel.</span></span><span class="ctl"><span id="forgetList"></span></span></div>
+      <div class="set"><b>Clear browsing data</b><span class="help"><span>History, cookies and cached files, now. Ctrl+Shift+Delete.</span></span><span class="ctl"><button class="btn" id="clearNow">Clear…</button></span></div>
+    </div>
+  </section>
+  <section id="proxy" hidden>
+    <h1>Proxy</h1>
+    <h3>Connection</h3>
+    <div class="card">
+      <div class="set"><b>Proxy</b><span class="help"><span>Used for browsing and for downloads.</span></span><span class="ctl"><select class="inp" id="proxyMode" style="width:190px" aria-label="Proxy"><option value="system" data-linux="Use the system settings">Use Windows settings</option><option value="none">No proxy</option><option value="manual">Manual</option><option value="pac">Automatic script (PAC)</option></select></span></div>
+      <div class="set" id="proxyManualRow" hidden><b>Server</b><span class="help"><span>host:port, for example 127.0.0.1:8080</span></span><span class="ctl"><select class="inp" id="proxyType" style="width:100px" aria-label="Proxy type"><option value="http">HTTP</option><option value="https">HTTPS</option><option value="socks5">SOCKS5</option><option value="socks4">SOCKS4</option></select><input class="inp" type="text" id="proxyServer" placeholder="host:port" style="width:190px" spellcheck="false" aria-label="Proxy server"></span></div>
+      <div class="set" id="proxyBypassRow" hidden><b>No proxy for</b><span class="help"><span>Separated by ; for example &lt;local&gt;;*.example.com</span></span><span class="ctl"><input class="inp" type="text" id="proxyBypass" placeholder="" style="width:298px" spellcheck="false" aria-label="No proxy for"></span></div>
+      <div class="set" id="proxyPacRow" hidden><b>Script address</b><span class="help"></span><span class="ctl"><input class="inp" type="text" id="proxyPac" placeholder="http://" style="width:298px" spellcheck="false" aria-label="Script address"></span></div>
+      <div class="set" id="proxyAuthRow" hidden><b>Sign-in, if the proxy asks</b><span class="help"><span data-linux="The password is stored encrypted by your keyring.">The password is stored encrypted by Windows.</span><span id="proxyPassState" role="status"></span></span><span class="ctl"><input class="inp" type="text" id="proxyUser" placeholder="User name" style="width:145px" spellcheck="false" aria-label="User name"><input class="inp" type="password" id="proxyPass" placeholder="Password" style="width:145px" aria-label="Password"></span></div>
+    </div>
+  </section>
+  <section id="country-profiles" hidden>
+    <h1>Country profiles</h1>
+    <p class="lead">Browse as if from another country. A profile is a proxy or VPN exit you have, with the time zone and language sites should see. Switch in the shield panel. While a profile is on, NovaDM never connects without its proxy, and torrents wait.</p>
+    <h3>Profiles</h3>
+    <div class="card"><div id="profileList"></div><div class="set"><b>New profile</b><span class="help">You need the address of a proxy in that country.</span><span class="ctl"><button class="btn" id="profileAdd"><i data-ic="plus" data-s="14"></i>Add a profile</button></span></div></div>
     <div id="profileEdit" hidden>
-      <div class="row"><div class="lbl"><b>Name</b></div><input type="text" id="pfName" style="width:200px" spellcheck="false" /></div>
-      <div class="row"><div class="lbl"><b>Country</b><span>Fills in the usual time zone and language.</span></div><select id="pfCountry"></select></div>
-      <div class="row"><div class="lbl"><b>Proxy</b><span>host:port</span></div><select id="pfType"><option value="socks5">SOCKS5</option><option value="http">HTTP</option><option value="https">HTTPS</option></select><input type="text" id="pfServer" placeholder="host:port" style="width:200px" spellcheck="false" /></div>
-      <div class="row"><div class="lbl"><b>Sign-in (if the proxy asks)</b><span data-linux="The password is stored encrypted by your keyring.">The password is stored encrypted by Windows.</span></div><input type="text" id="pfUser" placeholder="User name" style="width:150px" spellcheck="false" /><input type="password" id="pfPass" placeholder="Password" style="width:150px" /></div>
-      <div class="row"><div class="lbl"><b>Time zone</b></div><select id="pfTz"></select></div>
-      <div class="row"><div class="lbl"><b>Language</b><span>For example en-US or de-DE.</span></div><input type="text" id="pfLang" style="width:100px" spellcheck="false" /></div>
-      <div class="row"><div class="lbl"><span id="pfError"></span></div><button id="pfCancel">Cancel</button><button id="pfSave">Save profile</button></div>
+    <h3>Edit profile</h3>
+    <div class="card">
+      <div class="set"><b>Name</b><span class="help"><span>For you, for example Work.</span></span><span class="ctl"><input class="inp" type="text" id="pfName" placeholder="" style="width:190px" spellcheck="false" aria-label="Name"></span></div>
+      <div class="set"><b>Country</b><span class="help"><span>Fills in the usual time zone and language.</span></span><span class="ctl"><select class="inp" id="pfCountry" style="width:190px" aria-label="Country"></select></span></div>
+      <div class="set"><b>Proxy</b><span class="help"><span>Its type and address.</span></span><span class="ctl"><select class="inp" id="pfType" style="width:100px" aria-label="Proxy type"><option value="socks5">SOCKS5</option><option value="http">HTTP</option><option value="https">HTTPS</option></select><input class="inp" type="text" id="pfServer" placeholder="host:port" style="width:190px" spellcheck="false" aria-label="Proxy server"></span></div>
+      <div class="set"><b>Sign-in, if the proxy asks</b><span class="help"><span data-linux="The password is stored encrypted by your keyring.">The password is stored encrypted by Windows.</span></span><span class="ctl"><input class="inp" type="text" id="pfUser" placeholder="User name" style="width:145px" spellcheck="false" aria-label="User name"><input class="inp" type="password" id="pfPass" placeholder="Password" style="width:145px" aria-label="Password"></span></div>
+      <div class="set"><b>Time zone</b><span class="help"><span>What sites see.</span></span><span class="ctl"><select class="inp" id="pfTz" style="width:190px" aria-label="Time zone"></select></span></div>
+      <div class="set"><b>Language</b><span class="help"><span>For example en-US or de-DE.</span></span><span class="ctl"><input class="inp" type="text" id="pfLang" placeholder="" style="width:190px" spellcheck="false" aria-label="Language"></span></div>
     </div>
-  </div>
-
-  <h2>Extensions</h2>
-  <div class="card">
-    <div class="row">
-      <div class="lbl"><b>Chrome Web Store</b><span>Install extensions with “Add to Chrome”. Most extensions work; some Chrome-only features may not.</span></div>
-      <button id="openStore">Get extensions</button>
+    <div class="acts"><span class="bad" id="pfError" role="alert"></span><span class="r-end"><button class="btn" id="pfCancel">Cancel</button><button class="btn pri" id="pfSave">Save profile</button></span></div>
     </div>
-    <div id="extList"></div>
-  </div>
-
-  <h2>Search</h2>
-  <div class="card">
-    <div class="row">
-      <div class="lbl"><b>Search engine</b><span>Used when you type words in the address bar.</span></div>
-      <select id="searchEngine"></select>
+  </section>
+  <section id="downloads" hidden>
+    <h1>Downloads</h1>
+    <h3>Speed</h3>
+    <div class="card">
+      <div class="sum3"><div><b class="n" id="sumFiles"></b><span>files at the same time</span></div><i>×</i><div><b class="n" id="sumConns"></b><span>connections per file, 1 to 32</span></div><i>=</i><div><b class="n" id="sumAll"></b><span>connections at most</span></div></div>
+      <div class="set"><b>Downloads at the same time</b><span class="help"><span>The rest wait their turn.</span></span><span class="ctl"><select class="inp" id="maxActive" style="width:190px" aria-label="Downloads at the same time"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></span></div>
+      <div class="set"><b>Connections per download</b><span class="help"><span>More connections are faster on most servers.</span></span><span class="ctl"><select class="inp" id="connections" style="width:190px" aria-label="Connections per download"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option><option value="13">13</option><option value="14">14</option><option value="15">15</option><option value="16">16</option><option value="17">17</option><option value="18">18</option><option value="19">19</option><option value="20">20</option><option value="21">21</option><option value="22">22</option><option value="23">23</option><option value="24">24</option><option value="25">25</option><option value="26">26</option><option value="27">27</option><option value="28">28</option><option value="29">29</option><option value="30">30</option><option value="31">31</option><option value="32">32</option></select></span></div>
+      <div class="set"><b>Speed limit</b><span class="help"><span>For all downloads together, in KB/s.</span></span><span class="ctl"><span id="speedLimitKBps"></span></span></div>
+      <div class="set"><b>Connection method</b><span class="help"><span>Automatic uses NovaDM’s own connections where the browser would allow only 6 per server.</span></span><span class="ctl"><select class="inp" id="downloadTransport" style="width:190px" aria-label="Connection method"><option value="auto">Automatic (recommended)</option><option value="browser">Browser only, 6 at most</option><option value="direct">Always NovaDM’s own</option></select></span></div>
     </div>
-  </div>
-
-  <h2 id="about">About NovaDM</h2>
-  <div class="card">
-    <div class="row">
-      <div class="lbl"><b id="aboutVersion">NovaDM</b><span id="aboutBuild"></span><div class="status" id="aboutUpdate"></div></div>
-      <div class="ffacts"><button id="aboutCheck">Check for updates</button><button id="aboutInstall" hidden>Restart to update</button><button id="aboutReleases">All releases</button></div>
+    <h3>Saving</h3>
+    <div class="card">
+      <div class="set"><b>Save to</b><span class="help cut" id="downloadDir"></span><span class="ctl"><button class="btn" id="chooseDir">Change</button></span></div>
+      <div class="set"><b>Sort into folders by type</b><span class="help"><span>Video, Music, Documents, Archives, Programs, Images.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="categoryFolders" aria-label="Sort into folders by type"></label></span></div>
+      <div class="set"><b>Ask before each download</b><span class="help"><span>Shows the file name, folder and options first. Videos from the video popup start right away.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="askEach" aria-label="Ask before each download"></label></span></div>
     </div>
-    <div class="row" id="aboutNotesRow" hidden><div class="lbl notes" id="aboutNotes"></div></div>
-    <div id="aboutAddons"></div>
-  </div>
+    <h3>Starting and finishing</h3>
+    <div class="card">
+      <div class="set"><b>Resume unfinished downloads when NovaDM starts</b><span class="help"><span>Downloads that were running when NovaDM closed continue by themselves.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="autoResume" aria-label="Resume unfinished downloads when NovaDM starts"></label></span></div>
+      <div class="set"><b>Notifications</b><span class="help"><span>Tell me when a download finishes or fails.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="notifyOnComplete" aria-label="Notifications"></label></span></div>
+    </div>
+  </section>
+  <section id="after-a-download" hidden>
+    <h1>After a download</h1>
+    <h3>Archives</h3>
+    <div class="card">
+      <div class="set"><b>Unpack archives</b><span class="help"><span>Zip, 7z, rar, tar and similar go into a folder next to them.</span> <button class="lnk more" aria-expanded="false">More</button><span class="long" hidden data-linux="Never ones ClamAV reported. “Extract here” in a download’s menu does it by hand.">Never ones Microsoft Defender reported. “Extract here” in a download’s menu does it by hand.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="extractArchives" aria-label="Unpack archives"></label></span></div>
+      <div class="set"><b>Delete the archive afterwards</b><span class="help"><span>Only when everything in it was unpacked.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="deleteAfterExtract" aria-label="Delete the archive afterwards"></label></span></div>
+    </div>
+    <h3>Programs</h3>
+    <div class="card">
+      <div class="set"><b>Start a program</b><span class="help">For each finished download. It’s started directly, not through a command shell.<span class="cut" id="afterProgramShow"></span></span><span class="ctl"><button class="btn" id="afterProgramChoose">Choose…</button><button class="btn bare" id="afterProgramClear">None</button></span></div>
+      <div class="set"><b>Its arguments</b><span class="help"><span>{file} {folder} {name} {url} {page} are filled in.</span></span><span class="ctl"><input class="inp" type="text" id="afterArgs" placeholder="" style="width:298px" spellcheck="false" aria-label="Its arguments"></span></div>
+      <div class="set"><b>Tell a web address (webhook)</b><span class="help"><span>Gets a JSON note (POST) when a download finishes or fails.</span></span><span class="ctl"><input class="inp" type="text" id="webhookUrl" placeholder="https://" style="width:298px" spellcheck="false" aria-label="Tell a web address (webhook)"></span></div>
+    </div>
+  </section>
+  <section id="rules" hidden>
+    <h1>Rules</h1>
+    <h3>Categories and folders</h3>
+    <p class="q under">The first rule that fits decides the category of a new download and, if set, its folder.</p>
+    <div class="card"><div id="ruleList"></div><div class="rule"><button class="btn" id="ruleAdd"><i data-ic="plus" data-s="14"></i>Add rule</button></div></div>
+    <h3>Settings for a site</h3>
+    <p class="q under">Connections, speed limit, browser name (user agent) and a sign-in for one site and its subdomains.</p>
+    <div class="card"><div id="siteList"></div><div class="rule"><button class="btn" id="siteAdd"><i data-ic="plus" data-s="14"></i>Add site</button></div></div>
+  </section>
+  <section id="safety" hidden>
+    <h1>Safety</h1>
+    <h3>Finished files</h3>
+    <div class="card">
+      <div class="set"><b data-linux="Scan downloaded files with ClamAV">Scan downloaded files with Microsoft Defender</b><span class="help"><span data-linux="When ClamAV is installed (sudo apt install clamav). The result shows in the Downloads list. A threat is always reported.">The result shows in the Downloads list. A threat is always reported.</span></span><span class="ctl"><select class="inp" id="scanDownloads" style="width:190px" aria-label="Scan downloaded files with Microsoft Defender"><option value="programs">Programs and archives</option><option value="all">All files</option><option value="off">Off</option></select></span></div>
+      <div class="set" data-windows-only><b>Mark downloaded files as coming from the internet</b><span class="help"><span>So Windows SmartScreen checks programs before they run, and Office opens documents in Protected View.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="markOfTheWeb" aria-label="Mark downloaded files as coming from the internet"></label></span></div>
+    </div>
+  </section>
+  <section id="torrents" hidden>
+    <h1>Torrents</h1>
+    <p class="lead">Torrents use the aria2 add-on. Install it under Add-ons; these settings apply once it’s there.</p>
+    <h3>Starting</h3>
+    <div class="card">
+      <div class="set"><b>Choose the files before downloading</b><span class="help"><span>For torrents with several files.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="torrentAskFiles" aria-label="Choose the files before downloading"></label></span></div>
+      <div class="set"><b>Open .torrent links with NovaDM</b><span class="help"><span>A click on one starts the download instead of saving the small file.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="openTorrentFiles" aria-label="Open .torrent links with NovaDM"></label></span></div>
+      <div class="set"><b>Add public trackers</b><span class="help"><span>A list from github.com/ngosang/trackerslist, refreshed twice a day, helps find other computers.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="torrentTrackerList" aria-label="Add public trackers"></label></span></div>
+    </div>
+    <h3>Giving back (seeding)</h3>
+    <div class="card">
+      <div class="set"><b>Stop at ratio</b><span class="help"><span>Uploaded divided by downloaded. 0 means no ratio limit.</span></span><span class="ctl"><input class="inp n" type="number" id="torrentSeedRatio" min="0" max="100" step="0.1" style="width:90px" aria-label="Stop at ratio"></span></div>
+      <div class="set"><b>Or after</b><span class="help"><span>0 means no time limit.</span></span><span class="ctl"><input class="inp n" type="number" id="torrentSeedMinutes" min="0" max="100000" step="10" style="width:90px" aria-label="Or after"><span class=q>minutes</span></span></div>
+      <div class="set"><b>Upload limit</b><span class="help"><span>For all torrents together, in KB/s.</span></span><span class="ctl"><span id="torrentUploadKBps"></span></span></div>
+    </div>
+  </section>
+  <section id="video-detection" hidden>
+    <h1>Video detection</h1>
+    <h3>Found videos</h3>
+    <div class="card">
+      <div class="set"><b>Convert TS streams to MP4</b><span class="help"><span>Saves streamed videos as .mp4 so every player can open them.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="convertTsToMp4" aria-label="Convert TS streams to MP4"></label></span></div>
+      <div class="set"><b>Name files after the page title</b><span class="help"><span>Instead of the name in the address.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="pageTitleNames" aria-label="Name files after the page title"></label></span></div>
+      <div class="set"><b>Ignore videos and sounds smaller than</b><span class="help"><span>Hides short clips and sounds from the list.</span></span><span class="ctl"><input class="inp n" type="number" id="minMediaKB" min="0" max="1000000" step="50" style="width:90px" aria-label="Ignore videos and sounds smaller than"><span class=q>KB</span></span></div>
+    </div>
+  </section>
+  <section id="clipboard" hidden>
+    <h1>Clipboard</h1>
+    <h3>Copied links</h3>
+    <div class="card">
+      <div class="set"><b>Offer to download copied links</b><span class="help"><span>When you copy a link to one of the file types below, in any app, NovaDM asks whether to download it. Nothing is saved or sent anywhere.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="clipboardWatch" aria-label="Offer to download copied links"></label></span></div>
+      <div class="set"><b>File types</b><span class="help"><span>Separated by spaces. .m3u8 streams always count.</span></span><span class="ctl"><input class="inp" type="text" id="clipboardExtensions" placeholder="" style="width:298px" spellcheck="false" aria-label="File types"></span></div>
+    </div>
+  </section>
+  <section id="add-ons" hidden>
+    <h1>Add-ons</h1>
+    <p class="lead">Separate programs that add to NovaDM. You don’t need any of them to browse or download files. NovaDM gets one only when you press Install, from its official release, and checks it against the published checksum.</p>
+    <h3>Programs</h3>
+    <div class="card">
+      <div class="add"><b>aria2</b><div><span>Downloads torrents and magnet links.</span><small data-linux="From your system’s aria2 package, or your own aria2c.">About 2.5 MB, from github.com/aria2/aria2</small><span class="pb" id="a2Bar" hidden><i></i></span></div><span class="st" id="a2Status" role="status">Checking…</span><span class="ctl"><button class="btn pri" id="a2Install" hidden>Install</button><button class="btn" id="a2Choose">Use my own…</button><button class="btn bare red" id="a2Remove" hidden>Remove</button></span></div>
+      <div class="add"><b>FFmpeg</b><div><span>Joins picture and sound that come separately, saves only the sound, and repairs videos.</span><small>About 80 MB, from github.com/BtbN/FFmpeg-Builds</small><span class="pb" id="ffBar" hidden><i></i></span></div><span class="st" id="ffStatus" role="status">Checking…</span><span class="ctl"><button class="btn pri" id="ffInstall" hidden>Install</button><button class="btn" id="ffChoose">Use my own…</button><button class="btn" id="ffBack" hidden></button><button class="btn bare red" id="ffRemove" hidden>Remove</button></span></div>
+      <div class="add"><b>yt-dlp</b><div><span>Finds videos on over a thousand sites that NovaDM can’t see by itself.</span><small>From github.com/yt-dlp/yt-dlp. Each site’s own terms apply.</small><span class="pb" id="ytBar" hidden><i></i></span></div><span class="st" id="ytStatus" role="status">Checking…</span><span class="ctl"><button class="btn pri" id="ytInstall" hidden>Install</button><button class="btn" id="ytChoose">Use my own…</button><button class="btn" id="ytBack" hidden></button><button class="btn bare red" id="ytRemove" hidden>Remove</button></span></div>
+    </div>
+    <h3>yt-dlp</h3>
+    <div class="card">
+      <div class="set"><b>Use yt-dlp by itself on YouTube</b><span class="help"><span>When it’s installed, download choices are ready in the video popup as soon as a video opens.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="ytdlpAuto" aria-label="Use yt-dlp by itself on YouTube"></label></span></div>
+    </div>
+  </section>
+  <section id="site-extensions" hidden>
+    <h1>Site extensions</h1>
+    <p class="lead">Small scripts that find the downloads of one particular site. What they find shows in the video popup. Each can only read the sites it names and runs in a closed sandbox. Only add ones from people you trust.</p>
+    <h3>Add one</h3>
+    <div class="card">
+      <div class="set"><b>From a folder</b><span class="help"><span>A folder with the extension’s files.</span></span><span class="ctl"><button class="btn" id="seFolder">Choose…</button></span></div>
+      <div class="set"><b>From GitHub</b><span class="help"><span>The address of its repository.</span></span><span class="ctl"><input class="inp" type="text" id="seGitHub" placeholder="https://github.com/owner/repository" style="width:260px" spellcheck="false" aria-label="Address of the repository"><button class="btn" id="seGitHubAdd">Add</button></span></div>
+      <div class="set" id="seMsg" hidden><span class="help" id="seMsgText" role="status" style="grid-column:1/-1"></span></div>
+    </div>
+    <h3>Installed</h3>
+    <div class="card" id="seList"></div>
+  </section>
+  <section id="other-browsers-and-apps" hidden>
+    <h1>Other browsers and apps</h1>
+    <h3>Local connection</h3>
+    <div class="card">
+      <div class="set"><b>Let other browsers and apps add downloads</b><span class="help"><span>For the NovaDM extension in Chrome, Edge and Brave. Only this PC can reach it, and it needs the key below.</span><span id="apiStatus" role="status"></span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="apiEnabled" aria-label="Let other browsers and apps add downloads"></label></span></div>
+      <div class="set" id="apiKeyRow" hidden><b>Key for the extension</b><span class="help">Paste it in the extension’s options. A new key disconnects everything that used the old one.<span class="mono" id="apiKey"></span></span><span class="ctl"><button class="btn" id="apiCopy">Copy</button><button class="btn bare" id="apiNewKey">New key</button></span></div>
+      <div class="set" id="apiPortRow" hidden><b>Port</b><span class="help"><span>Change it only if another program uses this one. The extension must use the same port.</span></span><span class="ctl"><input class="inp n" type="number" id="apiPort" min="1024" max="65535" step="1" style="width:90px" aria-label="Port"></span></div>
+    </div>
+    <h3>Connecting</h3>
+    <div class="card">
+      <div class="set"><b>Browser extension</b><span class="help"><span>In Chrome, Edge or Brave: open the extensions page, turn on Developer mode, choose “Load unpacked” and pick this folder.</span></span><span class="ctl"><button class="btn" id="openExtFolder">Show folder</button></span></div>
+      <div class="set"><b>Open magnet links from other apps in NovaDM</b><span class="help"><span data-linux="Makes NovaDM the program for magnet: links on this PC.">Makes NovaDM the program for magnet: links in Windows.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="magnetHandler" aria-label="Open magnet links from other apps in NovaDM"></label></span></div>
+    </div>
+  </section>
+  <section id="background" hidden>
+    <h1>Background</h1>
+    <h3>Window closed</h3>
+    <div class="card">
+      <div class="set"><b>When the window is closed</b><span class="help"><span>NovaDM can keep downloading, with its icon by the clock.</span></span><span class="ctl"><select class="inp" id="closeToTray" style="width:210px" aria-label="When the window is closed"><option value="downloading">Finish downloads, then quit</option><option value="always">Always keep running</option><option value="never">Quit and pause downloads</option></select></span></div>
+    </div>
+    <h3>This PC</h3>
+    <div class="card">
+      <div class="set"><b data-linux="Start NovaDM when you sign in">Start NovaDM with Windows</b><span class="help"><span>Starts as an icon by the clock, ready for scheduled downloads.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="startWithWindows" aria-label="Start NovaDM with Windows"></label></span></div>
+      <div class="set"><b>Keep the PC awake while downloading</b><span class="help"><span>It won’t go to sleep in the middle of a download.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="preventSleep" aria-label="Keep the PC awake while downloading"></label></span></div>
+    </div>
+  </section>
+  <section id="about" hidden>
+    <h1>About</h1>
+    <div class="abt"><i data-ic="logo" data-s="96"></i><div><div class="word">NovaDM</div><span class="n" id="aboutVersion"></span><p class="q" id="aboutBuild"></p></div></div>
+    <h3>Updates</h3>
+    <div class="card">
+      <div class="set"><b>Check for updates</b><span class="help"><span id="aboutUpdate" role="status"></span></span><span class="ctl"><button class="btn pri" id="aboutInstall" hidden>Restart to update</button><button class="btn" id="aboutCheck">Check for updates</button><button class="btn bare" id="aboutReleases">All releases</button></span></div>
+      <div class="set"><b>Tell me when a new version is out</b><span class="help"><span>Once a day NovaDM asks GitHub which release is newest. Nothing else is sent.</span> <button class="lnk more" aria-expanded="false">More</button><span class="long" hidden>In the installed version a new release downloads in the background and installs when you close NovaDM. The portable version only shows it on the menu button.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="updateCheck" aria-label="Tell me when a new version is out"></label></span></div>
+    </div>
+    <div id="aboutNotesRow" hidden><h3>What’s new</h3><div class="card notes" id="aboutNotes"></div></div>
+    <div id="aboutAddonsRow" hidden><h3>Programs NovaDM uses</h3><div class="card" id="aboutAddons"></div></div>
+    <h3>Help</h3>
+    <div class="card">
+      <div class="set"><b>Keyboard shortcuts</b><span class="help"><span>The full list. Ctrl+/ opens it anywhere.</span></span><span class="ctl"><button class="btn" id="aboutKeys">Show</button></span></div>
+      <div class="set"><b>Report a problem</b><span class="help"><span>Saves a report you can read before you send it.</span></span><span class="ctl"><button class="btn" id="aboutReport">Report…</button></span></div>
+    </div>
+    <h3>Open source</h3>
+    <div class="card">
+      <div class="set"><b>Licence</b><span class="help"><span>GPL 3.0 or later. Free to use, study, share and change.</span></span><span class="ctl"><button class="btn" id="aboutLicence">Read</button></span></div>
+      <div class="set"><b>Source code</b><span class="help"><span>github.com/AsuNnah/NovaDM</span></span><span class="ctl"><button class="btn" id="aboutSource">Open</button></span></div>
+    </div>
+  </section>
+  </main>
 </div>
-<div class="saved" id="saved">Saved</div>
+<div class="toast saved" id="saved" role="status">Saved</div>
+<script src="ui.js"></script>
 <script src="settings.js"></script>
 </body>
 </html>

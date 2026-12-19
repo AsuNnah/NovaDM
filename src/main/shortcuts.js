@@ -42,7 +42,7 @@ function shortcutFor(input) {
   if (ctrl || alt) return null;
   if (k === 'f5') return shift ? 'hard-reload' : 'reload';
   if (k === 'f3') return shift ? 'find-prev' : 'find-next';
-  if (k === 'f6') return 'focus-address';
+  if (k === 'f6') return 'next-area';
   if (k === 'f10') return 'menu';
   if (k === 'f11') return 'fullscreen';
   if (k === 'f12') return 'devtools';
@@ -54,7 +54,7 @@ function shortcutFor(input) {
 const LIST = [
   ['Tabs', 'Ctrl+T new tab · Ctrl+N new window · Ctrl+Shift+N private window · Ctrl+W close · Ctrl+Shift+T reopen closed tab · Ctrl+Tab / Ctrl+PgDn next · Ctrl+Shift+Tab / Ctrl+PgUp previous · Ctrl+1…8 tab n · Ctrl+9 last tab · Ctrl+Shift+A search tabs · Ctrl+Shift+PgUp / PgDn move the tab · Ctrl+Shift+W close window'],
   ['Tab groups', 'Ctrl+Shift+K add the tab to a new group · Ctrl+Shift+U take it out of its group · Ctrl+Shift+L fold or unfold its group · drag a group by its name to move it'],
-  ['Address bar', 'Ctrl+L / Alt+D / F6 / Ctrl+K / Ctrl+E go to the address bar · Ctrl+Enter add www. and .com · Alt+Enter open in a new tab · type a site (youtube, wiki, github…) then Tab to search it'],
+  ['Address bar', 'Ctrl+L / Alt+D / F6 / Ctrl+K / Ctrl+E go to the address bar (F6: the newest notice first) · Ctrl+Enter add www. and .com · Alt+Enter open in a new tab · type a site (youtube, wiki, github…) then Tab to search it'],
   ['Page', 'Alt+← / Alt+→ back / forward · F5 / Ctrl+R reload · Shift+F5 / Ctrl+Shift+R reload without cache · Esc stop · Alt+Home home page · F11 full screen · Ctrl+P print · Ctrl+S save page · Ctrl+O open a file · Ctrl + / − / 0 or Ctrl+wheel zoom'],
   ['Find', 'Ctrl+F find · F3 / Ctrl+G next · Shift+F3 / Ctrl+Shift+G previous'],
   ['Bookmarks and history', 'Ctrl+D bookmark · Ctrl+Shift+D bookmark all tabs · Ctrl+Shift+B bookmarks bar · Ctrl+Shift+O bookmarks · Ctrl+H history · Ctrl+Shift+H history panel · Ctrl+J downloads · Ctrl+Shift+Delete clear browsing data'],

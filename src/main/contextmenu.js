@@ -28,9 +28,10 @@ function buildContextMenuTemplate({ tab, params, browser, downloads, settings, e
 
   if (isHttp(params.linkURL)) {
     items.push(
+      { label: 'Download link', click: () => download(params.linkURL) },
+      { type: 'separator' },
       { label: 'Open link in new tab', click: () => browser.createTab({ url: params.linkURL, background: true, incognito: tab.incognito, openerPartition: tab.id }) },
       { label: 'Open link in private window', click: () => browser.createTab({ url: params.linkURL, incognito: true }) },
-      { label: 'Download link with NovaDM', click: () => download(params.linkURL) },
       { label: 'Copy link address', click: () => copyText(params.linkURL) },
     );
   }
@@ -38,8 +39,9 @@ function buildContextMenuTemplate({ tab, params, browser, downloads, settings, e
   if (params.mediaType === 'image' && isHttp(params.srcURL)) {
     sep();
     items.push(
-      { label: 'Open image in new tab', click: () => browser.createTab({ url: params.srcURL, background: true, incognito: tab.incognito, openerPartition: tab.id }) },
       { label: 'Download image', click: () => download(params.srcURL, 'image') },
+      { type: 'separator' },
+      { label: 'Open image in new tab', click: () => browser.createTab({ url: params.srcURL, background: true, incognito: tab.incognito, openerPartition: tab.id }) },
       { label: 'Copy image', click: () => wc.copyImageAt(params.x, params.y) },
       { label: 'Copy image address', click: () => copyText(params.srcURL) },
     );
@@ -49,7 +51,7 @@ function buildContextMenuTemplate({ tab, params, browser, downloads, settings, e
     sep();
     const what = params.mediaType === 'video' ? 'video' : 'audio';
     items.push(
-      { label: `Download ${what} with NovaDM`, click: () => download(params.srcURL, what) },
+      { label: `Download ${what}`, click: () => download(params.srcURL, what) },
       { label: `Copy ${what} address`, click: () => copyText(params.srcURL) },
     );
   }
@@ -82,7 +84,7 @@ function buildContextMenuTemplate({ tab, params, browser, downloads, settings, e
       { label: 'Copy', role: 'copy' },
       { label: `Search for “${menuText(short)}”`, click: () => browser.createTab({ url: settings.searchUrl(text), incognito: tab.incognito }) },
     );
-    if (isHttp(text)) items.push({ label: 'Download this link with NovaDM', click: () => download(text) });
+    if (isHttp(text)) items.push({ label: 'Download this link', click: () => download(text) });
   }
 
   if (!items.length) {

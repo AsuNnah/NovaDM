@@ -26,7 +26,7 @@ const INTERNAL_PAGES = new Map([
 
 // NovaDM's own pages that are open once per window; asking for one again goes to the open tab (the new-tab
 // page and the reader view are not in this list: those are new tabs every time).
-const ONE_PER_WINDOW = /^novadm:\/\/(downloads|settings|history|bookmarks)\/?(?:[?#].*)?$/i;
+const ONE_PER_WINDOW = /^novadm:\/\/(downloads|settings|history|bookmarks)(?:\/[a-z-]*)?(?:[?#].*)?$/i;
 /** 'settings' | 'downloads' | 'history' | 'bookmarks' for that page's address (with or without ?section=…), else ''. */
 function onePerWindow(url) { const m = ONE_PER_WINDOW.exec(String(url || '')); return m ? m[1].toLowerCase() : ''; }
 
@@ -641,11 +641,12 @@ class Browser extends EventEmitter {
     const target = normalizeUrl(url, this.settings);
     if (target.startsWith('novadm://')) {
       const rest = target.slice('novadm://'.length);
-      const page = rest.split(/[?#]/)[0] || 'newtab';
+      const [page, section] = (rest.split(/[?#]/)[0] || 'newtab').toLowerCase().split('/'); // novadm://settings/privacy
       if (!INTERNAL_PAGES.has(page)) { tab.url = target; tab.wc.loadURL(uiUrl('newtab.html')).catch(() => {}); return; }
       const query = Object.fromEntries(new URLSearchParams(rest.includes('?') ? rest.slice(rest.indexOf('?') + 1) : ''));
+      if (section && /^[a-z-]+$/.test(section)) query.section = section;
       if (tab.incognito) query.private = '1'; // the page shows the private look (theme.css)
-      tab.url = 'novadm://' + page; tab.title = INTERNAL_PAGES.get(page);
+      tab.url = internalUrl(uiUrl(`${page}.html`, query)); tab.title = INTERNAL_PAGES.get(page);
       tab.wc.loadURL(uiUrl(`${page}.html`, query)).catch(() => {});
     } else {
       tab.url = target;
@@ -669,14 +670,18 @@ class Browser extends EventEmitter {
     const open = page && this.order.map((id) => this.tabs.get(id)).find((t) => t && onePerWindow(t.url) === page);
     if (!open) return this.createTab({ url });
     this.selectTab(open.id);
-    if (/[?#]/.test(url)) this.loadInTab(open, url);
+    if (/[?#]|\/\/\w+\/./.test(url)) this.loadInTab(open, url);
     return open.id;
   }
 
   /** Tabs currently showing an internal page, for pushing live updates to them. */
   internalTabs(page) {
-    const url = 'novadm://' + page;
-    return [...this.tabs.values()].filter((t) => t.url === url && t.wc && !t.wc.isDestroyed());
+    return [...this.tabs.values()].filter((t) => onePerWindow(t.url) === page && t.wc && !t.wc.isDestroyed());
+  }
+
+  /** Open new tab pages outside private windows. */
+  newTabPages() {
+    return [...this.tabs.values()].filter((t) => !t.incognito && t.url === 'novadm://newtab' && t.wc && !t.wc.isDestroyed());
   }
 
   // ---- find in page (Ctrl+F) ----
@@ -1093,9 +1098,10 @@ function cleanUserAgent(ua) {
 // Map the on-disk UI file URL back to its novadm:// address (so the omnibox stays clean).
 function internalUrl(u) {
   const m = /^app:\/\/ui\/(\w+)\.html(?:[?#]|$)/i.exec(u || '');
-  return m ? 'novadm://' + (m[1] === 'newtab' ? 'newtab' : m[1]) : '';
+  const section = m && /[?&]section=([a-z-]+)/.exec(u);
+  return m ? `novadm://${m[1]}${section ? `/${section[1]}` : ''}` : '';
 }
 
-function displayUrl(u) { return (u || '').startsWith('novadm://') ? '' : (u || ''); }
+function displayUrl(u) { return (u || '').startsWith(NEWTAB) ? '' : (u || ''); }
 
-module.exports = { Browser, NEWTAB, onePerWindow };
+module.exports = { Browser, NEWTAB, onePerWindow, internalUrl };

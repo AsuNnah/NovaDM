@@ -29,7 +29,7 @@ module.exports = async ({ app, browser, browsing, chromeView, getWindow }) => {
     c.pageIsLongerThanWindow = await page('document.documentElement.scrollHeight > window.innerHeight + 200');
     // Pretend a drag of the first row, then hold the pointer near an edge for a while (dragover every 50 ms).
     const hold = (clientY, ms) => page(`new Promise((res) => {
-      const row = document.querySelectorAll('.row')[0]; const other = document.querySelectorAll('.row')[3];
+      const row = document.querySelectorAll('#list .hr')[0]; const other = document.querySelectorAll('#list .hr')[3];
       const dt = new DataTransfer();
       if (!window.__dragging) { row.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt })); window.__dragging = true; }
       const t0 = performance.now();
@@ -49,7 +49,7 @@ module.exports = async ({ app, browser, browsing, chromeView, getWindow }) => {
     result.pageScroll = { y0, down, up1, mid, still, up };
     // The drag ends: scrolling stops even if events stopped coming.
     await hold(-6, 300);
-    await page("document.querySelectorAll('.row')[0].dispatchEvent(new DragEvent('dragend', { bubbles: true })); window.__dragging = false;");
+    await page("document.querySelectorAll('#list .hr')[0].dispatchEvent(new DragEvent('dragend', { bubbles: true })); window.__dragging = false;");
     const after1 = await page('Math.round(window.scrollY)'); await sleep(400);
     const after2 = await page('Math.round(window.scrollY)');
     c.stopsWhenTheDragEnds = Math.abs(after2 - after1) < 3;

@@ -47,7 +47,7 @@ module.exports = async ({ app, browser, ipc, browsing, chromeView }) => {
     result.button = s1;
     c.buttonOpensPanel = !!s1 && s1.rows.includes('Bravo page') && s1.rows.includes('Alpha page') && s1.days[0] === 'Today';
     c.newestFirst = !!s1 && s1.rows.indexOf('Bravo page') < s1.rows.indexOf('Alpha page');
-    // 1.8.1: the title starts right after the icon (a 1.8.0 rule stretched the icon and pushed it right).
+    // 1.8.1: the title starts right after the time.
     const gap = await panel.executeJavaScript(`(() => { const r = content.querySelector('.hrow'); return r.querySelector('.stt').getBoundingClientRect().left - r.getBoundingClientRect().left; })()`);
     result.titleOffsetPx = gap;
     c.titleStartsLeft = gap > 0 && gap < 60;
@@ -64,7 +64,7 @@ module.exports = async ({ app, browser, ipc, browsing, chromeView }) => {
     c.removeOneVisit = !browsing.history.visits.some((v) => v.title === 'Bravo page') && browsing.history.visits.some((v) => v.title === 'Alpha page');
 
     // 4. Recently closed: newest first; clicking the older entry reopens that one, not the last.
-    await panel.executeJavaScript(`(() => { const b = content.querySelector('input'); b.value = ''; b.dispatchEvent(new Event('input')); content.querySelectorAll('.seg button')[1].click(); })()`);
+    await panel.executeJavaScript(`(() => { const b = content.querySelector('input'); b.value = ''; b.dispatchEvent(new Event('input')); content.querySelectorAll('.filter button')[1].click(); })()`);
     const s4 = await until(async () => { const s = await state(); return s.rows.some((r) => /closed-one/.test(r)) ? s : null; }, 3000);
     result.closed = s4;
     c.closedNewestFirst = !!s4 && s4.rows.findIndex((r) => /closed-two/.test(r)) < s4.rows.findIndex((r) => /closed-one/.test(r));
@@ -90,7 +90,7 @@ module.exports = async ({ app, browser, ipc, browsing, chromeView }) => {
     await sleep(800);
     const pPanel = viewOf(privWin(), 'panel');
     await viewOf(privWin(), 'chrome').executeJavaScript(`document.getElementById('history-btn').click()`);
-    const ps = await until(async () => { const s = await pPanel.executeJavaScript(`({ current, rows: content.querySelectorAll('.hrow').length, buttons: content.querySelectorAll('.hdr .iconbtn').length, empty: (content.querySelector('.empty') || {}).textContent || '' })`); return s.current === 'history' && s.empty ? s : null; }, 4000);
+    const ps = await until(async () => { const s = await pPanel.executeJavaScript(`({ current, rows: content.querySelectorAll('.hrow').length, buttons: content.querySelectorAll('button').length, empty: (content.querySelector('.empty') || {}).textContent || '' })`); return s.current === 'history' && s.empty ? s : null; }, 4000);
     result.private = ps;
     c.privateShowsNothing = !!ps && ps.rows === 0 && /private/i.test(ps.empty);
     c.privateNoWayToFullHistory = !!ps && ps.buttons === 0; // trash and … would open the normal History page

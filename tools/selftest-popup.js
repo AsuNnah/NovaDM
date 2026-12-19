@@ -83,8 +83,9 @@ module.exports = async ({ app, browser, adblock, ipc, chromeView }) => {
     // Tab close button: click the X of the last tab in the tab strip.
     const countBefore = browser.order.length;
     const lastId = browser.order[browser.order.length - 1];
-    const pos = await chromeView.webContents.executeJavaScript(`(() => { const r = document.querySelector('.tab[data-id="${lastId}"] .cls').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
-    chromeView.webContents.sendInputEvent({ type: 'mouseMove', x: pos.x, y: pos.y });
+    const at = (sel) => chromeView.webContents.executeJavaScript(`(() => { const r = document.querySelector('.tab[data-id="${lastId}"]${sel}').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+    chromeView.webContents.sendInputEvent({ type: 'mouseMove', ...(await at('')) }); await sleep(200); // the × shows under the pointer
+    const pos = await at(' .cls');
     chromeView.webContents.sendInputEvent({ type: 'mouseDown', x: pos.x, y: pos.y, button: 'left', clickCount: 1 });
     chromeView.webContents.sendInputEvent({ type: 'mouseUp', x: pos.x, y: pos.y, button: 'left', clickCount: 1 });
     await sleep(600);

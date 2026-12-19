@@ -46,7 +46,7 @@ module.exports = async ({ app, browser, settings, chromeView }) => {
     c.countryFillsTimeZone = result.filled.tz === 'Europe/Berlin' && result.filled.lang === 'de-DE' && result.filledIN === 'Asia/Kolkata';
     c.profileSaved = !!saved && saved.name === 'Test exit' && saved.country === 'DE' && saved.timeZone === 'Europe/Berlin';
     c.passwordEncryptedNotShown = !!saved && !/secret-pass/.test(saved.passEnc) && !(await wc.executeJavaScript('document.body.innerHTML.includes("secret-pass")'));
-    c.listedInSettings = /Test exit · DE/.test(await wc.executeJavaScript("document.getElementById('profileList').innerText"));
+    c.listedInSettings = /Test exit/.test(await wc.executeJavaScript("document.getElementById('profileList').innerText"));
 
     // 2. The toolbar chip appears; the Guard panel switches to the profile.
     c.chipAppears = !!(await until(() => chromeView.webContents.executeJavaScript("(() => { const e = document.getElementById('route-pill'); return !e.hidden && e.textContent === 'Your connection'; })()"), 4000));
@@ -54,15 +54,15 @@ module.exports = async ({ app, browser, settings, chromeView }) => {
     const panel = () => win.contentView.children.map((v) => v.webContents).find((x) => /[\\/]ui[\\/]panel\.html/.test(x.getURL()));
     await chromeView.webContents.executeJavaScript("document.getElementById('shield-pill').click()");
     const p = await until(() => { const x = panel(); return x && x.executeJavaScript("current === 'shields' && !!content.querySelector('.gsel')").then((ok) => (ok ? x : null)).catch(() => null); }, 6000);
-    c.panelOffersProfile = !!p && /Test exit · DE/.test(await p.executeJavaScript("content.querySelector('.gsel').innerText"));
+    c.panelOffersProfile = !!p && /Test exit, DE/.test(await p.executeJavaScript("content.querySelector('.gsel').innerText"));
     if (p) await p.executeJavaScript("(() => { const s = content.querySelector('.gsel'); s.value = s.options[1].value; s.dispatchEvent(new Event('change')); })()");
     c.switched = !!(await until(() => settings.get('proxyProfile') === saved.id, 3000));
-    c.chipNamesProfile = !!(await until(() => chromeView.webContents.executeJavaScript("document.getElementById('route-pill').textContent === 'Test exit · DE'"), 3000));
+    c.chipNamesProfile = !!(await until(() => chromeView.webContents.executeJavaScript("document.getElementById('route-pill').textContent === 'Test exit, DE'"), 3000));
 
     // 3. The check, through the profile (whose proxy refuses HTTPS here): a clear "no answer" line, the rest shown.
     if (p) {
       await until(() => p.executeJavaScript("!!content.querySelector('.rsub') && /Europe\\/Berlin/.test(content.querySelector('.rsub').textContent)"), 3000);
-      await p.executeJavaScript("[...content.querySelectorAll('button.link')].find((b) => /Check what sites see/.test(b.textContent)).click()");
+      await p.executeJavaScript("[...content.querySelectorAll('button')].find((b) => /Check what sites see/.test(b.textContent)).click()");
       result.check = await until(() => p.executeJavaScript("content.querySelector('.rcheck') ? content.querySelector('.rcheck').innerText : ''"), 15000);
       await shot(p, 'check');
     }

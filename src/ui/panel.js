@@ -1,72 +1,99 @@
 'use strict';
+// The view over the page: the toolbar's panels, dialogs, questions, address suggestions and notices.
 const api = window.novadm;
-const pop = document.getElementById('pop');
-const content = document.getElementById('content');
-let current = null; // 'media' | 'downloads' | 'shields' | 'menu' | 'popup' | 'permission'
+const $ = (id) => document.getElementById(id);
+const pop = $('pop');
+const content = $('content');
+const PRIVATE = document.documentElement.classList.contains('private') || new URLSearchParams(location.search).has('private');
+const hostOf = (u) => { try { return new URL(u).host; } catch { return u || ''; } };
+const shortUrl = (u) => String(u || '').replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+let current = null; // the panel, dialog or question that is open
 let mediaData = { items: [], count: 0, eme: '' };
 let dlData = { list: [], summary: {} };
 let shieldsData = {};
 let addonsData = { missing: [] };
+let queues = [];
 
-// Position and size of each popover (under its toolbar button; grabber and prompts centered).
+// Width of each panel, and how far its right edge is from its button's (in the design the wide ones lean out a little).
 const PLACE = {
-  media: { right: '186px', width: '380px' },
-  grabber: { left: '50%', right: 'auto', transform: 'translateX(-50%)', width: 'min(940px, calc(100% - 32px))', height: 'calc(100% - 24px)' },
-  downloads: { right: '102px', width: '400px' },
-  shields: { right: '206px', width: '320px' },
-  menu: { right: '12px', width: '290px' },
-  prompt: { left: '50%', right: 'auto', transform: 'translateX(-50%)', width: '420px' },
-  dialog: { left: '50%', right: 'auto', transform: 'translateX(-50%)', width: '480px', top: '40px' },
-  bookmark: { width: '340px' },
-  history: { right: '220px', width: '360px', height: 'min(500px, calc(100% - 20px))' },
-  tabsearch: { left: '50%', right: 'auto', transform: 'translateX(-50%)', width: '520px', top: '8px' },
+  media: { width: 470, dx: 4 }, grabber: { width: 560, dx: 15 }, downloads: { width: 460, dx: -6 }, shields: { width: 400, dx: -27 }, menu: { width: 372, dx: 0, cls: 'scroll' }, history: { width: 440, dx: 0 },
+  tabsearch: { width: 530, center: true, cls: 'search' }, dialog: { width: 540, center: true, top: 12, cls: 'dlg' }, question: { width: 364, center: true, top: 8, cls: 'toast' },
 };
-function place(name) {
-  pop.removeAttribute('style');
-  pop.className = '';
-  Object.assign(pop.style, PLACE[name] || PLACE.menu);
-  if (name === 'grabber') pop.classList.add('grab');
-  if (name === 'prompt') pop.classList.add('prompt');
-  if (name === 'bookmark') pop.classList.add('bmp');
-  if (name === 'dialog') pop.classList.add('prompt', 'dlg');
-  void pop.offsetWidth; // restart the entrance animation
+const EDGE = 7; // closest a panel gets to the window's side
+let placed = null; // { name, fromRight }
+function place(name, fromRight = 8) {
+  const p = PLACE[name];
+  placed = { name, fromRight };
+  pop.hidden = false;
+  pop.className = `menu ${p.cls || 'panel'}`;
+  pop.style.cssText = '';
+  alignPanel();
+  $('backdrop').hidden = false;
+  $('backdrop').classList.toggle('dim', name === 'dialog');
+  void pop.offsetWidth; // start the fade again
   pop.classList.add('in');
+  const role = name === 'menu' ? '' : 'dialog';
+  if (role) { pop.setAttribute('role', role); pop.setAttribute('aria-modal', String(name === 'dialog' || name === 'question')); } else pop.removeAttribute('role');
 }
+// Under the button that opened it. The toolbar's buttons keep their distance from the right edge when the window is
+// resized, so the panel keeps it too.
+function alignPanel() {
+  if (!placed) return;
+  const p = PLACE[placed.name];
+  const w = Math.min(p.width, innerWidth - 2 * EDGE);
+  const left = p.center ? Math.round((innerWidth - w) / 2) : innerWidth - placed.fromRight - w + p.dx;
+  Object.assign(pop.style, { width: `${w}px`, left: `${Math.max(EDGE, Math.min(innerWidth - w - EDGE, left))}px`, top: `${p.top || 0}px` });
+}
+window.addEventListener('resize', alignPanel);
 
-function close() { if (current === 'bookmark') commitBookmark(); api.call('panel.close'); current = null; pressed = false; }
-document.getElementById('backdrop').addEventListener('mousedown', close);
-window.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+/** Forget what was open (the main process already hid the view, or is told by close()). */
+function reset() { current = null; placed = null; pressed = false; pop.hidden = true; $('backdrop').hidden = true; content.innerHTML = ''; closeMenu(); }
+function close() { if (current === 'bookmark') commitBookmark(); api.call('panel.close'); reset(); }
+$('backdrop').addEventListener('mousedown', close);
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { if (current) close(); else closeNotice(); }
+  // Tab stays inside a question or dialog.
+  if (e.key === 'Tab' && current && /dialog|question/.test((placed || {}).name)) {
+    const all = [...pop.querySelectorAll('button, input, select, summary, [tabindex="0"]')].filter((x) => x.offsetParent && !x.disabled);
+    const i = all.indexOf(document.activeElement);
+    if (all.length && (i < 0 || (e.shiftKey ? i === 0 : i === all.length - 1))) { e.preventDefault(); all[e.shiftKey ? all.length - 1 : 0].focus(); }
+  }
+});
+
+const VIEWS = { grabber: renderGrab, media: renderMedia, downloads: renderDownloads, shields: renderShields, menu: renderMenu, tabsearch: renderTabSearch, history: renderHistory, shortcuts: renderShortcuts };
+/** Draws the open panel again, and puts the focus and the scroll position back where they were. */
+function render() {
+  const draw = VIEWS[current];
+  if (!draw) return;
+  const a = document.activeElement; const key = a && content.contains(a) && a.dataset.k;
+  const scroll = (content.querySelector('.scroller') || content).scrollTop;
+  draw();
+  (content.querySelector('.scroller') || content).scrollTop = scroll;
+  if (key) { const same = content.querySelector(`[data-k="${CSS.escape(key)}"]`); if (same) same.focus({ preventScroll: true }); }
+}
+const named = (e, k) => { e.dataset.k = k; return e; };
 
 api.on('open-panel', (d) => {
   pressed = false; // a new opening: no press from before counts
   if (d.toggle && current === d.name) return close();
-  if (d.name === 'history') hist.menu = false;
-  if (d.name === 'media' && current !== 'media') ytdlpView = null;
+  if (current) reset();
+  if (d.name === 'media') ytdlpView = null;
   current = d.name;
-  place(d.name);
-  anchored = d.anchor ? { name: d.name, fromRight: d.anchor.fromRight } : null;
-  alignToButton();
+  place(d.name === 'shortcuts' ? 'dialog' : d.name, d.anchor ? d.anchor.fromRight : undefined);
   if (d.name === 'grabber') startGrab();
+  if (d.name === 'downloads') api.call('downloads.queues').then((r) => { queues = r.queues; if (current === 'downloads') render(); }).catch(() => {});
+  if (d.name === 'shortcuts') shortcutList = d.list;
   render();
 });
-api.on('close-panel', () => { current = null; });
-// Under the button that opened it, its right edge on the button's. The toolbar's buttons stay at the same distance from
-// the right edge when the window is resized, so the panel keeps that distance too (the fixed offsets above drift).
-let anchored = null;
-function alignToButton() {
-  if (!anchored || anchored.name !== current) return;
-  const left = window.innerWidth - anchored.fromRight - pop.offsetWidth;
-  Object.assign(pop.style, { right: 'auto', left: Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, left)) + 'px' });
-}
-window.addEventListener('resize', alignToButton);
+api.on('close-panel', reset);
 // Owner (1.8.6, 1.9.1): a panel belongs to the tab you left, so it closes on a tab switch. A question waiting for an
-// answer (a page's dialog, a prompt) stays.
-api.on('tab-switched', () => { if (current && current !== 'prompt' && current !== 'dialog') close(); });
-api.on('media', (d) => { mediaData = d; if (d.ytdlpAuto) ytdlpView = null; if (current === 'media') render(); });
+// answer stays.
+api.on('tab-switched', () => { if (current && (!placed || !/dialog|question/.test(placed.name))) close(); });
+api.on('media', (d) => { mediaData = d; if (d.ytdlpAuto) ytdlpView = null; if (current === 'media' && document.activeElement.tagName !== 'SELECT') render(); });
 // The list comes several times a second while downloads run: redrawing it under the user's hands wiped a link being
 // typed and lost clicks. While busy the update waits; it is drawn when the user lets go (AU-27).
 let pressed = false; let dlHeld = false;
-function busy() { const a = document.activeElement; return (!!a && a.tagName === 'INPUT' && !!a.value && content.contains(a)) || pressed; }
+function busy() { const a = document.activeElement; return (!!a && a.tagName === 'INPUT' && !!a.value && content.contains(a)) || pressed || !!openedMenu; }
 function drawHeld() { if (dlHeld && !busy()) { dlHeld = false; if (current === 'downloads') render(); } }
 document.addEventListener('pointerdown', () => { pressed = true; }, true);
 document.addEventListener('pointerup', () => { pressed = false; setTimeout(drawHeld, 0); }, true); // after the click ran
@@ -80,509 +107,73 @@ api.on('downloads', (d) => { dlData = d; if (current !== 'downloads') return; if
 api.on('shields', (d) => { shieldsData = d; if (current === 'shields') render(); });
 api.on('addons', (d) => { addonsData = d; if (current === 'menu') render(); });
 api.call('addons.state').then((d) => { addonsData = d; }).catch(() => {});
-api.on('popup-ask', (d) => showPopupPrompt(d));
-api.on('permission-ask', (d) => showPermissionPrompt(d));
-api.on('download-ask', (d) => showDownloadAsk(d));
-api.on('download-ask-update', (d) => updateDownloadAsk(d));
-api.on('links-ask', (d) => showLinksAsk(d));
-api.on('afterdone-ask', (d) => showAfterDone(d));
-api.on('torrent-files', (d) => showTorrentFiles(d));
-api.on('password-warning', (d) => showPasswordWarning(d));
 
-// ---- bookmark popup (the star / Ctrl+D): name, folder, Done, Remove ----
-let bmPop = null; // { id, title, name input }
-let bmSeq = 0; // the newest popup wins when two open in quick succession
-api.on('bookmark-popup', (d) => showBookmarkPopup(d));
-function commitBookmark() {
-  if (!bmPop) return;
-  const { id, title, input } = bmPop;
-  bmPop = null;
-  const name = input.value.trim();
-  if (name && name !== title) api.call('bookmarks.update', { id, title: name });
-}
-async function showBookmarkPopup(d) {
-  current = 'bookmark'; place('bookmark');
-  const W = 340;
-  const right = d.anchor ? d.anchor.right : window.innerWidth - 150;
-  Object.assign(pop.style, { left: Math.max(8, Math.min(window.innerWidth - W - 8, right - W)) + 'px', right: 'auto', top: ((d.anchor ? d.anchor.bottom : 80) + 6) + 'px' });
-  content.innerHTML = '';
-  const mine = ++bmSeq;
-  const state = await api.call('bookmarks.state');
-  if (mine !== bmSeq || current !== 'bookmark') return;
-  let nodes = state.nodes;
-  let parent = d.parent;
-  const nameOf = (id) => (id === 'bar' ? 'Bookmarks bar' : id === 'other' ? 'Other bookmarks' : (nodes.find((n) => n.id === id) || {}).title || 'Folder');
-  content.append(el('div', 'hdr', `<div class="t">${d.fresh ? 'Bookmark added' : 'Edit bookmark'}</div>`));
-  const body = el('div', 'bmpop');
-  const input = el('input', 'inp');
-  input.value = d.title; input.spellcheck = false; input.placeholder = 'Name';
-  bmPop = { id: d.id, title: d.title, input };
-  const sel = el('select', 'bmsel');
-  const tree = el('div', 'bmtree'); tree.hidden = true;
-  const fill = () => {
-    sel.innerHTML = '';
-    const seen = new Set();
-    const opt = (v, label) => { if (seen.has(v)) return; seen.add(v); const o = el('option'); o.value = String(v); o.textContent = label; sel.append(o); };
-    for (const f of d.recent) if (nodes.some((n) => n.id === f.id)) opt(f.id, nameOf(f.id));
-    opt('bar', 'Bookmarks bar'); opt('other', 'Other bookmarks'); opt(parent, nameOf(parent));
-    const more = el('option'); more.value = '__choose'; more.textContent = 'Choose another folder…'; sel.append(more);
-    sel.value = String(parent);
-  };
-  const moveTo = (p) => {
-    parent = p; fill();
-    api.call('bookmarks.move', { id: d.id, parent: p, index: 1e6 });
-    api.call('bookmarks.useFolder', { id: p });
-  };
-  // The whole folder tree, to pick a folder or make a new one.
-  let picked = parent;
-  const drawTree = () => {
-    tree.innerHTML = '';
-    const row = (id, label, depth) => {
-      const r = el('div', 'bmrow' + (String(id) === String(picked) ? ' sel' : ''), esc(label));
-      r.style.paddingLeft = (10 + depth * 16) + 'px';
-      r.onclick = () => { picked = id; drawTree(); };
-      tree.append(r);
-    };
-    const walk = (p, depth) => { for (const f of nodes.filter((n) => n.parent === p && n.type === 'folder')) { row(f.id, f.title, depth); walk(f.id, depth + 1); } };
-    row('bar', 'Bookmarks bar', 0); walk('bar', 1);
-    row('other', 'Other bookmarks', 0); walk('other', 1);
-    const acts = el('div', 'bmnew');
-    const name = el('input', 'inp'); name.placeholder = 'New folder name';
-    const make = el('button', 'btn sm', 'Create');
-    make.onclick = async () => {
-      const t = name.value.trim();
-      if (!t) return name.focus();
-      const r = await api.call('bookmarks.newFolder', { title: t, parent: picked });
-      nodes = (await api.call('bookmarks.state')).nodes;
-      picked = r.id; drawTree();
-    };
-    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') make.click(); });
-    const use = el('button', 'btn sm pri', 'Choose');
-    use.onclick = () => { tree.hidden = true; moveTo(picked); };
-    acts.append(name, make, use);
-    tree.append(acts);
-  };
-  sel.onchange = () => {
-    if (sel.value === '__choose') { picked = parent; drawTree(); tree.hidden = false; sel.value = String(parent); return; }
-    tree.hidden = true;
-    moveTo(/^\d+$/.test(sel.value) ? Number(sel.value) : sel.value);
-  };
-  fill();
-  const field = (label, ctrl) => { const f = el('div', 'bmfield'); f.append(el('label', null, label), ctrl); return f; };
-  body.append(field('Name', input), field('Folder', sel), tree);
-  const acts = el('div', 'acts');
-  const rem = el('button', 'btn', 'Remove');
-  rem.style.color = 'var(--danger, #e2574c)';
-  rem.onclick = () => { bmPop = null; api.call('bookmarks.remove', { id: d.id }); current = null; api.call('panel.close'); };
-  const done = el('button', 'btn pri', 'Done');
-  done.onclick = () => { commitBookmark(); current = null; api.call('panel.close'); };
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done.click(); });
-  acts.append(rem, el('div', 'sp'), done);
-  content.append(body, acts);
-  setTimeout(() => { input.focus(); input.select(); }, 30);
-}
-
-// ---- password warnings (breach.js) ----
-function showPasswordWarning(d) {
-  if (current && current !== 'password') return; // a question is open: don't cover it
-  current = 'password'; place('prompt');
-  content.innerHTML = '';
-  const title = d.count ? 'This password was found in a data breach' : 'Password sent without encryption';
-  const text = d.count
-    ? `The password you just used on <b>${esc(d.site)}</b> appears ${d.count.toLocaleString()} time${d.count === 1 ? '' : 's'} in leaked password lists, so attackers try it. Change it on this site and anywhere else you use it.`
-    : `<b>${esc(d.site)}</b> isn't using HTTPS, so the password you just entered was sent in readable form. Avoid signing in here on public Wi-Fi, and don't reuse this password.`;
-  content.append(el('div', 'hdr', `<div class="t">⚠ ${title}</div>`), el('div', 'q', text));
-  const acts = el('div', 'acts');
-  const ok = el('button', 'btn pri', 'OK');
-  ok.onclick = () => { current = null; api.call('panel.close'); };
-  acts.append(ok);
-  content.append(acts);
-  setTimeout(() => ok.focus(), 30);
-}
-api.on('omni-suggest', (d) => showSuggestions(d));
-api.on('omni-highlight', (d) => highlightSuggestion(d.index));
-api.on('omni-hide', () => { if (current === 'omni') { current = null; content.innerHTML = ''; api.call('panel.close'); } });
-
-// ---- address bar suggestions (typed in the toolbar; this list sits right under it) ----
-function showSuggestions(d) {
-  if (current && current !== 'omni') return; // another panel or a question is open
-  current = 'omni';
-  place('omni');
-  Object.assign(pop.style, { left: Math.max(4, d.left) + 'px', width: d.width + 'px', right: 'auto', top: '2px' });
-  content.innerHTML = '';
-  const list = el('div', 'body sugg');
-  d.items.forEach((it, i) => {
-    const row = el('div', 'srow');
-    row.dataset.i = i;
-    row.append(el('span', 'sic', it.kind === 'bookmark' ? STAR_SVG : CLOCK_SVG));
-    const t = el('div', 'stx');
-    t.append(el('span', 'stt', esc(it.title || it.url)), el('span', 'surl', esc(it.url)));
-    row.append(t);
-    row.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      api.call(e.button === 1 || e.ctrlKey ? 'tabs.new' : 'nav.go', e.button === 1 || e.ctrlKey ? { url: it.url } : { input: it.url });
-      current = null; content.innerHTML = '';
-      api.call('panel.close');
-      api.call('omni.done');
-    });
-    list.append(row);
-  });
-  content.append(list);
-}
-function highlightSuggestion(i) {
-  if (current !== 'omni') return;
-  for (const r of content.querySelectorAll('.srow')) r.classList.toggle('sel', Number(r.dataset.i) === i);
-}
-const STAR_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>';
-const CLOCK_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
-
-function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
-function fmtDur(s) { if (!s) return ''; s = Math.round(s); const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); const x = s % 60; return (h ? h + 'h ' : '') + (h || m ? m + 'm ' : '') + (h ? '' : x + 's'); }
-function fmtSpeed(b) { return b > 0 ? fmtSize(b) + '/s' : ''; }
-
-function render() {
-  if (current === 'grabber') return renderGrab();
-  if (current === 'media') return renderMedia();
-  if (current === 'downloads') return renderDownloads();
-  if (current === 'shields') return renderShields();
-  if (current === 'menu') return renderMenu();
-  if (current === 'tabsearch') return renderTabSearch();
-  if (current === 'history') return renderHistory();
-}
-
-// ---- media ----
-function renderMedia() {
-  content.innerHTML = '';
-  const hdr = el('div', 'hdr');
-  hdr.append(el('div', 't', 'Detected media'));
-  hdr.append(el('div', 'sp'));
-  if (mediaData.ytdlp) {
-    const yt = el('a', null, 'Find with yt-dlp'); yt.style.marginRight = '12px'; yt.onclick = () => findWithYtdlp();
-    hdr.append(yt);
-  }
-  if (mediaData.items && mediaData.items.length) {
-    const all = el('a', null, 'Download all'); all.onclick = () => api.call('media.downloadAll');
-    const clr = el('a', null, 'Clear'); clr.style.marginLeft = '12px'; clr.onclick = () => api.call('media.clear');
-    hdr.append(all, clr);
-  }
-  content.append(hdr);
-  if (mediaData.eme) content.append(el('div', 'note', 'This site asked for DRM — showing the unprotected version it provided, if any.'));
-  // Found by yt-dlp in the background (YouTube), unless "Find with yt-dlp" was clicked.
-  const ytView = ytdlpView || (mediaData.ytdlpAuto ? ytdlpResult(mediaData.ytdlpAuto) : null);
-  if (ytView) content.append(ytView);
-  const items = mediaData.items || [];
-  if (!items.length) { if (!ytView) content.append(el('div', 'empty', 'No media detected yet.<br>Play a video, and it will appear here.')); return; }
-  for (const it of items) content.append(mediaRow(it));
-}
-
-// yt-dlp: what it finds on this page, as a short list of choices.
-let ytdlpView = null;
-async function findWithYtdlp() {
-  ytdlpView = el('div', 'body');
-  ytdlpView.append(el('div', 'empty', '<div class="spinner"></div>Asking yt-dlp about this page…'));
-  render();
-  ytdlpView = ytdlpResult(await api.call('media.ytdlpFind'));
-  if (current === 'media') render();
-}
-function ytdlpResult(r) {
-  const view = el('div', 'body');
-  if (!r || !r.ok) {
-    view.append(el('div', 'note', esc((r && r.error) || 'yt-dlp found nothing here')));
-  } else {
-    view.append(el('div', 'note', `yt-dlp: <b>${esc(r.title)}</b>${r.duration ? ' · ' + fmtDur(r.duration) : ''}`));
-    r.choices.forEach((label, index) => {
-      const row = el('div', 'row');
-      row.append(el('div', 'meta', `<div class="nm">${esc(label)}</div>`));
-      const dl = el('div', 'iconbtn'); dl.title = 'Download'; dl.innerHTML = dlSvg();
-      dl.onclick = () => { api.call('media.ytdlpDownload', { index }); flash(dl); };
-      row.append(dl);
-      view.append(row);
-    });
-    if (!r.choices.length) view.append(el('div', 'empty', 'Nothing NovaDM can download was found.'));
-  }
-  return view;
-}
-
-function mediaRow(it) {
-  const row = el('div', 'row');
-  const thumb = el('div', 'thumb', it.kind === 'subtitle' ? ccSvg() : playSvg());
-  if (it.thumbnail) { thumb.style.backgroundImage = `url("${String(it.thumbnail).replace(/["\\]/g, '')}")`; thumb.innerHTML = ''; }
-  const meta = el('div', 'meta');
-  meta.append(el('div', 'nm', esc(it.name)));
-  const tags = el('div', 'tags');
-  if (it.playing) tags.append(el('span', 'tag play', 'Playing'));
-  if (it.encryption === 'drm') tags.append(el('span', 'tag drm', 'Protected'));
-  if (it.live) tags.append(el('span', 'tag', 'Live'));
-  if (it.kind === 'subtitle') tags.append(el('span', 'tag', 'Subtitle'));
-  if (it.duration) tags.append(el('span', 'tag', fmtDur(it.duration)));
-  const size = it.size > 0 ? it.size : it.sizeEstimate;
-  if (size > 0) tags.append(el('span', 'tag', (it.size > 0 ? '' : '~') + fmtSize(size)));
-  if (it.mirrors && it.mirrors.length) tags.append(el('span', 'tag', (it.mirrors.length + 1) + ' mirrors'));
-  meta.append(tags);
-  row.append(thumb, meta);
-
-  let chosenVariant = it.variants && it.variants.length > 1 ? it.variants[0].url : null;
-  if (it.variants && it.variants.length > 1) {
-    const sel = el('select');
-    for (const v of it.variants) { const o = el('option'); o.value = v.url; o.textContent = v.label + (v.sizeEstimate > 0 ? ' · ~' + fmtSize(v.sizeEstimate) : ''); sel.append(o); }
-    sel.onchange = () => { chosenVariant = sel.value; };
-    meta.append(sel);
-  }
-  if (it.encryption !== 'drm') {
-    const dl = el('div', 'iconbtn'); dl.title = it.live ? 'Record' : 'Download'; dl.innerHTML = dlSvg();
-    dl.onclick = () => { api.call('media.download', { id: it.id, variantUrl: chosenVariant }); flash(dl); };
-    row.append(dl);
-  }
-  const x = el('div', 'iconbtn'); x.title = 'Remove'; x.innerHTML = xSvg();
-  x.onclick = () => api.call('media.remove', { id: it.id });
-  row.append(x);
-  return row;
-}
-
-function flash(node) { node.style.color = 'var(--ok)'; setTimeout(() => (node.style.color = ''), 900); }
-
-// ---- downloads ----
-function renderDownloads() {
-  content.innerHTML = '';
-  const hdr = el('div', 'hdr');
-  hdr.append(el('div', 't', 'Downloads'), el('div', 'sp'));
-  const all = el('a', null, 'Show all downloads'); all.onclick = () => { api.call('downloads.openPageTab'); close(); };
-  hdr.append(all);
-  content.append(hdr);
-  // A private window lists its own downloads only.
-  const list = (dlData.list || []).filter((d) => d.incognito || !document.documentElement.classList.contains('private'));
-  if (!list.length) { content.append(el('div', 'empty', 'No downloads yet.')); }
-  // At most 30: unfinished ones first (a long download stays reachable however many came after it), then the newest.
-  const finished = (d) => (d.state === 'done' ? 1 : 0);
-  for (const d of list.slice().sort((a, b) => finished(a) - finished(b)).slice(0, 30)) content.append(dlRow(d)); // Show all downloads has the rest
-  const foot = el('div', 'foot');
-  const input = el('input'); input.placeholder = 'Paste a link to download'; input.style.cssText = 'flex:1;height:28px;border-radius:7px;border:1px solid var(--line);background:var(--bg3);color:var(--fg);padding:0 9px;outline:none;';
-  input.onkeydown = (e) => { if (e.key === 'Enter' && input.value.trim()) { api.call('downloads.addUrl', { url: input.value.trim() }); input.value = ''; drawHeld(); } };
-  foot.append(input);
-  content.append(foot);
-}
-
-function dlRow(d) {
-  const row = el('div', 'row');
-  const thumb = el('div', 'thumb', catSvg(d.category));
-  const meta = el('div', 'meta');
-  meta.append(el('div', 'nm', esc(d.name)));
-  const tags = el('div', 'tags');
-  const pct = Math.round(d.percent || 0);
-  const stateText = d.phase === 'metadata' ? 'Getting torrent info…' : d.seeding ? 'Seeding' : d.recording ? 'Recording ' + fmtDur(d.recordedSeconds || 0) : { downloading: fmtSpeed(d.speed) || 'Downloading', connecting: 'Connecting…', paused: 'Paused', queued: 'Queued', done: 'Completed', error: 'Error', scheduled: 'Scheduled' }[d.state] || d.state;
-  tags.append(el('span', 'tag', stateText));
-  if (d.size > 0) tags.append(el('span', 'tag', fmtSize(d.received) + ' / ' + fmtSize(d.size)));
-  else if (d.doneSegments) tags.append(el('span', 'tag', d.doneSegments + '/' + d.segments + ' parts'));
-  if (d.state === 'error' && d.error) tags.append(el('span', 'tag drm', esc(d.error).slice(0, 40)));
-  meta.append(tags);
-  if (d.state === 'downloading' || d.state === 'connecting' || d.state === 'paused') {
-    const bar = el('div', 'bar'); const i = el('i'); i.style.width = pct + '%'; bar.append(i); meta.append(bar);
-  }
-  row.append(thumb, meta);
-  const actions = el('div'); actions.style.display = 'flex'; actions.style.gap = '2px';
-  const icon = (title, svg, fn) => { const b = el('div', 'iconbtn'); b.title = title; b.innerHTML = svg; b.onclick = fn; return b; };
-  if (d.recording) actions.append(icon('Stop recording', stopSvg(), () => api.call('downloads.stopRecording', { id: d.id })));
-  else if (d.state === 'downloading' || d.state === 'connecting') actions.append(icon('Pause', pauseSvg(), () => api.call('downloads.pause', { id: d.id })));
-  else if (['paused', 'error', 'queued', 'scheduled'].includes(d.state)) actions.append(icon('Resume', playSmSvg(), () => api.call('downloads.resume', { id: d.id })));
-  // Remove only for finished ones: cancelling deletes the partial file, so it stays on the Downloads page, which asks (AU-05).
-  if (d.state === 'done') actions.append(icon('Open', folderSvg(), () => api.call('downloads.showInFolder', { id: d.id })), icon('Remove', xSvg(), () => api.call('downloads.remove', { id: d.id })));
-  row.append(actions);
-  if (d.state === 'done') row.ondblclick = () => api.call('downloads.openFile', { id: d.id });
-  return row;
-}
-
-// ---- shields ----
-function renderShields() {
-  content.innerHTML = '';
-  const s = shieldsData;
-  // 1.8.0: one line of facts, one main switch and small switches (the owner found the old buttons too many).
-  const hdr = el('div', 'hdr gh');
-  hdr.append(el('div', 't', 'Guard'), el('span', 'gsite', esc(s.site || 'this page')), el('div', 'sp'), el('span', 'gcount', `${s.count || 0} blocked`));
-  content.append(hdr);
-  const openSettings = () => { api.call('tabs.new', { url: 'novadm://settings?section=privacy' }); close(); };
-  if (s.dnsFallback) { // REQ-307
-    const bar = el('div', 'dnsbar', '<span>⚠ Secure DNS isn’t working</span>');
-    const fix = el('button', 'link'); fix.textContent = 'Fix'; fix.title = 'Lookups use your network’s DNS. Open the Secure DNS setting.'; fix.onclick = openSettings;
-    bar.append(fix); content.append(bar);
-  }
-  const row = (label, on, call, cls, title) => {
-    const r = el('label', 'srow' + (cls ? ' ' + cls : ''));
-    const box = el('input'); box.type = 'checkbox'; box.checked = !!on; box.setAttribute('aria-label', label);
-    box.onchange = () => api.call(call);
-    const sw = el('span', 'sw'); sw.append(box, el('i'));
-    r.append(el('span', null, esc(label)), sw);
-    if (title) r.title = title;
-    content.append(r);
-  };
-  if (!s.global) content.append(el('div', 'note', 'Ad blocking is off for all sites (Settings).'));
-  row('Guard on this site', s.siteEnabled, 'shields.toggleSite', 'main');
-  if (s.protection) row('Guard Extended', s.protection.siteOn, 'shields.toggleHardening', null, "Fingerprinting protection and the security level. Turn it off for a site that doesn't work; the page reloads.");
-  if (s.popups) row('Block pop-ups', s.popups === 'blocked', 'shields.togglePopupBlock', null, 'Always block the pop-ups and new tabs this site opens on its own.');
-  if (s.forget !== null && s.forget !== undefined) row('Forget this site when NovaDM closes', s.forget, 'shields.toggleForget', null, 'Its cookies and site data are deleted when NovaDM closes, so you are signed out. Its tabs still come back.');
-  if (!s.ready) content.append(el('div', 'note', 'Filter lists are still loading…'));
-  renderRoute(s);
-  const foot = el('div', 'foot');
-  const link = el('button', 'link'); link.textContent = 'Guard settings'; link.onclick = openSettings;
-  foot.append(link);
-  content.append(foot);
-}
-
-// "Browse from" and "Check what sites see" (1.8.1, REQ-312, REQ-314).
-let routeCheck = null; // the last check's result, until the profile changes
-function renderRoute(s) {
-  const profiles = s.profiles || [];
-  const cur = profiles.find((p) => p.id === s.profile);
-  content.append(el('div', 'msep'));
-  const r = el('div', 'srow route');
-  const sub = cur ? `Time zone ${cur.timeZone} · language ${cur.lang}` : 'Sites see your own address and country';
-  r.append(el('span', null, `Browse from<small class="rsub">${esc(sub)}</small>`));
-  if (profiles.length) {
-    const sel = el('select', 'gsel'); sel.setAttribute('aria-label', 'Browse from');
-    for (const [id, name] of [['', 'Your connection'], ...profiles.map((p) => [p.id, p.country ? `${p.name} · ${p.country}` : p.name])]) {
-      const o = el('option'); o.value = id; o.textContent = name; o.selected = id === (s.profile || ''); sel.append(o);
-    }
-    sel.onchange = async () => { routeCheck = null; await api.call('shields.setProfile', { id: sel.value }); };
-    r.append(sel);
-  } else {
-    const add = el('button', 'link'); add.textContent = 'Add a country…';
-    add.title = 'Country profiles use a proxy or VPN exit you have (Settings › Network).';
-    add.onclick = () => { api.call('tabs.new', { url: 'novadm://settings?section=network' }); close(); };
-    r.append(add);
-  }
-  content.append(r);
-  const box = el('div', 'rcheck'); box.setAttribute('aria-live', 'polite');
-  const btn = el('button', 'link'); btn.textContent = routeCheck ? 'Check again' : 'Check what sites see';
-  btn.onclick = async () => {
-    btn.disabled = true; btn.textContent = 'Checking…';
-    try { routeCheck = await api.call('shields.checkRoute'); } catch { routeCheck = { error: 'The check failed' }; }
-    if (current === 'shields') renderShields();
-  };
-  if (routeCheck) {
-    const c = routeCheck;
-    const line = (k, v, cls) => { const d = el('div', 'rl'); d.append(el('span', 'k', esc(k)), el('span', cls || '', esc(v))); box.append(d); };
-    if (c.error) line('Address', c.error, 'bad');
-    else {
-      line('Address', c.ip);
-      line('Country (Cloudflare)', c.countryMatches === false ? `${c.country}, profile says ${c.profileCountry}` : c.country + (c.countryMatches ? ' ✓' : ''), c.countryMatches === false ? 'warn' : c.countryMatches ? 'ok' : '');
-    }
-    line('Time zone', c.timeZone);
-    line('Language', c.lang);
-    line('WebRTC', c.webrtcProtected ? 'no other address ✓' : 'may show your own address', c.webrtcProtected ? 'ok' : '');
-    if (c.locationRefused) line('Location requests', 'refused ✓', 'ok');
-    if (c.countryMatches === false) box.append(el('div', 'rnote', 'The proxy’s exit is in another country. Edit the profile, or ask your provider for that country.'));
-    content.append(box);
-  }
-  const brow = el('div', 'srow'); brow.append(btn); content.append(brow);
-}
+/** The title row of a panel, with its buttons at the right. */
+const titleRow = (title, ...right) => { const r = make('div', 'ph-row', `<h2>${title}</h2>`); r.append(...right); return r; };
+const goTo = (url) => { api.call('tabs.new', { url }); close(); };
 
 // ---- menu ----
 function renderMenu() {
   content.innerHTML = '';
-  // Add-ons that aren't installed (the warning on the menu button).
-  if (addonsData.update) {
-    const u = addonsData.update;
-    // Self-updating (installed): downloading -> ready ("Restart to update"); otherwise a download link.
-    const onClose = /^Linux/.test(navigator.platform) ? '' : ', or it updates the next time it closes'; // Linux installs only on click (password)
-    const [title, text] = u.auto && u.phase === 'ready' ? [`NovaDM ${esc(u.version)} is ready`, (u.error ? `Not installed: ${esc(u.error)}. ` : '') + `Restart NovaDM to finish updating${onClose}. Your settings, tabs and data are kept.`]
-      : u.auto && u.phase === 'downloading' ? [`Downloading NovaDM ${esc(u.version)}… ${u.percent || 0}%`, 'It downloads in the background and is checked before it installs.']
-        : u.auto && u.phase === 'error' ? [`Couldn’t download NovaDM ${esc(u.version)}`, `${esc(u.error || '')} You can download it from GitHub instead.`]
-          : [`NovaDM ${esc(u.version)} is available`, `You have ${esc(addonsData.current || 'an older version')}. Download the new installer from GitHub; your settings and data are kept.`];
-    const box = el('div', 'addon-warn upd', `<div class="t">${title}</div><div class="w">${text}</div>`);
-    const links = el('div', 'links');
-    const ready = u.auto && u.phase === 'ready';
-    if (!(u.auto && u.phase === 'downloading')) {
-      const go = el('button', 'btn sm pri', ready ? 'Restart to update' : 'Download…');
-      go.onclick = () => { api.call(ready ? 'update.install' : 'update.open'); close(); };
-      links.append(go);
-    }
-    const news = el('button', 'btn sm', 'What’s new');
-    news.onclick = () => { api.call('tabs.new', { url: 'novadm://settings?section=about' }); close(); };
-    links.append(news);
-    const later = el('button', 'btn sm', 'Later');
-    later.onclick = () => api.call('update.later');
-    links.append(later);
-    box.append(links);
-    content.append(box);
-  }
+  const panel = (name) => () => api.call('panel.open', { name });
+  const run = (method, arg) => () => { api.call(method, arg || {}); close(); };
+  const page = (p) => run('tabs.new', { url: `novadm://${p}` });
+  const menu = menuList([
+    ['plus', 'New tab', 'Ctrl+T', run('tabs.new')], ['window', 'New window', 'Ctrl+N', run('window.new')], ['private', 'New private window', 'Ctrl+Shift+N', run('tabs.new', { incognito: true })], '-',
+    ['download', 'Downloads', 'Ctrl+J', run('downloads.openPageTab')], ['queue', 'History', 'Ctrl+H', page('history')], ['star', 'Bookmarks', 'Ctrl+Shift+O', page('bookmarks')], '-',
+    ['search', 'Find in page', 'Ctrl+F', run('find.open')], ['reader', 'Reader view', '', run('reader.open')], ['video', 'Videos on this page', '', panel('media')], ['grab', 'Grab page content', '', panel('grabber')], '-',
+    ['plug', 'Get extensions (Chrome Web Store)', '', run('extensions.openStore')], ['levers', 'Settings', '', page('settings')], ['keys', 'Keyboard shortcuts', 'Ctrl+/', () => api.call('shortcuts.show')], ['flag', 'Report a problem…', '', run('diagnostics.save')], ['info', `About NovaDM ${esc(addonsData.current || '')}`, '', page('settings?section=about')],
+  ]);
+  menu.className = '';
+  if (addonsData.update) content.append(updateBox(addonsData.update), make('hr'));
+  content.append(menu);
   const missing = addonsData.missing || [];
   if (missing.length) {
-    const box = el('div', 'addon-warn', '<div class="t">⚠ Add-ons not installed</div>');
+    content.append(make('hr'), make('div', 'mh', 'Optional add-ons'));
     for (const a of missing) {
-      const row = el('div', 'a', `<b>${esc(a.name)}</b> <span class="w">– ${esc(a.why)}</span>`);
-      const links = el('div', 'links');
-      const install = el('button', 'btn sm pri', 'Install…');
-      install.onclick = () => { api.call('tabs.new', { url: 'novadm://settings?section=addons' }); close(); };
-      const later = el('button', 'btn sm', 'Don’t remind me');
-      later.onclick = () => api.call('addons.dismiss', { id: a.id });
-      links.append(install, later);
-      row.append(links);
-      box.append(row);
+      const row = make('div', 'addon', `<b>${esc(a.name)}</b><span>${esc(a.why)}</span>`);
+      row.append(button('Install…', '', '', () => goTo('novadm://settings?section=addons')), button('Don’t remind me', 'bare', '', () => api.call('addons.dismiss', { id: a.id })));
+      content.append(row);
     }
-    content.append(box);
   }
-  // [label, icon, shortcut, method, arg]; null draws a divider between groups (like Chrome and Brave).
-  const items = [
-    ['New tab', 'newtab', 'Ctrl+T', 'tabs.new', {}],
-    ['New window', 'window', 'Ctrl+N', 'window.new', {}],
-    ['New private window', 'private', 'Ctrl+Shift+N', 'tabs.new', { incognito: true }],
-    null,
-    ['Downloads', 'download', 'Ctrl+J', 'downloads.openPageTab', {}],
-    ['History', 'history', 'Ctrl+H', 'tabs.new', { url: 'novadm://history' }],
-    ['Bookmarks', 'star', 'Ctrl+Shift+O', 'tabs.new', { url: 'novadm://bookmarks' }],
-    null,
-    ['Find in page', 'find', 'Ctrl+F', 'find.open', {}],
-    ['Reader view', 'reader', '', 'reader.open', {}],
-    ['Detected media', 'media', '', '_panel', 'media'],
-    ['Grab page content', 'grab', '', '_panel', 'grabber'],
-    null,
-    ['Get extensions (Chrome Web Store)', 'puzzle', '', 'extensions.openStore', {}],
-    null,
-    ['Settings', 'gear', '', 'tabs.new', { url: 'novadm://settings' }],
-    ['Report a problem…', 'flag', '', 'diagnostics.save', {}],
-    [`About NovaDM${addonsData && addonsData.current ? ' ' + addonsData.current : ''}`, 'info', '', 'tabs.new', { url: 'novadm://settings?section=about' }],
-  ];
-  for (const item of items) {
-    if (!item) { content.append(el('div', 'msep')); continue; }
-    const [label, icon, keys, method, arg] = item;
-    const mi = el('div', 'menuitem', `${menuIcon(icon)}<span class="ml">${esc(label)}</span>${keys ? `<span class="mk">${esc(keys)}</span>` : ''}`);
-    mi.onclick = () => { if (method === '_panel') { api.call('panel.open', { name: arg }); } else { api.call(method, arg); close(); } };
-    content.append(mi);
-  }
+  setTimeout(() => { const first = content.querySelector('.mi'); if (first && !content.contains(document.activeElement)) first.focus(); }, 0);
+}
+// Self-updating (installed): downloading, then ready ("Restart to update"); otherwise a download link.
+function updateBox(u) {
+  const onClose = ON_LINUX ? '' : ', or it updates the next time it closes'; // Linux installs only on click (password)
+  const v = esc(u.version); const ready = u.auto && u.phase === 'ready'; const loading = u.auto && u.phase === 'downloading';
+  const [state, title, text] = ready ? ['done', `NovaDM ${v} is ready`, `${u.error ? `Not installed: ${esc(u.error)}. ` : ''}Restart NovaDM to finish updating${onClose}. Your settings, tabs and data are kept.`]
+    : loading ? ['run', `Downloading NovaDM ${v}, ${u.percent || 0}%`, 'It downloads in the background and is checked before it installs.']
+      : u.auto && u.phase === 'error' ? ['fail', `Couldn’t download NovaDM ${v}`, `${esc(u.error || '')} You can download it from GitHub instead.`]
+        : ['done', `NovaDM ${v} is available`, `You have ${esc(addonsData.current || 'an older version')}. Download the new installer from GitHub. Your settings and data are kept.`];
+  const box = make('div', 'upd', `<div class="tt">${mark(state)}<b>${title}</b></div><p>${text}</p>`);
+  const acts = make('div', 'acts');
+  if (!loading) acts.append(button(ready ? 'Restart to update' : 'Download…', 'pri', '', () => { api.call(ready ? 'update.install' : 'update.open'); close(); }));
+  acts.append(button('What’s new', '', '', () => goTo('novadm://settings?section=about')), button('Later', 'bare', '', () => api.call('update.later')));
+  box.append(acts);
+  return box;
 }
 
-// Menu icons: 24×24 outlines in the text colour.
-const MENU_ICONS = {
-  newtab: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M12 9v6M9 12h6"/>',
-  window: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9h17"/>',
-  private: '<path d="M3 11h18M6.5 11l1.8-5.5h7.4l1.8 5.5"/><circle cx="7.5" cy="16" r="2.8"/><circle cx="16.5" cy="16" r="2.8"/><path d="M10.3 16h3.4"/>',
-  download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>',
-  history: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
-  star: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
-  find: '<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>',
-  reader: '<path d="M5 5.5h14M5 10h14M5 14.5h14M5 19h9"/>',
-  media: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M10 9.3v5.4l4.6-2.7z"/>',
-  grab: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
-  puzzle: '<path d="M9 4.5a2 2 0 0 1 4 0V6h3.5a1 1 0 0 1 1 1v3.5H19a2 2 0 0 1 0 4h-1.5V18a1 1 0 0 1-1 1H13v-1.5a2 2 0 0 0-4 0V19H5.5a1 1 0 0 1-1-1v-3.5H6a2 2 0 0 0 0-4H4.5V7a1 1 0 0 1 1-1H9z"/>',
-  gear: '<circle cx="12" cy="12" r="2.6"/><circle cx="12" cy="12" r="6.3"/><path d="M12 3v2.6M12 18.4V21M3 12h2.6M18.4 12H21M5.6 5.6l1.9 1.9M16.5 16.5l1.9 1.9M5.6 18.4l1.9-1.9M16.5 7.5l1.9-1.9"/>',
-  flag: '<path d="M5.5 21V4M5.5 4.5h11.5l-2.3 4.2 2.3 4.3H5.5"/>',
-  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.6v.4"/>',
-};
-function menuIcon(name) {
-  return `<svg class="mi-ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MENU_ICONS[name] || ''}</svg>`;
+// ---- keyboard shortcuts (Ctrl+/) ----
+let shortcutList = [];
+const KEYS = /^(?:(?:(?:Ctrl|Shift|Alt)(?:\+| \+)\S*|F\d+|Esc|PgDn|middle-click|or|[/−0JC]) )+/; // the keys in front of "new tab" in "Ctrl+T new tab"
+function renderShortcuts() {
+  content.innerHTML = '';
+  const list = make('div', 'scroller keys');
+  for (const [title, text] of shortcutList) list.append(make('h3', '', esc(title)), make('ul', '', text.split(' · ').map((t) => { const k = KEYS.exec(t); return k ? `<li><span>${esc(t.slice(k[0].length))}</span><kbd>${esc(k[0].trim())}</kbd></li>` : `<li>${esc(t)}</li>`; }).join('')));
+  const acts = make('div', 'acts'); const right = make('span', 'r-end'); const ok = button('Close', 'pri', '', close); right.append(ok); acts.append(right);
+  content.append(make('h1', '', 'Keyboard shortcuts'), list, acts);
+  setTimeout(() => ok.focus(), 30);
 }
 
 // ---- tab search (Ctrl+Shift+A) ----
 async function renderTabSearch() {
   content.innerHTML = '';
   const { tabs = [] } = await api.call('tabs.list');
-  const box = el('input');
-  box.placeholder = 'Search open tabs';
-  box.spellcheck = false;
-  box.style.cssText = 'width:100%;height:42px;padding:0 14px;border:none;border-bottom:1px solid var(--line);background:transparent;color:var(--fg);font:inherit;font-size:14px;outline:none;';
-  const list = el('div', 'sugg ts');
-  list.style.cssText = 'max-height:60vh;overflow:auto;';
-  let shown = [];
-  let sel = 0;
+  if (current !== 'tabsearch') return;
+  const box = make('input', 'inp'); box.placeholder = 'Search open tabs'; box.spellcheck = false; box.setAttribute('aria-label', 'Search open tabs');
+  const list = make('div', 'scroller'); list.style.cssText = 'margin: 0; padding: 0; max-height: 60vh;'; list.setAttribute('role', 'listbox');
+  let shown = []; let sel = 0;
   const go = (t) => { api.call('tabs.select', { id: t.id }); close(); };
   const draw = () => {
     const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -590,11 +181,14 @@ async function renderTabSearch() {
     sel = Math.min(sel, Math.max(0, shown.length - 1));
     list.innerHTML = '';
     shown.forEach((t, i) => {
-      const row = el('div', 'srow' + (i === sel ? ' sel' : ''), `<div class="stx"><span class="stt">${esc(t.title || 'New tab')}</span><span class="surl">${esc(t.url || '')}</span></div>`);
+      const row = make('div', `sr${i === sel ? ' on' : ''}`, `${pageIcon(t.url, t.favicon)}<span class="cut">${esc(t.title || 'New tab')}</span><span class="q cut">${esc(/newtab|^$/.test(t.url || '') ? '' : shortUrl(t.url))}</span>${t.group && t.group.title ? `<span class="gn">${esc(t.group.title)}</span>` : '<i></i>'}`);
+      if (t.group && t.group.color !== 'blue') { const g = row.querySelector('.gn'); if (g) { g.style.background = t.group.hex; g.style.color = '#1B1B1B'; } }
+      row.setAttribute('role', 'option'); row.setAttribute('aria-selected', String(i === sel));
       row.onmousedown = () => go(t);
       list.append(row);
+      if (i === sel) row.scrollIntoView({ block: 'nearest' });
     });
-    if (!shown.length) list.append(el('div', 'note', 'No open tab matches.'));
+    if (!shown.length) list.append(make('div', 'empty', 'No open tab matches.'));
   };
   box.oninput = () => { sel = 0; draw(); };
   box.onkeydown = (e) => {
@@ -606,89 +200,82 @@ async function renderTabSearch() {
   box.focus();
 }
 
-// ---- History panel (toolbar clock, Ctrl+Shift+H) ----
-const GLOBE_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17"/></svg>';
-const TRASH_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/></svg>';
-const DOTS_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><circle cx="5.5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="18.5" cy="12" r="1.6"/></svg>';
-const hist = { tab: 'all', q: '', menu: false, seq: 0 };
-const hmTime = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-function hmDay(t) {
-  const d = new Date(t); const today = new Date(); today.setHours(0, 0, 0, 0);
-  const diff = Math.round((today - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
-  return diff <= 0 ? 'Today' : diff === 1 ? 'Yesterday' : d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: today.getFullYear() === d.getFullYear() ? undefined : 'numeric' });
-}
-function hmIcon(src) {
-  const ic = el('span', 'sic');
-  if (src) { const img = el('img'); img.src = src; img.width = img.height = 16; img.alt = ''; ic.append(img); } else ic.innerHTML = GLOBE_SVG;
-  return ic;
-}
+// ---- address bar suggestions (typed in the toolbar; this list sits right under it) ----
+api.on('omni-suggest', (d) => {
+  if (current && current !== 'omni') return; // another panel or a question is open
+  current = 'omni'; placed = null;
+  pop.hidden = false; pop.className = 'menu search sugg'; $('backdrop').hidden = false; $('backdrop').classList.remove('dim');
+  pop.style.cssText = `left:${Math.max(4, d.left)}px;width:${d.width}px;top:0`;
+  content.innerHTML = '';
+  d.items.forEach((it, i) => {
+    const row = make('div', 'sr srow', `${icon(it.kind === 'bookmark' ? 'star' : 'queue', 14)}<span class="cut stt">${esc(it.title || it.url)}</span><span class="q cut surl">${esc(shortUrl(it.url))}</span>`);
+    row.dataset.i = i;
+    row.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const tab = e.button === 1 || e.ctrlKey;
+      api.call(tab ? 'tabs.new' : 'nav.go', tab ? { url: it.url } : { input: it.url });
+      close();
+      api.call('omni.done');
+    });
+    content.append(row);
+  });
+});
+api.on('omni-highlight', (d) => { if (current === 'omni') for (const r of content.querySelectorAll('.sr')) r.classList.toggle('on', Number(r.dataset.i) === d.index); });
+api.on('omni-hide', () => { if (current === 'omni') close(); });
 
+// ---- history (toolbar clock, Ctrl+Shift+H) ----
+const hist = { tab: 'all', q: '', seq: 0 };
 async function renderHistory() {
   // Ask first, then draw everything at once: a second render started meanwhile wins, never both.
   const seq = ++hist.seq;
   const d = await api.call('history.panel', { q: hist.q });
   if (current !== 'history' || seq !== hist.seq) return;
   content.innerHTML = '';
-  const hdr = el('div', 'hdr');
-  hdr.append(el('div', 't', 'History'), el('div', 'sp'));
-  const trash = el('div', 'iconbtn', TRASH_SVG); trash.title = 'Clear browsing data'; trash.setAttribute('role', 'button');
-  const more = el('div', 'iconbtn', DOTS_SVG); more.title = 'More'; more.setAttribute('role', 'button');
-  const clearData = () => { api.call('tabs.new', { url: 'novadm://history?clear=1' }); close(); };
-  trash.onclick = clearData;
-  more.onclick = () => { hist.menu = !hist.menu; renderHistory(); };
-  if (!d.private) hdr.append(trash, more); // a private window gets no way into the normal History page
-  content.append(hdr);
-  if (hist.menu && !d.private) {
-    const m = el('div', 'sugg');
-    const item = (label, fn) => { const r = el('div', 'menuitem', `<span class="ml">${esc(label)}</span>`); r.onclick = fn; m.append(r); };
-    item('Open the full History page', () => { api.call('tabs.new', { url: 'novadm://history' }); close(); });
-    item('Clear browsing data…', clearData);
-    m.append(el('div', 'msep'));
-    content.append(m);
-  }
-  if (d.private) {
-    content.append(el('div', 'empty', 'History isn’t kept in private windows.'));
-    return;
-  }
-  const box = el('input', 'inp'); box.placeholder = 'Search history'; box.spellcheck = false; box.value = hist.q;
-  box.style.cssText = 'margin:10px 14px 8px;width:calc(100% - 28px);';
-  const seg = el('div', 'seg hseg'); seg.style.margin = '0 14px 6px';
+  // A private window gets no way into the normal History page.
+  if (d.private) { content.append(titleRow('History'), make('div', 'empty', 'History isn’t kept in private windows.')); return; }
+  content.append(titleRow('History', button('Full page', '', 'forward', () => goTo('novadm://history'))));
+  const find = make('div', 'ph-row');
+  const box = make('input', 'inp wide'); box.placeholder = 'Search history'; box.spellcheck = false; box.value = hist.q; box.setAttribute('aria-label', 'Search history');
+  find.append(box);
+  const tabs = make('div', 'filter');
   for (const [k, label] of [['all', 'All'], ['closed', 'Recently closed']]) {
-    const b = el('button', hist.tab === k ? 'on' : '', label);
+    const b = make('button', hist.tab === k ? 'on' : '', label); b.setAttribute('aria-pressed', String(hist.tab === k));
     b.onclick = () => { hist.tab = k; renderHistory(); };
-    seg.append(b);
+    tabs.append(b);
   }
-  const list = el('div', 'body hl'); list.style.cssText = 'flex:1;min-height:0;';
-  content.append(box, seg, list);
+  const list = make('div', 'scroller');
+  const foot = make('div', 'ph-row'); foot.append(button('Clear browsing data…', 'bare red', '', () => goTo('novadm://history?clear=1')));
+  content.append(find, tabs, list, foot);
+  arrowKeys(content, '.hrow > .stt, input');
   const words = () => hist.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const rowOf = (t, title, url, fn) => {
+    const row = make('div', 'hr hrow', `<span class="n">${hm(t)}</span><button class="stt cut">${esc(title)}</button><span class="q cut">${esc(url)}</span>`);
+    row.lastChild.title = url;
+    row.onclick = fn;
+    return row;
+  };
   const draw = (items, closed) => {
     list.innerHTML = '';
     if (hist.tab === 'closed') {
       const shown = closed.filter((c) => words().every((w) => `${c.title || ''} ${c.url || ''}`.toLowerCase().includes(w)));
-      for (const c of shown) {
-        const row = el('div', 'srow hrow');
-        row.append(hmIcon(c.icon), el('div', 'stx', `<span class="stt">${esc(c.window ? `Window (${c.tabs} tab${c.tabs === 1 ? '' : 's'}): ${c.title || ''}` : (c.title || c.url))}</span>`), el('span', 'htm', esc(hmTime(c.t))));
-        row.onclick = () => { api.call('history.reopenClosed', { id: c.id }); close(); };
-        list.append(row);
-      }
-      if (!shown.length) list.append(el('div', 'empty', 'No recently closed tabs.'));
+      for (const c of shown) list.append(rowOf(c.t, c.window ? `Window, ${c.tabs} tab${c.tabs === 1 ? '' : 's'}: ${c.title || ''}` : (c.title || c.url), shortUrl(c.url), () => { api.call('history.reopenClosed', { id: c.id }); close(); }));
+      if (!shown.length) list.append(make('div', 'empty', 'No closed tabs. Ctrl+Shift+T reopens the last one.'));
       return;
     }
     let day = '';
     for (const v of items) {
-      const dd = hmDay(v.t);
-      if (dd !== day) { day = dd; list.append(el('div', 'hday', esc(dd))); }
-      const row = el('div', 'srow hrow'); row.title = v.url;
-      const x = el('div', 'iconbtn hx', xSvg()); x.title = 'Remove from history'; // a collapsed row removes all its visits
-      row.append(hmIcon(v.icon), el('div', 'stx', `<span class="stt">${esc(v.title || v.url)}</span>`));
-      if (v.n > 1) { const n = el('span', 'hn', '×' + v.n); n.title = `${v.n} visits in a row`; row.append(n); }
-      row.append(el('span', 'htm', esc(hmTime(v.t))), x);
-      x.onclick = async (e) => { e.stopPropagation(); await api.call('history.remove', { ids: v.ids || [v.id] }); row.remove(); };
-      row.onclick = (e) => { api.call('history.open', { url: v.url, newTab: e.ctrlKey || e.metaKey }); if (!(e.ctrlKey || e.metaKey)) close(); };
-      row.onauxclick = (e) => { if (e.button === 1) api.call('history.open', { url: v.url, newTab: true }); };
+      const dd = dayName(v.t);
+      if (dd !== day) { day = dd; list.append(make('h3', 'hday', esc(dd))); }
+      const open = (newTab) => { api.call('history.open', { url: v.url, newTab }); if (!newTab) close(); };
+      const row = rowOf(v.t, v.title || v.url, shortUrl(v.url), (e) => open(e.ctrlKey || e.metaKey));
+      row.onauxclick = (e) => { if (e.button === 1) open(true); };
+      if (v.n > 1) { const n = make('span', 'n', `×${v.n}`); n.title = `${v.n} visits in a row`; n.style.width = 'auto'; row.children[1].after(n); }
+      const x = iconButton('Remove from history', 'close', 12, async (e) => { e.stopPropagation(); await api.call('history.remove', { ids: v.ids || [v.id] }); row.remove(); }); // a collapsed row removes all its visits
+      x.classList.add('hx');
+      row.append(x);
       list.append(row);
     }
-    if (!items.length) list.append(el('div', 'empty', hist.q ? 'Nothing in your history matches.' : 'Your history is empty.'));
+    if (!items.length) list.append(make('div', 'empty', hist.q ? 'Nothing in your history matches.' : 'Nothing yet. Pages you open show up here, newest first.'));
   };
   draw(d.items, d.closed);
   let timer;
@@ -700,11 +287,160 @@ async function renderHistory() {
   box.focus();
 }
 
-// ---- content grabber ----
+// ---- downloads ----
+const panelCtx = {
+  call: (m, a) => { const r = api.call(m, a); if (m === 'downloads.openAddons') close(); return r; },
+  get queues() { return queues; },
+  // These need room or a question: the Downloads page shows them.
+  properties: (d) => { api.call('downloads.openPageTab', { open: 'properties', id: d.id }); close(); },
+  refresh: (d) => { api.call('downloads.openPageTab', { open: 'refresh', id: d.id }); close(); },
+  remove: ([d]) => { api.call('downloads.openPageTab', { open: 'delete', id: d.id }); close(); },
+  say: (title, text) => showNotice({ id: 0, state: 'fail', title, body: text, actions: [] }),
+};
+function renderDownloads() {
+  content.innerHTML = '';
+  const list = (dlData.list || []).filter((d) => d.incognito || !PRIVATE); // a private window lists its own downloads only
+  const speed = list.reduce((s, d) => s + (dlState(d) === 'run' ? d.speed || 0 : 0), 0);
+  const head = titleRow('Downloads');
+  if (speed > 0) { const [n, u] = fmtSize(speed).split(' '); head.append(make('span', 'q', `<b class="n" style="color:var(--ink)">${n}</b> ${u}/s`)); }
+  const all = button('Show all', '', 'forward', () => { api.call('downloads.openPageTab'); close(); });
+  const right = make('span', 'r-end'); right.append(named(all, 'all')); head.append(right);
+  content.append(head);
+  const rows = make('div', 'scroller');
+  if (!list.length) rows.append(make('div', 'empty', 'No downloads yet. Paste a link below to start one.'));
+  // At most 30, running ones first (a long download stays reachable however many came after it): Show all has the rest.
+  const rank = { run: 0, pause: 1, wait: 2, fail: 3, done: 4 };
+  for (const d of list.slice().sort((a, b) => rank[dlState(a)] - rank[dlState(b)]).slice(0, 30)) rows.append(downloadRow(d));
+  arrowKeys(rows, '.dp > .btn');
+  const foot = make('div', 'ph-row');
+  const input = make('input', 'inp wide'); input.placeholder = 'Paste a link to download'; input.spellcheck = false; input.setAttribute('aria-label', 'Paste a link to download');
+  const add = () => { const url = input.value.trim(); if (!url) return input.focus(); api.call('downloads.addUrl', { url }).then((r) => { if (r && r.error) showNotice({ id: 0, state: 'fail', title: 'That link can’t be added', body: r.error, actions: [] }); }); input.value = ''; drawHeld(); };
+  input.onkeydown = (e) => { if (e.key === 'Enter') add(); };
+  foot.append(named(input, 'paste'), named(button('Add', '', '', add), 'add'));
+  content.append(rows, foot);
+}
+function downloadRow(d) {
+  const s = dlState(d);
+  const row = make('div', `dp ${s}`, `<span class="nm">${mark(s)}<span class="cut">${esc(d.name)}</span></span>`);
+  row.append(named(actButton(d, panelCtx), d.id));
+  if (s === 'run' || s === 'pause') row.append(make('span', `pb ${s}`, `<i style="--p:${Math.min(100, d.percent || 0)}%"></i>`));
+  row.append(make('small', 'note-line cut', esc(dlLine(d, queues, true))));
+  row.title = d.name;
+  row.oncontextmenu = (e) => { e.preventDefault(); popMenu({ x: e.clientX, y: e.clientY }, dlMenu(d, panelCtx)); };
+  if (s === 'done') row.ondblclick = (e) => { if (!e.target.closest('button')) api.call('downloads.openFile', { id: d.id }); };
+  return row;
+}
+
+// ---- Guard ----
+let routeCheck = null; // the last "Check what sites see" result, until the profile changes
+function renderShields() {
+  content.innerHTML = '';
+  const s = shieldsData;
+  const count = make('span', 'r-end', `<b class="n">${s.count || 0}</b> blocked`);
+  content.append(titleRow('Guard', make('span', 'q cut', esc(s.site || 'this page')), count));
+  const row = (title, help, control, cls) => { const r = make('div', `gd ${cls || ''}`.trim(), `<div><b>${title}</b><small>${help}</small></div>`); if (control) r.append(control); content.append(r); return r; };
+  const openPrivacy = () => goTo('novadm://settings?section=privacy');
+  if (s.dnsFallback) row('Secure DNS isn’t working', 'Lookups use your network’s DNS.', named(button('Fix', '', '', openPrivacy), 'fix'), 'wn').prepend(svgNode(mark('wait'))); // REQ-307
+  if (!s.global) row('Blocking is off everywhere', 'It’s turned off in Settings, Privacy.', named(button('Settings', '', '', openPrivacy), 'off'));
+  const sw = (title, help, on, call) => {
+    const l = make('label', 'toggle', `<input type="checkbox" class="sw" role="switch"${on ? ' checked' : ''}>`);
+    named(l.firstChild, call).setAttribute('aria-label', title); l.firstChild.onchange = () => api.call(call);
+    row(title, help, l).classList.add('srow');
+  };
+  sw('Guard on this site', s.ready ? 'Blocks ads and trackers here.' : 'Blocks ads and trackers here. The lists are still loading.', s.siteEnabled, 'shields.toggleSite');
+  if (s.protection) sw('Guard Extended', 'Hides details that identify your PC. Turn off if a site breaks.', s.protection.siteOn, 'shields.toggleHardening');
+  if (s.popups) sw('Block pop-ups', 'Always, without asking.', s.popups === 'blocked', 'shields.togglePopupBlock');
+  if (s.forget !== null && s.forget !== undefined) sw('Forget this site when NovaDM closes', 'You’ll be signed out.', s.forget, 'shields.toggleForget');
+  // "Browse from" and "Check what sites see" (REQ-312, REQ-314)
+  const profiles = s.profiles || []; const cur = profiles.find((p) => p.id === s.profile);
+  const name = (p) => esc(p.country ? `${p.name}, ${p.country}` : p.name);
+  if (profiles.length) {
+    const sel = named(pickList([['', 'Your connection'], ...profiles.map((p) => [p.id, name(p)])], s.profile || '', async (id) => { routeCheck = null; await api.call('shields.setProfile', { id }); }), 'from');
+    sel.classList.add('gsel'); sel.setAttribute('aria-label', 'Browse from'); sel.style.maxWidth = '160px';
+    row('Browse from', cur ? `Time zone ${esc(cur.timeZone)}, language ${esc(cur.lang)}` : 'Sites see your own address and country.', sel).querySelector('small').classList.add('rsub');
+  } else row('Browse from: your connection', 'Sites see your own address and country.', named(button('Add a country…', '', '', () => goTo('novadm://settings?section=network')), 'country'));
+  if (routeCheck) {
+    const c = routeCheck; const box = make('div', 'rcheck'); box.setAttribute('aria-live', 'polite');
+    const line = (k, v, state) => box.append(make('div', 'rl', `<span class="k">${k}</span><span class="${state === 'fail' ? 'bad' : state === 'wait' ? 'wn' : ''}">${state ? mark(state) + ' ' : ''}${esc(v)}</span>`));
+    if (c.error) line('Address', c.error, 'fail');
+    else { line('Address', c.ip); line('Country (Cloudflare)', c.countryMatches === false ? `${c.country}, profile says ${c.profileCountry}` : c.country, c.countryMatches === false ? 'wait' : c.countryMatches ? 'done' : ''); }
+    line('Time zone', c.timeZone); line('Language', c.lang);
+    line('WebRTC', c.webrtcProtected ? 'no other address' : 'may show your own address', c.webrtcProtected ? 'done' : '');
+    if (c.locationRefused) line('Location requests', 'refused', 'done');
+    if (c.countryMatches === false) box.append(make('div', 'note', 'The proxy’s exit is in another country. Edit the profile, or ask your provider for that country.'));
+    content.append(box);
+  }
+  const foot = make('div', 'ph-row');
+  const check = named(button(routeCheck ? 'Check again' : 'Check what sites see', '', '', async () => {
+    check.disabled = true; check.textContent = 'Checking…';
+    try { routeCheck = await api.call('shields.checkRoute'); } catch { routeCheck = { error: 'The check failed' }; }
+    if (current === 'shields') render();
+  }), 'check');
+  foot.append(check, named(button('Guard settings', 'bare', '', openPrivacy), 'settings'));
+  content.append(foot);
+}
+const svgNode = (html) => make('span', '', html).firstChild;
+
+// ---- videos on this page ----
+const minutes = (s) => { s = Math.round(s); const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); const x = String(s % 60).padStart(2, '0'); return h ? `${h} h ${String(m).padStart(2, '0')} min` : m ? `${m} min ${x} s` : `${s} s`; };
+const picture = (v) => (v && v.resolution && v.resolution.width ? `${v.resolution.width} × ${v.resolution.height}` : v && v.label && v.label !== 'Default' ? v.label : '');
+const bytes = (o) => (o.size > 0 ? fmtSize(o.size) : o.sizeEstimate > 0 ? `about ${fmtSize(o.sizeEstimate)}` : '');
+let ytdlpView = null; // what yt-dlp found, once it was asked
+function renderMedia() {
+  content.innerHTML = '';
+  const items = mediaData.items || [];
+  const head = titleRow('Videos on this page');
+  if (items.length) head.append(named(button('Download all', '', 'download', () => api.call('media.downloadAll')), 'all'), named(button('Clear', 'bare', '', () => api.call('media.clear')), 'clear'));
+  const list = make('div', 'scroller');
+  content.append(head, list);
+  if (mediaData.eme) list.append(make('div', 'note', 'This site protects its videos. If it also offers one without protection, that one is listed.'));
+  // Found by yt-dlp in the background (YouTube), unless "Find with yt-dlp" was pressed.
+  const yt = ytdlpView || (mediaData.ytdlpAuto ? ytdlpResult(mediaData.ytdlpAuto) : null);
+  if (yt) list.append(yt);
+  items.forEach((it, i) => list.append(videoRow(it, i === 0)));
+  if (!items.length && !yt) list.append(make('div', 'empty', 'None found yet. Play the video and it will appear.'));
+  if (mediaData.ytdlp) { const foot = make('div', 'pf', '<span>Something missing?</span>'); foot.append(named(button('Find with yt-dlp', '', 'search', findWithYtdlp), 'ytdlp')); content.append(foot); }
+  arrowKeys(list, '.vid > .btn');
+}
+async function findWithYtdlp() {
+  ytdlpView = make('div', 'note tt', '<span class="spin"></span>Asking yt-dlp about this page…');
+  render();
+  ytdlpView = ytdlpResult(await api.call('media.ytdlpFind'));
+  if (current === 'media') render();
+}
+function ytdlpResult(r) {
+  if (!r || !r.ok) return make('div', 'note', esc((r && r.error) || 'yt-dlp found nothing here.'));
+  const view = make('div', 'vid', `<div class="thumb">${icon('video', 18)}</div><div><b class="cut">${esc(r.title)}</b><small>${[r.duration ? minutes(r.duration) : '', 'found by yt-dlp'].filter(Boolean).join(', ')}</small></div>`);
+  if (!r.choices.length) { view.querySelector('small').textContent = 'yt-dlp found nothing NovaDM can download.'; return view; }
+  const sel = pickList(r.choices.map((label, i) => [i, esc(label)]), 0, null, 190); sel.setAttribute('aria-label', 'Quality');
+  view.children[1].append(sel);
+  view.append(button('Download', 'pri', '', () => api.call('media.ytdlpDownload', { index: Number(sel.value) })), make('i'));
+  return view;
+}
+const picks = new Map(); // video id -> the quality chosen, kept while the list is drawn again
+function videoRow(it, first) {
+  const many = it.variants && it.variants.length > 1; const locked = it.encryption === 'drm';
+  const facts = locked ? ['Protected by the site, can’t be downloaded'] : it.live ? ['Live'] : [
+    it.kind === 'subtitle' && 'Subtitles', it.duration && minutes(it.duration), !many && (it.width ? `${it.width} × ${it.height}` : picture(it.variants && it.variants[0])), !many && bytes(it),
+    it.mirrors && it.mirrors.length && `${it.mirrors.length + 1} sources`, it.playing && 'playing now'];
+  const row = make('div', 'vid', `<div class="thumb">${it.thumbnail ? '' : icon(it.kind === 'subtitle' ? 'reader' : it.kind === 'audio' ? 'sound' : 'video', 18)}</div><div><b class="cut" title="${esc(it.name)}">${esc(it.name.replace(/(?: \[[^\]]*\])?\.\w{2,4}$/, ''))}</b><small>${esc(facts.filter(Boolean).join(', '))}</small></div>`);
+  if (it.thumbnail) row.firstChild.style.backgroundImage = `url("${String(it.thumbnail).replace(/["\\]/g, '')}")`;
+  let url = null;
+  if (many && !locked) {
+    url = picks.get(it.id) || it.variants[0].url;
+    const sel = named(pickList(it.variants.map((v) => [v.url, esc([picture(v), bytes(v)].filter(Boolean).join(', '))]), url, (v) => { url = v; picks.set(it.id, v); }, 190), `q${it.id}`);
+    sel.setAttribute('aria-label', 'Quality'); row.children[1].append(sel);
+  }
+  const drop = () => api.call('media.remove', { id: it.id });
+  row.append(locked ? make('i') : named(button(it.live ? 'Record' : 'Download', first ? 'pri' : '', '', () => api.call('media.download', { id: it.id, variantUrl: url })), it.id), iconButton('Remove from this list', 'close', 12, drop));
+  row.onkeydown = (e) => { if (e.key === 'Delete') drop(); };
+  return row;
+}
+
+// ---- grab page content ----
 const KINDS = [['image', 'Images'], ['video', 'Videos'], ['audio', 'Audio'], ['document', 'Documents'], ['archive', 'Archives'], ['program', 'Programs']];
 const MIN_SIZES = [[0, 'Any size'], [100, 'Hide under 100 px'], [300, 'Hide under 300 px'], [600, 'Hide under 600 px'], [1000, 'Hide under 1000 px']];
 const grab = { items: [], title: '', loading: false, kind: 'image', minSize: 300, q: '', selected: new Set(), allTabs: false, subfolder: true, error: '' };
-
 async function startGrab(autoScroll = false) {
   grab.loading = true; grab.error = '';
   if (!autoScroll) grab.selected.clear();
@@ -714,409 +450,321 @@ async function startGrab(autoScroll = false) {
     grab.items = res.items || [];
     grab.title = res.title || '';
     // Open on the first type that has something.
-    if (!grab.items.some((i) => i.kind === grab.kind)) {
-      const first = KINDS.find(([k]) => grab.items.some((i) => i.kind === k));
-      if (first) grab.kind = first[0];
-    }
-  } catch (e) {
-    grab.error = 'Could not read this page.';
-  }
+    if (!grab.items.some((i) => i.kind === grab.kind)) { const first = KINDS.find(([k]) => grab.items.some((i) => i.kind === k)); if (first) grab.kind = first[0]; }
+  } catch { grab.error = 'This page couldn’t be read.'; }
   grab.loading = false;
   if (current === 'grabber') render();
 }
-
 function grabVisible() {
   const q = grab.q.toLowerCase();
-  return grab.items.filter((i) => {
-    if (i.kind !== grab.kind) return false;
+  return grab.items.filter((i) => i.kind === grab.kind
     // Unknown dimensions pass the size filter: they're often the full-size links.
-    if (i.kind === 'image' && grab.minSize && i.w && i.h && Math.max(i.w, i.h) < grab.minSize) return false;
-    if (q && !(i.name + ' ' + i.alt + ' ' + i.url).toLowerCase().includes(q)) return false;
-    return true;
-  });
+    && !(i.kind === 'image' && grab.minSize && i.w && i.h && Math.max(i.w, i.h) < grab.minSize)
+    && (!q || `${i.name} ${i.alt} ${i.url}`.toLowerCase().includes(q)));
 }
-
-function thumbUrl(it) {
-  return 'novadm-thumb://img/?u=' + encodeURIComponent(it.url) + '&r=' + encodeURIComponent(it.pageUrl || '') + (it.private ? '&p=1' : '');
-}
-
+const thumbUrl = (it) => `novadm-thumb://img/?u=${encodeURIComponent(it.url)}&r=${encodeURIComponent(it.pageUrl || '')}${it.private ? '&p=1' : ''}`;
 function renderGrab() {
   content.innerHTML = '';
-  const hdr = el('div', 'hdr');
-  hdr.append(el('div', 't', 'Grab from this page'));
-  const sub = el('div', null, esc(grab.title)); sub.style.cssText = 'color:var(--fg3);font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;';
-  hdr.append(sub);
-  const x = el('div', 'iconbtn', xSvg()); x.title = 'Close'; x.onclick = close;
-  hdr.append(x);
-  content.append(hdr);
-
-  // Filters
-  const bar = el('div', 'gbar');
-  const chips = el('div', 'chips');
-  for (const [k, label] of KINDS) {
-    const n = grab.items.filter((i) => i.kind === k).length;
-    if (!n && k !== 'image') continue;
-    const c = el('button', 'chip' + (grab.kind === k ? ' on' : ''), `${label} ${n}`);
-    c.onclick = () => { grab.kind = k; render(); };
-    chips.append(c);
-  }
-  bar.append(chips, el('div', 'sp'));
-  if (grab.kind === 'image') {
-    const ms = el('select');
-    for (const [v, l] of MIN_SIZES) ms.add(new Option(l, v));
-    ms.value = grab.minSize;
-    ms.onchange = () => { grab.minSize = Number(ms.value); render(); };
-    bar.append(ms);
-  }
-  const search = el('input', 'gsearch'); search.placeholder = 'Filter'; search.value = grab.q;
-  search.oninput = () => { grab.q = search.value; renderGrabBody(); updateGrabFooter(); };
-  bar.append(search);
-  content.append(bar);
-
-  const body = el('div', 'gbody'); body.id = 'gbody';
-  content.append(body);
-  renderGrabBody();
-
-  // Footer
-  const foot = el('div', 'foot'); foot.id = 'gfoot';
-  content.append(foot);
-  updateGrabFooter();
+  const filters = make('div', 'ph-row');
+  const kinds = KINDS.filter(([k]) => k === grab.kind || k === 'image' || grab.items.some((i) => i.kind === k));
+  const kind = named(pickList(kinds, grab.kind, (v) => { grab.kind = v; render(); }, 120), 'kind'); kind.setAttribute('aria-label', 'Type');
+  const size = named(pickList(MIN_SIZES, grab.minSize, (v) => { grab.minSize = Number(v); render(); }, 160), 'size'); size.setAttribute('aria-label', 'Picture size'); size.hidden = grab.kind !== 'image';
+  const find = named(make('input', 'inp'), 'find'); find.placeholder = 'Filter'; find.value = grab.q; find.style.width = '180px'; find.setAttribute('aria-label', 'Filter by name');
+  find.oninput = () => { grab.q = find.value; drawGrab(); };
+  filters.append(kind, size, find);
+  const list = make('div', 'scroller'); list.id = 'glist';
+  const foot = make('div', 'ph-row'); foot.id = 'gfoot';
+  content.append(titleRow('Grab from this page', named(button('Close', 'bare', '', close), 'close')), filters, list, foot);
+  arrowKeys(list, 'input');
+  list.onkeydown = (e) => { if (e.ctrlKey && e.key.toLowerCase() === 'a') { e.preventDefault(); grabAll(); } else if (e.key === 'Enter') grabDownload(); };
+  drawGrab();
 }
-
-function renderGrabBody() {
-  const body = document.getElementById('gbody');
-  if (!body) return;
-  body.innerHTML = '';
-  if (grab.loading) { body.append(el('div', 'empty', '<div class="spinner"></div>Looking through the page…')); return; }
-  if (grab.error) { body.append(el('div', 'empty', esc(grab.error))); return; }
-  const list = grabVisible();
-  if (!list.length) {
-    body.append(el('div', 'empty', grab.items.length ? 'Nothing matches these filters.' : 'Nothing to download found on this page.<br>Try “Load more” if the page loads items as you scroll.'));
-    return;
+const grabAll = () => { for (const i of grabVisible()) grab.selected.add(i.url); drawGrab(); };
+function drawGrab() {
+  const list = $('glist'); if (!list) return;
+  list.innerHTML = '';
+  const shown = grabVisible();
+  if (grab.loading) list.append(make('div', 'empty tt', '<span class="spin"></span>Looking through the page…'));
+  else if (grab.error) list.append(make('div', 'empty', esc(grab.error)));
+  else if (!shown.length) list.append(make('div', 'empty', grab.items.length ? 'Nothing matches these filters.' : 'Nothing to download here. Try Load more if the page loads as you scroll.'));
+  else for (const it of shown) {
+    const row = make('label', 'hr grow', `<input type="checkbox"${grab.selected.has(it.url) ? ' checked' : ''}>${icon({ image: 'image', video: 'video', audio: 'sound' }[it.kind] || 'file', 14)}<span class="cut">${esc(it.name)}</span><span class="q r-end">${it.w ? `${it.w} × ${it.h}` : it.size > 0 ? fmtSize(it.size) : ''}</span>`);
+    row.title = [it.alt, it.url].filter(Boolean).join('\n');
+    if (it.kind === 'image') { const img = make('img', 'peek'); img.loading = 'lazy'; img.alt = ''; img.src = thumbUrl(it); img.onload = () => { if (!it.w && img.naturalWidth) { it.w = img.naturalWidth; it.h = img.naturalHeight; row.querySelector('.q').textContent = `${it.w} × ${it.h}`; } }; img.onerror = () => img.remove(); row.append(img); }
+    row.firstChild.onchange = (e) => { if (e.target.checked) grab.selected.add(it.url); else grab.selected.delete(it.url); drawGrabFoot(); };
+    list.append(row);
   }
-  if (grab.kind === 'image') {
-    const grid = el('div', 'grid');
-    for (const it of list) {
-      const t = el('div', 'tile' + (grab.selected.has(it.url) ? ' sel' : ''));
-      t.title = (it.alt ? it.alt + '\n' : '') + it.url;
-      const img = el('img'); img.loading = 'lazy'; img.decoding = 'async'; img.src = thumbUrl(it);
-      img.onload = () => {
-        if (!it.w && img.naturalWidth) {
-          it.w = img.naturalWidth; it.h = img.naturalHeight;
-          const d = t.querySelector('.dim'); if (d) d.textContent = `${it.w}×${it.h}`;
-        }
-      };
-      img.onerror = () => { img.remove(); t.append(el('div', 'empty', '<span style="font-size:11px">No preview</span>')); };
-      t.append(img, el('div', 'ck', grab.selected.has(it.url) ? checkSvg() : ''), el('div', 'dim', it.w ? `${it.w}×${it.h}` : ''));
-      t.onclick = () => toggleSel(it, t);
-      grid.append(t);
-    }
-    body.append(grid);
-  } else {
-    for (const it of list) {
-      const row = el('label', 'lrow');
-      const cb = el('input'); cb.type = 'checkbox'; cb.checked = grab.selected.has(it.url);
-      cb.onchange = () => { if (cb.checked) grab.selected.add(it.url); else grab.selected.delete(it.url); updateGrabFooter(); };
-      const nm = el('div', 'nm2');
-      nm.append(el('div', null, esc(it.alt && it.kind !== 'video' ? `${it.name} — ${it.alt}` : it.name)), el('div', 'u', esc(it.url)));
-      row.append(cb, nm);
-      if (it.size > 0) row.append(el('span', 'tag', fmtSize(it.size)));
-      body.append(row);
-    }
-  }
+  drawGrabFoot();
 }
-
-function toggleSel(it, tile) {
-  if (grab.selected.has(it.url)) grab.selected.delete(it.url); else grab.selected.add(it.url);
-  const on = grab.selected.has(it.url);
-  tile.classList.toggle('sel', on);
-  tile.querySelector('.ck').innerHTML = on ? checkSvg() : '';
-  updateGrabFooter();
+async function grabDownload() {
+  const items = grab.items.filter((i) => grab.selected.has(i.url));
+  if (!items.length) return;
+  await api.call('grab.download', { items, subfolder: grab.subfolder });
+  grab.selected.clear();
+  drawGrab();
+  const go = $('ggo'); if (go) { go.textContent = `Added ${items.length}`; setTimeout(() => { if (current === 'grabber') drawGrabFoot(); }, 1200); }
 }
-
-function updateGrabFooter() {
-  const foot = document.getElementById('gfoot');
-  if (!foot) return;
-  foot.innerHTML = '';
-  const visible = grabVisible();
-  const all = el('a', null, 'Select all'); all.onclick = () => { for (const i of visible) grab.selected.add(i.url); renderGrabBody(); updateGrabFooter(); };
-  const none = el('a', null, 'None'); none.onclick = () => { grab.selected.clear(); renderGrabBody(); updateGrabFooter(); };
-  for (const a of [all, none]) { a.style.color = 'var(--accent)'; a.style.cursor = 'default'; }
-  const more = el('button', 'btn sm', 'Load more'); more.title = 'Scroll through the page so lazy-loaded items appear, then scan again';
-  more.onclick = () => startGrab(true);
-  const tabsLbl = el('label', null, `<input type="checkbox" ${grab.allTabs ? 'checked' : ''}> All tabs`);
-  tabsLbl.querySelector('input').onchange = (e) => { grab.allTabs = e.target.checked; startGrab(false); };
-  const sub = el('label', null, `<input type="checkbox" ${grab.subfolder ? 'checked' : ''}> Own folder`);
-  sub.title = 'Save into a folder named after the page';
-  sub.querySelector('input').onchange = (e) => { grab.subfolder = e.target.checked; };
+function drawGrabFoot() {
+  const foot = $('gfoot'); if (!foot) return;
   const n = grab.items.filter((i) => grab.selected.has(i.url)).length;
-  const go = el('button', 'btn pri', n ? `Download ${n}` : 'Download');
-  go.disabled = !n;
-  go.style.opacity = n ? '1' : '.5';
-  go.onclick = async () => {
-    if (!n) return;
-    const items = grab.items.filter((i) => grab.selected.has(i.url));
-    await api.call('grab.download', { items, subfolder: grab.subfolder });
-    grab.selected.clear();
-    go.textContent = `Added ${items.length}`;
-    setTimeout(() => { if (current === 'grabber') { renderGrabBody(); updateGrabFooter(); } }, 1200);
-  };
-  foot.append(all, none, more, tabsLbl, sub, el('div', 'sp'), go);
+  const more = button('Load more', '', '', () => startGrab(true)); more.title = 'Scroll through the page so more items appear, then look again';
+  const own = tickBox('Own folder', grab.subfolder, (on) => { grab.subfolder = on; }); own.title = 'Save into a folder named after the page';
+  const go = button(n ? `Download ${n}` : 'Download', 'pri', '', grabDownload); go.disabled = !n; go.id = 'ggo';
+  const right = make('span', 'r-end'); right.append(go);
+  foot.replaceChildren(button('Select all', 'bare', '', grabAll), button('None', 'bare', '', () => { grab.selected.clear(); drawGrab(); }), more, tickBox('All tabs', grab.allTabs, (on) => { grab.allTabs = on; startGrab(false); }), own, right);
 }
 
-// ---- prompts (pop-up guard, permissions) ----
-function showPopupPrompt(d) {
-  current = 'popup'; place('prompt');
+// ---- questions ----
+/** A question: a small card with a mark, a title, a text, an optional tick box and its answers. */
+function question(name, state, title, text, { remember, acts }) {
+  if (current && current !== name) reset();
+  current = name; place('question');
   content.innerHTML = '';
-  const page = esc(hostOf(d.pageUrl) || 'This page');
-  const dest = esc(d.url || '');
-  let title = 'Open a new window?';
-  let text = `<b>${page}</b> is trying to open a pop-up:`;
-  if (d.fromClick) { title = 'Open link to another site?'; text = `This link on <b>${page}</b> opens another site in a new tab:`; }
-  if (d.reviewed) {
-    title = 'Blocked pop-up';
-    text = d.reason === 'ad-redirect' ? `NovaDM stopped <b>${page}</b> from sending this tab to a known ad site:`
-      : d.reason === 'ad' ? `NovaDM blocked this pop-up from <b>${page}</b> because it goes to a known ad site:`
-      : `NovaDM blocked this pop-up from <b>${page}</b>:`;
-  }
-  content.append(el('div', 'hdr', `<div class="t">${title}</div>`));
-  content.append(el('div', 'q', `${text}<br><b style="color:var(--accent)">${dest}</b>`));
-  const chk = el('label', 'chk', `<input type="checkbox" id="pp-remember"> Remember my choice for ${page} (always open, or always block)`);
-  content.append(chk);
-  const acts = el('div', 'acts');
-  const open = el('button', 'btn', 'Open'); open.onclick = () => { respondPopup(d, true); };
-  const block = el('button', 'btn pri', d.reviewed ? 'Keep blocked' : 'Block'); block.onclick = () => { respondPopup(d, false); };
-  acts.append(block, open);
-  content.append(acts);
+  content.append(make('div', 'tt', `${state ? mark(state) : ''}<b>${title}</b>`), make('p', '', text));
+  if (remember) content.append(remember);
+  const row = make('div', 'acts'); row.append(...acts); content.append(row);
+  setTimeout(() => acts[0].focus(), 30); // the first answer is the safe one
 }
-function respondPopup(d, allow) {
-  const remember = document.getElementById('pp-remember');
-  api.call('popup.respond', { url: d.url, pageUrl: d.pageUrl, allow, always: remember && remember.checked, incognito: !!d.incognito });
-  close();
-}
+const done = (method, args) => { api.call(method, args); api.call('panel.close'); reset(); };
 
-function showPermissionPrompt(d) {
-  current = 'permission'; place('prompt');
-  content.innerHTML = '';
-  const label = { media: 'use your camera and microphone', audioCapture: 'use your microphone', videoCapture: 'use your camera', geolocation: 'know your location', notifications: 'show notifications', midi: 'use MIDI devices' }[d.permission] || (d.scheme ? `open ${d.scheme}: links in another app` : 'use ' + d.permission);
-  content.append(el('div', 'hdr', '<div class="t">Permission request</div>'));
-  content.append(el('div', 'q', `<b>${esc(hostOf(d.origin))}</b> wants to ${esc(label)}.`));
+api.on('popup-ask', (d) => {
+  const page = `<b>${esc(hostOf(d.pageUrl) || 'this page')}</b>`; const to = `<b>${esc(shortUrl(d.url))}</b>`;
+  let title = 'Open a new window?'; let text = `${page} wants to open ${to}.`;
+  if (d.fromClick) { title = 'Open link to another site?'; text = `This link on ${page} opens ${to} in a new tab.`; }
+  if (d.reviewed) { title = 'Blocked pop-up'; text = d.reason === 'ad-redirect' ? `NovaDM stopped ${page} from sending this tab to a known ad site, ${to}.` : d.reason === 'ad' ? `NovaDM blocked a pop-up from ${page} because it goes to a known ad site, ${to}.` : `NovaDM blocked a pop-up from ${page} to ${to}.`; }
+  const remember = tickBox('Remember my choice for this site', false);
+  const answer = (allow) => done('popup.respond', { url: d.url, pageUrl: d.pageUrl, allow, always: remember.firstChild.checked, incognito: !!d.incognito });
+  question('popup', '', title, text, { remember, acts: [button(d.reviewed ? 'Keep blocked' : 'Block', 'pri', '', () => answer(false)), button('Open', '', '', () => answer(true))] });
+});
+api.on('permission-ask', (d) => {
+  const what = { media: 'use your camera and microphone', audioCapture: 'use your microphone', videoCapture: 'use your camera', geolocation: 'know your location', notifications: 'show notifications', midi: 'use MIDI devices' }[d.permission] || (d.scheme ? `open ${d.scheme}: links in another app` : `use ${d.permission}`);
   // App links: Remember starts unticked, so one Allow isn't kept by accident (AU-07).
-  content.append(el('label', 'chk', `<input type="checkbox" id="pm-remember"${d.scheme ? '' : ' checked'}> Remember my choice${d.scheme ? ` for ${esc(d.scheme)}: links` : ''}`));
-  const acts = el('div', 'acts');
-  const allow = el('button', 'btn pri', 'Allow'); allow.onclick = () => respondPerm(true);
-  const block = el('button', 'btn', 'Block'); block.onclick = () => respondPerm(false);
-  acts.append(allow, block);
-  content.append(acts);
-}
-function respondPerm(allow) {
-  const r = document.getElementById('pm-remember');
-  api.call('permission.respond', { allow, remember: r && r.checked });
-  close();
-}
+  const remember = tickBox(d.scheme ? `Remember my choice for ${esc(d.scheme)}: links` : 'Remember my choice for this site', !d.scheme);
+  const answer = (allow) => done('permission.respond', { allow, remember: remember.firstChild.checked });
+  question('permission', '', 'Allow this?', `<b>${esc(hostOf(d.origin))}</b> wants to ${esc(what)}.`, { remember, acts: [button('Block', '', '', () => answer(false)), button('Allow', 'pri', '', () => answer(true))] });
+});
+// Password warnings (breach.js)
+api.on('password-warning', (d) => {
+  if (current && current !== 'password') return; // a question is open: don't cover it
+  const ok = [button('OK', 'pri', '', close)];
+  if (d.count) question('password', 'fail', 'This password was found in a data breach', `It appears ${d.count.toLocaleString('en')} time${d.count === 1 ? '' : 's'} in leaked password lists. Change it on <b>${esc(d.site)}</b> and anywhere else you use it.`, { acts: ok });
+  else question('password', 'fail', 'Password sent without encryption', `<b>${esc(d.site)}</b> doesn’t use HTTPS, so the password you just entered could be read on the way. Avoid signing in here on public Wi-Fi, and don’t use this password anywhere else.`, { acts: ok });
+});
+// "When all downloads finish": a countdown before closing, sleep or shutdown.
+let afterTimer = null;
+api.on('afterdone-ask', (d) => {
+  const end = (method) => () => { clearInterval(afterTimer); done(method); };
+  question('afterdone', 'done', 'All downloads finished', '', { acts: [button('Cancel', 'pri', '', end('afterdone.cancel')), button('Do it now', '', '', end('afterdone.now'))] });
+  const text = content.querySelector('p'); const ends = Date.now() + d.seconds * 1000;
+  const tick = () => { const left = Math.max(0, Math.ceil((ends - Date.now()) / 1000)); text.innerHTML = `${esc(d.label)} in <b class="n">${left}</b> second${left === 1 ? '' : 's'}.`; if (!left || current !== 'afterdone') clearInterval(afterTimer); };
+  clearInterval(afterTimer); tick(); afterTimer = setInterval(tick, 250);
+});
 
-function hostOf(u) { try { return new URL(u).host; } catch { return u || ''; } }
+// ---- new download ----
+let ask = null; // { reqId, nameEdited, origName, folder, folderChosen, limit }
+const queueWords = (q) => `${esc(q.name)}, ${q.next ? fmtNext(q.next) : 'starts now'}`;
+const queuePick = (list, id) => { const s = pickList((list || [{ id: 'main', name: 'Main' }]).map((q) => [q.id, queueWords(q)]), 'main', null, 220); s.id = id; s.setAttribute('aria-label', 'Queue'); return s; };
+const formRow = (form, label, ...things) => { form.append(make('label', '', label), ...things); if (things[0].id) form.children[form.children.length - 1 - things.length].htmlFor = things[0].id; };
+async function showFree(dir, node) { const r = await api.call('downloads.freeSpace', { dir }); if (node.isConnected && r.free) node.textContent = `${fmtSize(r.free)} free on this drive`; }
 
-// ---- new download dialog ----
-let ask = null; // { reqId, nameEdited, origName, folder }
-function showDownloadAsk(d) {
+api.on('download-ask', (d) => {
+  ask = { reqId: d.reqId, nameEdited: false, origName: d.name, folder: d.folder, limit: 0 };
+  // A link you copied gets a small question; Options opens the whole form.
+  if (d.origin === 'clipboard') {
+    const size = d.size > 0 ? `, ${fmtSize(d.size)}` : '';
+    return question('download-ask', '', 'Download the copied link?', `<span id="na-copied">${esc(d.name)}</span><span id="na-size">${size}</span>`, { acts: [button('Download', 'pri', '', () => respondAsk('start')), button('Add paused', '', '', () => respondAsk('paused')), button('Options…', 'bare', '', () => downloadForm(d)), button('Cancel', 'bare', '', close)] });
+  }
+  downloadForm(d);
+});
+function downloadForm(d) {
   current = 'download-ask'; place('dialog');
-  ask = { reqId: d.reqId, nameEdited: false, origName: d.name, folder: d.folder };
   content.innerHTML = '';
-  const title = d.origin === 'clipboard' ? 'Download the copied link?' : 'New download';
-  content.append(el('div', 'hdr', `<div class="t">${title}</div><div class="sp"></div>${d.incognito ? '<span class="tag">Private tab</span>' : ''}`));
-  const frm = el('div', 'frm');
-  frm.innerHTML = `
-    <div class="k">File name</div><div class="v"><input class="inp" id="na-name" spellcheck="false"></div>
-    <div class="k">Size</div><div class="v"><span class="txt" id="na-size"></span></div>
-    <div class="k">From</div><div class="v"><span class="txt" id="na-from"></span></div>
-    <div class="k">Save to</div><div class="v"><span class="txt" id="na-folder"></span><button class="btn sm" id="na-change">Change</button></div>
-    ${queueRow(d.queues, 'na-queue')}`;
-  content.append(frm);
-  const name = frm.querySelector('#na-name');
-  name.value = d.name;
-  name.addEventListener('input', () => { ask.nameEdited = name.value !== ask.origName; });
-  frm.querySelector('#na-size').textContent = d.size > 0 ? (d.sizeIsEstimate ? 'About ' : '') + fmtSize(d.size) : (d.kind === 'hls' ? 'Stream' : 'Checking…');
-  const from = frm.querySelector('#na-from'); from.textContent = hostOf(d.url); from.title = d.url;
-  showAskFolder(d.folder);
-  frm.querySelector('#na-change').onclick = async () => {
-    const r = await api.call('add.chooseFolder', { current: ask.folder });
-    if (r && r.folder && ask) { ask.folderChosen = true; showAskFolder(r.folder); }
-  };
-
+  content.append(make('h1', '', `New download${d.incognito ? ' <span class="q" style="font:inherit;font-size:13px">in a private tab</span>' : ''}`));
+  const form = make('div', 'form');
+  const name = make('input', 'inp'); name.id = 'na-name'; name.spellcheck = false; name.value = d.name;
+  name.oninput = () => { ask.nameEdited = name.value !== ask.origName; };
+  formRow(form, 'File name', name);
+  const size = make('span', '', `<b class="n" id="na-size">${d.size > 0 ? (d.sizeIsEstimate ? 'About ' : '') + fmtSize(d.size) : d.kind === 'hls' ? 'Stream' : 'Checking…'}</b> <span class="q" id="na-free"></span>`);
+  formRow(form, 'Size', size);
+  const from = make('span', 'cut', esc(hostOf(d.url))); from.title = d.url;
+  formRow(form, 'From', from);
+  const folder = make('input', 'inp'); folder.id = 'na-folder'; folder.readOnly = true;
+  const pair = make('span', 'pair'); const change = button('Change', '', '', async () => { const r = await api.call('add.chooseFolder', { current: ask.folder }); if (r && r.folder && ask) { ask.folderChosen = true; showAskFolder(r.folder); } }); change.id = 'na-change';
+  pair.append(folder, change); form.append(Object.assign(make('label', '', 'Save to'), { htmlFor: 'na-folder' }), pair);
+  const queue = make('span'); queue.append(queuePick(d.queues, 'na-queue')); form.append(Object.assign(make('label', '', 'Queue'), { htmlFor: 'na-queue' }), queue);
+  content.append(form);
   if (d.torrent) {
     if (d.torrent.files && d.torrent.files.length > 1) content.append(fileList(d.torrent.files, 'na-files'));
-    else if (d.torrent.magnet) content.append(el('div', 'notice', 'You can choose the files once the torrent’s details have arrived from other computers.'));
+    else if (d.torrent.magnet) content.append(make('p', 'note', 'You can choose the files once the torrent’s details have arrived from other computers.'));
   }
-  const more = el('details', 'more');
-  more.innerHTML = `<summary>More options</summary><div class="frm" style="padding:6px 0 0">
-    <div class="k">Speed limit</div><div class="v"><input class="inp num" id="na-limit" type="number" min="0" step="100" value="0"><span style="color:var(--fg3);font-size:12px">KB/s for this download (0 = no limit)</span></div>
-    <div class="k">Checksum</div><div class="v"><input class="inp" id="na-hash" placeholder="Optional: MD5, SHA-1, SHA-256 or SHA-512 to check" spellcheck="false"></div></div>`;
-  content.append(more);
-
+  const more = make('details', '', `<summary class="fold">${icon('down', 12)}More options</summary>`);
+  const extra = make('div', 'form');
+  const limit = make('span', 'ck'); limit.style.gap = '4px'; limit.append(limitPick(0, (v) => { ask.limit = v; }), make('span', 'q', 'or a number in KB/s'));
+  extra.append(make('label', '', 'Speed limit'), limit);
+  const hash = make('input', 'inp'); hash.id = 'na-hash'; hash.placeholder = 'Optional: MD5, SHA-1, SHA-256 or SHA-512'; hash.spellcheck = false;
+  formRow(extra, 'Checksum', hash);
+  const dont = tickBox('Don’t ask again: start downloads right away', false); dont.firstChild.id = 'na-dontask';
+  extra.append(make('span'), dont);
+  more.append(extra); content.append(more);
   if (d.duplicate) {
-    const n = el('div', 'notice');
-    const st = d.duplicate.state === 'done' ? 'already downloaded' : 'already in your list (' + d.duplicate.state + ')';
-    n.innerHTML = `<span>This link is ${esc(st)}: <b>${esc(d.duplicate.name)}</b></span><span class="sp"></span>`;
-    if (d.duplicate.state !== 'done') { const b = el('button', 'btn sm', 'Resume that one'); b.onclick = () => respondAsk('resumeExisting'); n.append(b); }
-    content.append(n);
+    const line = make('div', 'gd', `${mark('wait')}<div><b class="cut">${esc(d.duplicate.name)}</b><small>${d.duplicate.state === 'done' ? 'You already downloaded this link.' : 'This link is already in your list.'}</small></div>`);
+    line.style.marginTop = '12px';
+    if (d.duplicate.state !== 'done') line.append(button('Resume that one', '', '', () => respondAsk('resumeExisting')));
+    content.append(line);
   }
-  const warn = el('div', 'notice warn', '');
-  warn.id = 'na-warn'; warn.hidden = true;
-  content.append(warn);
-  content.append(el('label', 'chk', '<input type="checkbox" id="na-dontask"> Don&#39;t ask again: start downloads right away'));
-  const acts = el('div', 'acts');
-  const cancel = el('button', 'btn', 'Cancel'); cancel.onclick = () => close();
-  const paused = el('button', 'btn', 'Add paused'); paused.onclick = () => respondAsk('paused');
-  const go = el('button', 'btn pri', 'Download'); go.id = 'na-go'; go.onclick = () => respondAsk('start');
-  acts.append(cancel, el('div', 'sp'), paused, go);
-  content.append(acts);
-  name.addEventListener('keydown', (e) => { if (e.key === 'Enter') respondAsk('start'); });
-  setTimeout(() => { name.focus(); const dot = name.value.lastIndexOf('.'); name.setSelectionRange(0, dot > 0 ? dot : name.value.length); }, 30);
+  const warn = make('p', 'note'); warn.id = 'na-warn'; warn.hidden = true; warn.style.color = 'var(--stop)'; content.append(warn);
+  const acts = make('div', 'acts'); const right = make('span', 'r-end'); const go = button('Download', 'pri', 'download', () => respondAsk('start')); go.id = 'na-go';
+  right.append(button('Add paused', '', '', () => respondAsk('paused')), go); acts.append(button('Cancel', 'bare', '', close), right); content.append(acts);
+  content.onkeydown = (e) => { if (e.key === 'Enter' && current === 'download-ask' && (e.ctrlKey || e.target.matches('input'))) { e.preventDefault(); respondAsk(e.ctrlKey ? 'paused' : 'start'); } };
+  showAskFolder(d.folder);
+  setTimeout(() => { name.focus(); const dot = /\.tar\.\w+$/i.test(name.value) ? name.value.search(/\.tar\.\w+$/i) : name.value.lastIndexOf('.'); name.setSelectionRange(0, dot > 0 ? dot : name.value.length); }, 30);
 }
 function showAskFolder(f) {
   if (!ask) return;
   ask.folder = f;
-  const x = document.getElementById('na-folder');
-  if (x) { x.textContent = f; x.title = f; }
+  const x = $('na-folder');
+  if (x) { x.value = f; x.title = f; showFree(f, $('na-free')); }
 }
-function updateDownloadAsk(d) {
+api.on('download-ask-update', (d) => {
   if (current !== 'download-ask' || !ask || ask.reqId !== d.reqId) return;
-  const size = document.getElementById('na-size');
-  if (d.size > 0) size.textContent = fmtSize(d.size);
+  const size = $('na-size'); const copied = $('na-copied');
+  if (d.size > 0) size.textContent = (copied ? ', ' : '') + fmtSize(d.size);
   else if (size.textContent === 'Checking…') size.textContent = 'Unknown';
-  if (d.name && !ask.nameEdited) { const n = document.getElementById('na-name'); n.value = d.name; ask.origName = d.name; }
+  if (d.name && !ask.nameEdited) { const n = $('na-name'); if (n) n.value = d.name; else copied.textContent = d.name; ask.origName = d.name; }
   if (d.folder && !ask.folderChosen) showAskFolder(d.folder);
-  if (d.warning) { const w = document.getElementById('na-warn'); w.textContent = d.warning; w.hidden = false; }
-}
+  if (d.warning) { const w = $('na-warn'); if (w) { w.textContent = d.warning; w.hidden = false; } }
+});
 function respondAsk(action) {
   if (!ask) return;
-  const v = (id) => { const e = document.getElementById(id); return e ? e.value : ''; };
-  const dont = document.getElementById('na-dontask');
+  const v = (id) => { const e = $(id); return e ? e.value : ''; };
+  const dont = $('na-dontask'); const a = ask;
+  ask = null;
   api.call('add.respond', {
-    reqId: ask.reqId, action, name: ask.nameEdited ? v('na-name').trim() : '', folder: ask.folder,
-    speedLimitKBps: Number(v('na-limit')) || 0, checksum: v('na-hash').trim(), dontAsk: !!(dont && dont.checked),
-    queue: v('na-queue') || 'main', selected: checkedFiles('na-files'),
+    reqId: a.reqId, action, name: a.nameEdited ? v('na-name').trim() : '', folder: a.folder, speedLimitKBps: a.limit, checksum: v('na-hash').trim(),
+    dontAsk: !!(dont && dont.checked), queue: v('na-queue') || 'main', selected: checkedFiles('na-files'),
   });
-  ask = null; current = null;
+  content.onkeydown = null;
+  reset();
 }
-
-// Files of a torrent, all ticked; checkedFiles() gives the ticked indexes (0-based) or undefined.
-function fileList(files, id) {
-  const wrap = el('div', 'links');
-  wrap.id = id;
-  files.forEach((f, i) => wrap.append(el('label', 'lrow', `<input type="checkbox" data-i="${i}" checked><div class="nm2"><div>${esc(f.path)}</div><div class="u">${fmtSize(f.length)}</div></div>`)));
+/** Files or links to choose from, all ticked; checkedFiles() gives the ticked indexes (0-based) or undefined. */
+function tickList(rows, id) {
+  const wrap = make('div', 'card files'); wrap.id = id;
+  rows.forEach(([name, sub], i) => wrap.append(make('label', 'hr', `<input type="checkbox" data-i="${i}" checked><span class="cut">${esc(name)}</span>${sub}`)));
+  arrowKeys(wrap, 'input');
   return wrap;
 }
-function checkedFiles(id) {
-  const w = document.getElementById(id);
-  return w ? [...w.querySelectorAll('input:checked')].map((c) => Number(c.dataset.i)) : undefined;
-}
-
-// A magnet link's details have arrived: which files to download?
-function showTorrentFiles(d) {
-  current = 'torrent-files'; place('dialog');
-  ask = { reqId: d.reqId };
-  content.innerHTML = '';
-  content.append(el('div', 'hdr', `<div class="t">Choose files</div><div class="sp"></div><span class="tag">${esc(d.files.length)} files</span>`));
-  content.append(el('div', 'q', `<b>${esc(d.name)}</b>`));
-  const list = fileList(d.files, 'tf-files');
-  content.append(list);
-  const acts = el('div', 'acts');
-  const go = el('button', 'btn pri', '');
+const fileList = (files, id) => tickList(files.map((f) => [f.path, `<span class="q">${fmtSize(f.length)}</span>`]), id);
+function checkedFiles(id) { const w = $(id); return w ? [...w.querySelectorAll('input:checked')].map((c) => Number(c.dataset.i)) : undefined; }
+/** The foot of a dialog with a tick list: All, None, Cancel and "Download n". */
+function tickFoot(list, start) {
+  const acts = make('div', 'acts'); const right = make('span', 'r-end');
+  const go = button('', 'pri', '', start); go.id = 'la-go';
   const upd = () => { const n = list.querySelectorAll('input:checked').length; go.textContent = n ? `Download ${n}` : 'Download'; go.disabled = !n; };
-  const all = el('button', 'btn sm', 'All'); all.onclick = () => { list.querySelectorAll('input').forEach((c) => { c.checked = true; }); upd(); };
-  const none = el('button', 'btn sm', 'None'); none.onclick = () => { list.querySelectorAll('input').forEach((c) => { c.checked = false; }); upd(); };
-  const cancel = el('button', 'btn', 'Cancel'); cancel.onclick = () => close();
+  const all = (on) => () => { for (const c of list.querySelectorAll('input')) c.checked = on; upd(); };
+  right.append(button('Cancel', '', '', close), go);
+  acts.append(button('Select all', 'bare', '', all(true)), button('None', 'bare', '', all(false)), right);
   list.addEventListener('change', upd); upd();
-  go.onclick = () => { api.call('add.respond', { reqId: d.reqId, action: 'start', selected: checkedFiles('tf-files') }); ask = null; current = null; };
-  acts.append(all, none, el('div', 'sp'), cancel, go);
-  content.append(acts);
+  setTimeout(() => go.focus(), 30);
+  return acts;
 }
-
-// Queue choice, only when the user has made queues besides Main.
-function queueRow(queues, id) {
-  if (!queues || queues.length < 2) return '';
-  const opts = queues.map((q) => `<option value="${esc(q.id)}">${esc(q.name)}${q.scheduled ? ' (scheduled)' : ''}</option>`).join('');
-  return `<div class="k">Queue</div><div class="v"><select id="${id}" style="height:30px">${opts}</select></div>`;
-}
-
-// "When all downloads finish": countdown before closing / sleep / shutdown, with Cancel.
-let afterTimer = null;
-function showAfterDone(d) {
-  current = 'afterdone'; place('prompt');
-  content.innerHTML = '';
-  content.append(el('div', 'hdr', '<div class="t">All downloads finished</div>'));
-  const q = el('div', 'q', '');
-  content.append(q);
-  const acts = el('div', 'acts');
-  const cancel = el('button', 'btn pri', 'Cancel'); cancel.onclick = () => { clearInterval(afterTimer); api.call('afterdone.cancel'); current = null; };
-  const now = el('button', 'btn', 'Do it now'); now.onclick = () => { clearInterval(afterTimer); api.call('afterdone.now'); current = null; };
-  acts.append(cancel, now);
-  content.append(acts);
-  const ends = Date.now() + d.seconds * 1000;
-  const tick = () => {
-    const left = Math.max(0, Math.ceil((ends - Date.now()) / 1000));
-    q.innerHTML = `${esc(d.label)} in <b>${left}</b> second${left === 1 ? '' : 's'}.`;
-    if (!left) clearInterval(afterTimer);
-  };
-  clearInterval(afterTimer);
-  tick();
-  afterTimer = setInterval(tick, 250);
-  setTimeout(() => cancel.focus(), 30);
-}
-
+// A magnet link's details have arrived: which files to download?
+api.on('torrent-files', (d) => {
+  current = 'torrent-files'; place('dialog'); content.innerHTML = '';
+  const list = fileList(d.files, 'tf-files');
+  content.append(make('h1', '', 'Choose files'), make('p', 'q', `${esc(d.name)}, ${d.files.length} files`), list, tickFoot(list, () => { api.call('add.respond', { reqId: d.reqId, action: 'start', selected: checkedFiles('tf-files') }); reset(); }));
+});
 // Several links at once: pick which to download.
-function showLinksAsk(d) {
-  current = 'links-ask'; place('dialog');
-  ask = { reqId: d.reqId, folder: '' };
-  content.innerHTML = '';
-  const title = d.origin === 'clipboard' ? `${d.links.length} download links copied` : `Download ${d.links.length} links`;
-  content.append(el('div', 'hdr', `<div class="t">${esc(title)}</div>`));
-  const list = el('div', 'links');
-  d.links.forEach((l, i) => {
-    list.append(el('label', 'lrow', `<input type="checkbox" data-i="${i}" checked><div class="nm2"><div>${esc(l.name)}</div><div class="u">${esc(l.url)}</div></div>`));
-  });
-  content.append(list);
-  const frm = el('div', 'frm', '<div class="k">Save to</div><div class="v"><span class="txt" id="la-folder"></span><button class="btn sm" id="la-change">Change</button></div>' + queueRow(d.queues, 'la-queue'));
-  content.append(frm);
-  const showFolder = () => { const x = document.getElementById('la-folder'); x.textContent = ask.folder || 'Sorted by file type'; x.title = ask.folder || ''; };
-  showFolder();
-  frm.querySelector('#la-change').onclick = async () => {
-    const r = await api.call('add.chooseFolder', { current: d.folder });
-    if (r && r.folder && ask) { ask.folder = r.folder; showFolder(); }
-  };
-  const acts = el('div', 'acts');
-  const go = el('button', 'btn pri', '');
-  go.id = 'la-go';
-  const count = () => list.querySelectorAll('input:checked').length;
-  const upd = () => { go.textContent = `Download ${count()}`; go.disabled = !count(); };
-  const all = el('button', 'btn sm', 'All'); all.onclick = () => { list.querySelectorAll('input').forEach((c) => { c.checked = true; }); upd(); };
-  const none = el('button', 'btn sm', 'None'); none.onclick = () => { list.querySelectorAll('input').forEach((c) => { c.checked = false; }); upd(); };
-  const cancel = el('button', 'btn', 'Cancel'); cancel.onclick = () => close();
-  list.addEventListener('change', upd);
-  upd();
-  go.onclick = () => {
-    const selected = [...list.querySelectorAll('input:checked')].map((c) => Number(c.dataset.i));
-    const q = document.getElementById('la-queue');
-    api.call('add.respond', { reqId: ask.reqId, action: 'start', selected, folder: ask.folder, queue: q ? q.value : 'main' });
-    ask = null; current = null;
-  };
-  acts.append(all, none, el('div', 'sp'), cancel, go);
-  content.append(acts);
-}
+api.on('links-ask', (d) => {
+  current = 'links-ask'; place('dialog'); content.innerHTML = '';
+  let folder = '';
+  const list = tickList(d.links.map((l) => [l.name, `<span class="q cut" style="max-width:45%" title="${esc(l.url)}">${esc(hostOf(l.url))}</span>`]), 'la-links');
+  const form = make('div', 'form'); const where = make('input', 'inp'); where.id = 'la-folder'; where.readOnly = true; where.value = 'Sorted by file type';
+  const pair = make('span', 'pair'); pair.append(where, button('Change', '', '', async () => { const r = await api.call('add.chooseFolder', { current: d.folder }); if (r && r.folder && current === 'links-ask') { folder = r.folder; where.value = folder; } }));
+  const q = make('span'); q.append(queuePick(d.queues, 'la-queue'));
+  form.append(Object.assign(make('label', '', 'Save to'), { htmlFor: 'la-folder' }), pair, Object.assign(make('label', '', 'Queue'), { htmlFor: 'la-queue' }), q);
+  content.append(make('h1', '', d.origin === 'clipboard' ? `${d.links.length} download links copied` : `Download ${d.links.length} links`), list, form, tickFoot(list, () => { api.call('add.respond', { reqId: d.reqId, action: 'start', selected: checkedFiles('la-links'), folder, queue: $('la-queue').value }); reset(); }));
+});
 
-// ---- icons ----
-function playSvg() { return '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>'; }
-function playSmSvg() { return '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>'; }
-function stopSvg() { return '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>'; }
-function pauseSvg() { return '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>'; }
-function ccSvg() { return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 11h2M8 14h2M14 11h2M14 14h2"/></svg>'; }
-function dlSvg() { return '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10m0 0l-3.5-3.5M12 14l3.5-3.5"/><path d="M5 19h14"/></svg>'; }
-function checkSvg() { return '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>'; }
-function xSvg() { return '<svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>'; }
-function folderSvg() { return '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>'; }
-function catSvg(cat) {
-  const m = { video: playSvg(), music: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/><path d="M9 18V5l12-2v13"/></svg>' };
-  return m[cat] || '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>';
+// ---- bookmark popup (the star, Ctrl+D): name, folder, Done, Remove ----
+let bmPop = null; // { id, title, input }
+let bmSeq = 0; // the newest popup wins when two open in quick succession
+function commitBookmark() {
+  if (!bmPop) return;
+  const { id, title, input } = bmPop;
+  bmPop = null;
+  const name = input.value.trim();
+  if (name && name !== title) api.call('bookmarks.update', { id, title: name });
 }
+api.on('bookmark-popup', async (d) => {
+  if (current) reset();
+  current = 'bookmark'; placed = null;
+  const W = 340; const right = d.anchor ? d.anchor.right : innerWidth - 150;
+  pop.hidden = false; pop.className = 'menu toast bmp in'; $('backdrop').hidden = false; $('backdrop').classList.remove('dim');
+  pop.style.cssText = `width:${W}px;left:${Math.max(8, Math.min(innerWidth - W - 8, right - W))}px;top:0`;
+  const mine = ++bmSeq;
+  const state = await api.call('bookmarks.state');
+  if (mine !== bmSeq || current !== 'bookmark') return;
+  content.innerHTML = '';
+  let nodes = state.nodes; let parent = d.parent;
+  const nameOf = (id) => (id === 'bar' ? 'Bookmarks bar' : id === 'other' ? 'Other bookmarks' : (nodes.find((n) => n.id === id) || {}).title || 'Folder');
+  const input = make('input', 'inp'); input.id = 'bm-name'; input.value = d.title; input.spellcheck = false; input.placeholder = 'Name';
+  bmPop = { id: d.id, title: d.title, input };
+  const sel = make('select', 'inp bmsel'); sel.id = 'bm-folder'; sel.style.width = '100%';
+  const tree = make('div'); tree.hidden = true;
+  const fill = () => {
+    const ids = [...new Set([...d.recent.map((f) => f.id).filter((id) => nodes.some((n) => n.id === id)), 'bar', 'other', parent])];
+    sel.replaceChildren(...ids.map((id) => new Option(nameOf(id), id)), new Option('Choose another folder…', '__choose'));
+    sel.value = String(parent);
+  };
+  const moveTo = (p) => { parent = p; fill(); api.call('bookmarks.move', { id: d.id, parent: p, index: 1e6 }); api.call('bookmarks.useFolder', { id: p }); };
+  // The whole folder tree, to pick a folder or make a new one.
+  let picked = parent;
+  const drawTree = () => {
+    const rows = make('div', 'card bmtree');
+    const row = (id, label, depth) => { const r = make('button', `bmrow cut${String(id) === String(picked) ? ' sel' : ''}`, esc(label)); r.style.paddingLeft = `${12 + depth * 16}px`; r.onclick = () => { picked = id; drawTree(); }; rows.append(r); };
+    const walk = (p, depth) => { for (const f of nodes.filter((n) => n.parent === p && n.type === 'folder')) { row(f.id, f.title, depth); walk(f.id, depth + 1); } };
+    row('bar', 'Bookmarks bar', 0); walk('bar', 1); row('other', 'Other bookmarks', 0); walk('other', 1);
+    arrowKeys(rows, '.bmrow');
+    const acts = make('div', 'bmnew'); const name = make('input', 'inp'); name.placeholder = 'New folder name';
+    const create = button('Create', '', '', async () => {
+      const t = name.value.trim();
+      if (!t) return name.focus();
+      const r = await api.call('bookmarks.newFolder', { title: t, parent: picked });
+      nodes = (await api.call('bookmarks.state')).nodes; picked = r.id; drawTree();
+    });
+    name.onkeydown = (e) => { if (e.key === 'Enter') create.click(); };
+    acts.append(name, create, button('Choose', 'pri', '', () => { tree.hidden = true; moveTo(picked); }));
+    tree.replaceChildren(rows, acts);
+  };
+  sel.onchange = () => {
+    if (sel.value === '__choose') { picked = parent; drawTree(); tree.hidden = false; sel.value = String(parent); return; }
+    tree.hidden = true;
+    moveTo(/^\d+$/.test(sel.value) ? Number(sel.value) : sel.value);
+  };
+  fill();
+  const form = make('div', 'form bmform'); formRow(form, 'Name', input); formRow(form, 'Folder', sel);
+  const acts = make('div', 'acts'); const end = make('span', 'r-end');
+  const ok = button('Done', 'pri', '', close); end.append(ok);
+  acts.append(button('Remove', 'bare red', '', () => { bmPop = null; done('bookmarks.remove', { id: d.id }); }), end);
+  input.onkeydown = (e) => { if (e.key === 'Enter') ok.click(); };
+  content.append(make('div', 'tt', `${d.fresh ? mark('done') : ''}<b>${d.fresh ? 'Bookmark added' : 'Edit bookmark'}</b>`), form, tree, acts);
+  setTimeout(() => { input.focus(); input.select(); }, 30);
+});
+
+// ---- notices: a mark, what happened and the button that helps. Good news leaves after 6 seconds; a failure stays. ----
+function showNotice(d) {
+  const n = make('div', 'toast', `<div class="tt">${mark(d.state)}<b>${esc(d.title)}</b></div>${d.body ? `<p>${esc(d.body)}</p>` : ''}`);
+  const gone = () => { n.remove(); sizeNotices(); };
+  n.gone = gone;
+  n.firstChild.append(iconButton('Close', 'close', 12, gone));
+  if (d.actions.length) { const acts = make('div', 'acts'); d.actions.forEach((label, action) => acts.append(button(esc(label), '', '', () => { api.call('notice.act', { id: d.id, action }); gone(); }))); n.append(acts); }
+  const host = $('notices');
+  host.append(n);
+  while (host.children.length > 4) host.firstChild.remove();
+  if (d.state !== 'fail') { const leave = () => setTimeout(() => { if (n.matches(':hover, :focus-within')) leave(); else if (n.isConnected) gone(); }, 6000); leave(); }
+  sizeNotices();
+}
+function sizeNotices() { const h = $('notices').offsetHeight; api.call('notice.size', { height: h ? h + 32 : 0 }); }
+function closeNotice() { const last = $('notices').lastElementChild; if (last) last.gone(); }
+api.on('notice', showNotice);
+api.on('notice-focus', () => { const last = $('notices').lastElementChild; if (last) (last.querySelector('.acts .btn') || last.querySelector('.icb')).focus(); });

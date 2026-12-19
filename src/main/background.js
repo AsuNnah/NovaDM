@@ -61,7 +61,7 @@ class Background {
     win.hide();
     if (!this.toldAboutTray) {
       this.toldAboutTray = true;
-      this.notify({ title: 'NovaDM is still downloading', body: 'It keeps running in the system tray. Right-click the tray icon to quit.', silent: true, onClick: () => this.showWindow() });
+      this.notify({ state: 'wait', title: 'NovaDM is still downloading', body: 'It keeps running by the clock. Right-click its icon to quit.', silent: true, onClick: () => this.showWindow() });
     }
   }
 
@@ -127,11 +127,13 @@ class Background {
     const seconds = Number(process.env.NOVADM_AFTERDONE_SECONDS) || 60;
     this.countdown = { action, endsAt: Date.now() + seconds * 1000 };
     this.countdown.timer = setTimeout(() => this.runAction(), seconds * 1000);
-    const label = { exit: 'NovaDM will close', sleep: 'The computer will go to sleep', shutdown: 'The computer will shut down' }[action];
+    const label = { exit: 'NovaDM closes', sleep: 'Your PC goes to sleep', shutdown: 'Your PC shuts down' }[action];
     this.showWindow();
     this.setPanel(true);
     this.sendUI('afterdone-ask', { action, label, seconds });
-    this.notify({ title: 'All downloads finished', body: `${label} in ${seconds} seconds. Open NovaDM to cancel.`, onClick: () => this.showWindow() });
+    // With NovaDM in front the question itself is on the screen.
+    const win = this.getWindow();
+    if (!win || !win.isFocused()) this.notify({ title: 'All downloads finished', body: `${label} in ${seconds} seconds. Open NovaDM to cancel.`, onClick: () => this.showWindow() });
   }
 
   cancelCountdown() {

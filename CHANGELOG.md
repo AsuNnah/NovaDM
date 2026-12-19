@@ -6,7 +6,25 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
-## [1.9.8] — 2026-12-18
+## [1.10.0] — 2026-12-19
+
+### Changed
+- **A new look for all of NovaDM, "Quiet Frame", with a new logo.** The window, menus, panels, dialogs and every page of
+  NovaDM now share one set of colours, text sizes, icons and controls, in light, dark and private windows. The accent
+  follows your system's colour unless you choose one.
+- **Downloads:** states on the left (Running, Waiting, Needs attention, Finished), one line per file saying what is
+  happening and what helps, a details side with a map of the parts, and the queues with their week on a page of their own.
+- **Settings** has one short page per subject with its own address, and "Find a setting" searches them all (Ctrl+F).
+- **History** groups visits by day; **Bookmarks** shows the folders at the side; a new tab lists your running downloads,
+  bookmarks and latest pages; error pages show where the connection stopped: your PC, the address lookup or the site.
+- Questions and notices are short, say what happened and offer the button that helps. Good news leaves by itself.
+- Times are shown in 24 hours everywhere.
+- The right-click menus start with the download ("Download link", "Download image", "Download video").
+- Add-ons that aren't installed are listed in the menu; the menu button no longer carries a warning mark for them.
+
+### Added
+- The keyboard shortcuts are in the menu and in Settings → About, as a list of their own (Ctrl+/).
+- Bookmarks can be moved with Ctrl+Up and Ctrl+Down, and lists, menus and dialogs work with the arrow keys.
 
 ### Fixed
 - **A flagged download is no longer opened with one click.** In the Downloads page and panel, a file the virus scan
@@ -18,6 +36,8 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 - **Unticking every day no longer makes a queue run every day.** A queue schedule with no days was saved the
   same way as "every day"; the last ticked day now stays ticked.
 - Saved sign-ins are put back together at start, so the first tab waits less.
+
+(1.9.8 was not released on its own; its fixes are in this version.)
 
 ## [1.9.7] — 2026-12-17
 

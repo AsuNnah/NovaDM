@@ -20,8 +20,8 @@ const sessionCookies = require('./session-cookies');
 
 const UI_DIR = path.join(__dirname, '..', 'ui');
 const UI_PRELOAD = path.join(UI_DIR, 'preload-ui.js');
-const BASE_CHROME = 88; // tab strip + toolbar
-const BAR_HEIGHT = 32; // bookmarks bar
+const BASE_CHROME = 86; // tab strip (40) + toolbar (46)
+const BAR_HEIGHT = 30; // bookmarks bar
 const FIND_W = 400;
 const FIND_H = 52;
 
@@ -47,6 +47,8 @@ function setupBrowsing({ settings, browser, net, userDataDir, sendUI, setPanel, 
   const scale = () => Math.max(0.75, Math.min(2, (Number(settings.get('uiScale')) || 100) / 100));
   const barVisible = () => settings.get('showBookmarksBar') !== false && bookmarks.items.length > 0;
   const chromeHeight = () => Math.round((BASE_CHROME + (barVisible() ? BAR_HEIGHT : 0)) * scale());
+  // Where the panel view starts: under the tabs, right under the address box (over the bookmarks bar), or under the whole frame.
+  const panelTop = (place) => (place === 'page' ? chromeHeight() : Math.round((place === 'tabs' ? 40 : BASE_CHROME - 2) * scale()));
 
   // ---- history ----
   browser.on('visit', (tab, url) => { history.add(url, tab.title); saveSession(); });
@@ -466,6 +468,7 @@ function setupBrowsing({ settings, browser, net, userDataDir, sendUI, setPanel, 
       if (!t) return;
       const kind = browser.kindOf(t);
       const others = [...browser.groups[kind].tabGroups.values()].filter((g) => g.id !== t.groupId);
+      const strip = browser.groups[kind].order.filter((x) => !browser.tabs.get(x).pinned || x === t.id); const right = strip.length - 1 - strip.indexOf(t.id); // pinned tabs are never closed by these
       const newGroup = () => browser.emit('group-edit', browser.addToGroup(t.id), kind); // then name it
       popup([
         { label: 'New tab to the right', click: () => browser.createTab({ incognito: t.incognito, openerPartition: t.id }) },
@@ -478,24 +481,24 @@ function setupBrowsing({ settings, browser, net, userDataDir, sendUI, setPanel, 
         { label: 'Reload', accelerator: 'CmdOrCtrl+R', registerAccelerator: false, click: () => browser.reload(t.id) },
         { label: 'Duplicate', click: () => browser.duplicateTab(t.id) },
         { label: t.pinned ? 'Unpin' : 'Pin', click: () => browser.setPinned(t.id, !t.pinned) },
+        { label: t.muted ? 'Unmute tab' : 'Mute tab', enabled: !!t.wc, click: () => browser.toggleMute(t.id) },
         ...(t.incognito ? [] : [
           { label: 'Move tab to new window', enabled: browser.groups[kind].order.length > 1, click: () => browser.moveTabToNewWindow(t.id, boundsAt({})) },
           ...(otherWindows(kind).length ? [{ label: 'Move tab to another window', submenu: otherWindows(kind).map((w) => ({ label: w.label, click: () => browser.moveTabToWindow(t.id, w.key) })) }] : []),
         ]),
-        { label: t.muted ? 'Unmute tab' : 'Mute tab', enabled: !!t.wc, click: () => browser.toggleMute(t.id) },
         { type: 'separator' },
         { label: 'Close', accelerator: 'CmdOrCtrl+W', registerAccelerator: false, click: () => browser.closeTab(t.id) },
-        { label: 'Close other tabs', click: () => browser.closeOthers(t.id) },
-        { label: 'Close tabs to the right', click: () => browser.closeOthers(t.id, { toRight: true }) },
-        { type: 'separator' },
         { label: 'Reopen closed tab', accelerator: 'CmdOrCtrl+Shift+T', registerAccelerator: false, enabled: !t.incognito && browser.closed.length > 0, click: () => browser.reopenClosed(t.incognito) },
+        { type: 'separator' },
+        { label: strip.length === 2 ? 'Close 1 other tab' : `Close ${strip.length - 1 || ''} other tabs`.replace('  ', ' '), enabled: strip.length > 1, click: () => browser.closeOthers(t.id) },
+        { label: right === 1 ? 'Close 1 tab to the right' : `Close ${right || ''} tabs to the right`.replace('  ', ' '), enabled: right > 0, click: () => browser.closeOthers(t.id, { toRight: true }) },
       ], a.x, a.y);
     },
     'tabs.groupMenu': (a) => {
       const kind = browser.groupKind(String(a.id));
       const g = browser.groups[kind].tabGroups.get(String(a.id));
       if (!g) return;
-      const last = browser.groups[kind].order.filter((x) => browser.tabs.get(x).groupId === g.id).pop();
+      const members = browser.groups[kind].order.filter((x) => browser.tabs.get(x).groupId === g.id); const last = members[members.length - 1]; const inIt = members.length;
       popup([
         { label: 'Rename…', click: () => browser.emit('group-edit', g.id, kind) },
         { label: 'Colour', submenu: COLORS.map((c) => ({ label: c[0].toUpperCase() + c.slice(1), icon: swatch(c), type: 'radio', checked: g.color === c, click: () => browser.updateGroup(g.id, { color: c }) })) },
@@ -503,8 +506,9 @@ function setupBrowsing({ settings, browser, net, userDataDir, sendUI, setPanel, 
         { type: 'separator' },
         { label: 'New tab in group', click: () => browser.createTab({ incognito: kind === 'private', openerPartition: last }) },
         ...(kind === 'private' ? [] : [{ label: 'Move group to new window', click: () => browser.moveGroupToNewWindow(g.id, boundsAt({})) }]),
-        { label: 'Ungroup', click: () => browser.ungroup(g.id) },
-        { label: 'Close group', click: () => browser.closeGroup(g.id) },
+        { label: 'Ungroup, keep tabs', click: () => browser.ungroup(g.id) },
+        { type: 'separator' },
+        { label: inIt === 1 ? 'Close group and its tab' : `Close group and its ${inIt} tabs`, click: () => browser.closeGroup(g.id) },
       ], a.x, a.y);
     },
     'tabs.groupUpdate': (a) => browser.updateGroup(String(a.id), { ...(a.title != null ? { title: String(a.title) } : {}), ...(a.collapsed != null ? { collapsed: !!a.collapsed } : {}) }),
@@ -554,7 +558,8 @@ function setupBrowsing({ settings, browser, net, userDataDir, sendUI, setPanel, 
     },
 
     // A private window keeps no history and must not see or change the normal one (SEC-110).
-    'history.search': (a) => (browser.cur === 'private' ? { private: true, items: [] } : { items: history.search({ q: a.q || '', limit: Math.min(Number(a.limit) || 150, 500), before: Number(a.before) || Infinity }) }),
+    'history.search': (a) => (browser.cur === 'private' ? { private: true, items: [] } : { items: history.search({ q: a.q || '', limit: Math.min(Number(a.limit) || 150, 500), before: Number(a.before) || Infinity }).map((v) => ({ ...v, icon: siteIcons.get(v.url) })) }),
+    'history.icon': (a) => (browser.cur === 'private' ? '' : siteIcons.get(String(a.url || ''))),
     'history.remove': (a) => { if (browser.cur === 'private') return { ok: false }; history.remove((a.ids || []).map(Number)); siteIcons.keepOnly(history.visits.map((v) => v.url)); return { ok: true }; },
     'history.clear': (a) => (browser.cur === 'private' ? { ok: false } : clearData(a)),
     // The History panel (Ctrl+Shift+H): nothing from a private window, neither visits nor closed tabs.
@@ -574,7 +579,7 @@ function setupBrowsing({ settings, browser, net, userDataDir, sendUI, setPanel, 
 
   return {
     history, bookmarks, tabSession, siteIcons, shields, handlers,
-    chromeHeight, findBounds, createFindView, openFind, closeFind, applyScale, openStartTabs, onQuit, onStart, flushAll, clearData, forgetSites,
+    chromeHeight, panelTop, findBounds, createFindView, openFind, closeFind, applyScale, openStartTabs, onQuit, onStart, flushAll, clearData, forgetSites,
     toggleActiveBookmark, openReader, bookmarkState, memoryCheck,
     get findView() { return find.view; },
     get findOpen() { return find.open; },

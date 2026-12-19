@@ -9,8 +9,8 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
-const { nativeImage } = require('electron');
 const { encode } = require('./png');
+const { shootWindow } = require('./shoot-window');
 
 const OUT_DIR = path.join(__dirname, '..', 'screenshots');
 const RESULT = path.join(os.tmpdir(), 'novadm-selftest-make-screenshots.json');
@@ -86,36 +86,7 @@ function startServer(files) {
   });
 }
 
-/** One picture of the whole window: every visible view, bottom to top, drawn at its place (the window itself can't be captured). */
-async function shootWindow(win, file) {
-  const [W, H] = win.getContentSize();
-  const views = win.contentView.children.filter((v) => v.webContents && v.getVisible && v.getVisible());
-  let ratio = 1; let out = null; const parts = [];
-  for (const v of views) {
-    const b = v.getBounds(); if (b.width < 2 || b.height < 2) continue;
-    const img = await v.webContents.capturePage(); const s = img.getSize(); if (!s.width) continue;
-    parts.push({ b, s, bmp: img.toBitmap() });
-    if (!out) { ratio = Math.max(1, Math.round(s.width / b.width)); out = Buffer.alloc(W * ratio * H * ratio * 4, 255); }
-  }
-  const OW = W * ratio;
-  for (const { b, s, bmp } of parts) {
-    const w = b.width * ratio; const h = b.height * ratio; const x0 = b.x * ratio; const y0 = b.y * ratio;
-    for (let y = 0; y < h; y++) {
-      const sy = Math.min(s.height - 1, Math.floor(y * s.height / h)); const oy = y0 + y; if (oy < 0 || oy >= H * ratio) continue;
-      for (let x = 0; x < w; x++) {
-        const ox = x0 + x; if (ox < 0 || ox >= OW) continue;
-        const si = (sy * s.width + Math.min(s.width - 1, Math.floor(x * s.width / w))) * 4; const di = (oy * OW + ox) * 4; const a = bmp[si + 3];
-        if (a === 255) { out[di] = bmp[si]; out[di + 1] = bmp[si + 1]; out[di + 2] = bmp[si + 2]; out[di + 3] = 255; }
-        else if (a) { const k = 255 - a; for (let c = 0; c < 3; c++) out[di + c] = Math.min(255, bmp[si + c] + Math.round(out[di + c] * k / 255)); } // premultiplied
-      }
-    }
-  }
-  const png = nativeImage.createFromBitmap(out, { width: OW, height: H * ratio }).toPNG();
-  fs.writeFileSync(file, png);
-  return { file: path.basename(file), width: OW, height: H * ratio, bytes: png.length };
-}
-
-module.exports = async ({ app, browser, browsing, downloads, settings, getWindow, chromeView, overlayView, setPanel }) => {
+module.exports = async ({ app, browser, browsing, downloads, settings, getWindow, chromeView, overlayView, ipc }) => {
   const result = { shots: [] };
   let server;
   try {
@@ -132,13 +103,13 @@ module.exports = async ({ app, browser, browsing, downloads, settings, getWindow
     };
     const srv = await startServer(files); server = srv.server; const base = srv.base;
     const win = getWindow();
+    const freeSpace = ipc['downloads.freeSpace']; ipc['downloads.freeSpace'] = async (a) => ({ ...(await freeSpace(a)), dir: 'Downloads' }); // never this PC's folder names
     const ui = (code) => chromeView.webContents.executeJavaScript(code);
-    const hideBadge = () => ui("document.getElementById('menu-badge').classList.add('hidden')"); // this profile has no add-ons installed; not something to show
     if (win.isMaximized()) win.unmaximize();
     if (win.isFullScreen()) win.setFullScreen(false);
     win.setContentSize(1280, 800); win.center();
     const dlDir = path.join(app.getPath('userData'), 'demo-downloads');
-    settings.set({ theme: 'light', accent: '#5b7cfa', downloadDir: dlDir, categoryFolders: true, maxActive: 4, connections: 8, notifyOnComplete: false });
+    settings.set({ theme: 'light', accent: 'auto', downloadDir: dlDir, categoryFolders: true, maxActive: 4, connections: 8, notifyOnComplete: false });
 
     // Tabs: the journal, the docs, a group "Reading" with two tabs, and a last one.
     const old = browser.order.slice();
@@ -157,15 +128,15 @@ module.exports = async ({ app, browser, browsing, downloads, settings, getWindow
     bm.addFolder('Projects', 'other');
     browser.selectTab(journal);
     await sleep(1500);
-    await hideBadge();
+
     result.shots.push(await shootWindow(win, path.join(OUT_DIR, 'browser.png')));
 
     // Video detection: a page that asks for a playlist; the toolbar's video button lists what was found.
     const watch = browser.createTab({ url: base + '/watch', win: 'normal', background: false }); browser.selectTab(watch);
     await until(async () => ui("!document.getElementById('media-badge').classList.contains('hidden')"), 15000);
-    await sleep(500); await ui("document.getElementById('media-btn').click()"); await sleep(1800); await hideBadge();
+    await sleep(500); await ui("document.getElementById('media-btn').click()"); await sleep(1800);
     result.shots.push(await shootWindow(win, path.join(OUT_DIR, 'video.png')));
-    setPanel(false); await sleep(300); browser.closeTab(watch); browser.selectTab(journal);
+    ipc['panel.close'](); await sleep(300); browser.closeTab(watch); browser.selectTab(journal);
 
     // Downloads: some finished, two still running.
     for (const n of ['annual-report.pdf', 'conference-talk.mp4', 'photo-0042.jpg', 'notes.txt']) downloads.add({ kind: 'http', url: `${base}/files/${n}`, name: n, pageUrl: base + '/' });
@@ -176,21 +147,19 @@ module.exports = async ({ app, browser, browsing, downloads, settings, getWindow
     const dl = page('novadm://downloads'); await sleep(2500);
     result.shots.push(await shootWindow(win, path.join(OUT_DIR, 'downloads.png')));
 
-    await hideBadge();
-    browser.closeTab(dl); const b = page('novadm://bookmarks'); await sleep(2000); await hideBadge();
+    browser.closeTab(dl); const b = page('novadm://bookmarks'); await sleep(2000);
     result.shots.push(await shootWindow(win, path.join(OUT_DIR, 'bookmarks.png')));
 
-    browser.closeTab(b); const st = page('novadm://settings'); await sleep(2000); await hideBadge();
-    await browser.tabs.get(st).wc.executeJavaScript("[...document.querySelectorAll('h2')].find((h) => h.textContent.trim() === 'Privacy and security').scrollIntoView()"); await sleep(700);
+    browser.closeTab(b); const st = page('novadm://settings/privacy'); await sleep(2000);
     result.shots.push(await shootWindow(win, path.join(OUT_DIR, 'settings.png')));
 
     browser.closeTab(st); browser.selectTab(journal); await sleep(800);
     win.setContentSize(1280, 900); await sleep(800); // the menu is taller than the other screens
-    await ui("document.getElementById('menu-btn').click()"); await sleep(1500); await hideBadge();
-    await overlayView.webContents.executeJavaScript("document.querySelectorAll('.addon-warn').forEach((e) => { e.style.display = 'none'; })"); // this profile has no add-ons installed; not something to show
+    await ui("document.getElementById('menu-btn').click()"); await sleep(1500);
+    await overlayView.webContents.executeJavaScript("addonsData.missing = []; render()"); // this profile has no add-ons installed; not something to show
     await sleep(400);
     result.shots.push(await shootWindow(win, path.join(OUT_DIR, 'menu.png')));
-    setPanel(false);
+    ipc['panel.close']();
 
     for (const d of downloads.list()) { try { await downloads.cancel(d.id, true); } catch {} }
     result.ok = result.shots.length === 6;
