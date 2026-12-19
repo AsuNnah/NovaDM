@@ -37,6 +37,15 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
   same way as "every day"; the last ticked day now stays ticked.
 - Saved sign-ins are put back together at start, so the first tab waits less.
 - "Folder…" on a download that didn't fit on the disk keeps its checksum, speed limit and queue.
+- **Ads are blocked sooner on a new install.** One list server that didn't answer kept blocking off for minutes; blocking
+  now starts with the main lists and the extra list joins when it arrives. The check for deceptive sites no longer needs
+  both of its list servers either.
+- With more than one window open, a site's question (camera, microphone, location, opening another app) now shows in the
+  window of the tab that asks; it always came up in the first window.
+
+### Security
+- Updated packages with known problems: `semver` (used by the updater) and, in the build tools only, `tar`, `minimatch`
+  and `glob`.
 
 (1.9.8 was not released on its own; its fixes are in this version.)
 

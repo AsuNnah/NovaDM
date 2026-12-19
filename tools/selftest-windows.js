@@ -125,6 +125,12 @@ module.exports = async ({ app, browser, ipc }) => {
     const Y = browser.createTab({ url: base + 'Y', win: w2 });
     browser.closeTab(browser.groups[w2].order.find((id) => id !== X && id !== Y));
     await until(() => [P1, Q1, X, Y].every((id) => browser.tabs.get(id).title.length === 1));
+    // A site's question shows in the window of the tab that asks (1.10.0: it always came up in the first one).
+    const asking = (k) => bwOf(k).contentView.children.find((v) => v.webContents && /panel\.html/.test(v.webContents.getURL())).webContents.executeJavaScript("current === 'permission'");
+    browser.tabs.get(X).wc.executeJavaScript('Notification.requestPermission(); 1', true);
+    const asked2 = await until(() => asking(w2), 4000); const asked1 = await asking('normal');
+    ipc['permission.respond']({ allow: false, remember: false });
+    result.question = { second: !!asked2, first: asked1 };
     bwOf(w2).setBounds({ x: 300, y: 120, width: 900, height: 640 });
     await sleep(2200); // saved 1.5 s after the last change
 
@@ -136,6 +142,7 @@ module.exports = async ({ app, browser, ipc }) => {
       reopen: result.reopened.found,
       lastTabClosesWindow: result.lastTabClosesWindow,
       privateRefused: result.privateRefused,
+      questionInItsWindow: result.question.second && !result.question.first,
     };
     result.ok = Object.values(result.checks).every(Boolean);
     server.close();

@@ -8,6 +8,14 @@ const { app, ipcMain, net } = require('electron');
 // List downloads go through Chromium's network stack, so a proxy or country profile applies (SEC-111), not Node's fetch;
 // through net.js, which signs in to a proxy that asks (net.fetch has no sign-in and gets 407).
 const fetch = (url) => require('./net').fetchBuffer(url, { timeoutMs: 60000 }).then((r) => new Response(r.body, { status: r.status }));
+/** A fetch that downloads each list once, however many engines are built from it. A failed one can be tried again. */
+function fetchOnce() {
+  const got = new Map();
+  return (url) => {
+    if (!got.has(url)) got.set(url, fetch(url).catch((e) => { got.delete(url); throw e; }));
+    return got.get(url).then((r) => r.clone());
+  };
+}
 const { ElectronBlocker, fromElectronDetails, adsAndTrackingLists, parseFilter } = require('@ghostery/adblocker-electron');
 const { siteOf } = require('./util');
 const { parse: parseUrl } = require('tldts-experimental');
@@ -99,8 +107,13 @@ class AdBlocker extends EventEmitter {
       if (Date.now() - c.mtimeMs < PHISHING_REFRESH_MS) return;
     } catch {}
     try {
-      const engine = await ElectronBlocker.fromLists(fetch, PHISHING_LISTS, { loadCosmeticFilters: false });
-      await fs.promises.writeFile(this.phishPath, engine.serialize());
+      const get = fetchOnce();
+      const up = [];
+      await Promise.all(PHISHING_LISTS.map((u) => get(u).then(() => up.push(u), () => {})));
+      const all = up.length === PHISHING_LISTS.length;
+      if (!up.length || (!all && this.phish)) throw new Error('a list server did not answer'); // what is loaded is better
+      const engine = await ElectronBlocker.fromLists(get, up, { loadCosmeticFilters: false });
+      if (all) await fs.promises.writeFile(this.phishPath, engine.serialize());
       this.phish = engine;
     } catch (err) {
       console.error('phishing lists: could not load', err.message);
@@ -116,13 +129,13 @@ class AdBlocker extends EventEmitter {
   allowPhishing(url) { this.phishAllowed.add(siteOf(url)); }
 
   // Download all lists and build a fresh engine. Falls back to the preset if an extra list fails.
-  async build() {
+  async build(get = fetchOnce()) {
     let engine;
     try {
-      engine = await ElectronBlocker.fromLists(fetch, [...adsAndTrackingLists, ...EXTRA_LISTS]);
+      engine = await ElectronBlocker.fromLists(get, [...adsAndTrackingLists, ...EXTRA_LISTS]);
     } catch (err) {
       console.error('adblock: extra lists failed, using preset only', err.message);
-      engine = await ElectronBlocker.fromLists(fetch, adsAndTrackingLists);
+      engine = await ElectronBlocker.fromLists(get, adsAndTrackingLists);
     }
     await fs.promises.writeFile(this.cachePath, engine.serialize());
     return engine;
@@ -137,13 +150,18 @@ class AdBlocker extends EventEmitter {
     } catch {
       this.engine = null;
     }
+    let get = null;
     if (!this.engine) {
       try {
-        this.engine = await this.build();
+        // First run: block with the preset as soon as it's here. An extra list whose server is down can take minutes to
+        // fail, so it joins through refresh() below; the cache is written there, with everything in it.
+        get = fetchOnce();
+        this.engine = await ElectronBlocker.fromLists(get, adsAndTrackingLists);
         cachedAt = Date.now();
       } catch (err) {
         // Offline first run: start with an empty engine so the browser still works.
         console.error('adblock: list fetch failed, starting empty', err.message);
+        get = null;
         this.engine = await ElectronBlocker.fromLists(fetch, []).catch(() => ElectronBlocker.parse(''));
       }
     }
@@ -152,7 +170,7 @@ class AdBlocker extends EventEmitter {
     this.settings.data.adblockUpdatedAt = cachedAt;
     this.settings.store.save();
     // Lists older than a few days: rebuild in the background and swap the engine in.
-    if (cachedAt && Date.now() - cachedAt > REFRESH_MS) this.refresh();
+    if (get || (cachedAt && Date.now() - cachedAt > REFRESH_MS)) this.refresh(get || undefined);
   }
 
   /** Lists older than REFRESH_MS: rebuilt in the background, also in a session that runs for days (AU-25). */
@@ -160,9 +178,9 @@ class AdBlocker extends EventEmitter {
     if (this.ready && Date.now() - (this.settings.data.adblockUpdatedAt || 0) > REFRESH_MS) this.refresh();
   }
 
-  async refresh() {
+  async refresh(get) {
     try {
-      this.engine = await this.build();
+      this.engine = await this.build(get);
       this.applyMyFilters(true);
       this.settings.data.adblockUpdatedAt = Date.now();
       this.settings.store.save();

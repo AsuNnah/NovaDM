@@ -141,7 +141,7 @@ const pageIcon = (url, favicon, size = 14) => { const own = ownIcon(url); return
 function dialogBox(title, body, buttons) {
   closeMenu();
   const d = make('dialog', 'dlg', `<h2>${title}</h2>`);
-  d.setAttribute('aria-label', title);
+  d.setAttribute('aria-label', d.firstChild.textContent); // `title` is escaped HTML
   if (typeof body === 'string') d.append(make('p', '', body)); else if (body) d.append(body);
   const right = make('span', 'r-end');
   for (const [label, cls, fn] of buttons) right.append(button(label, cls, '', async () => { if (!fn || (await fn(d)) !== false) d.close(); }));

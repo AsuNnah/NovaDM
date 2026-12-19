@@ -427,7 +427,8 @@ class Browser extends EventEmitter {
         this.emit('popup-blocked', tab.id, e.url, 'ad-redirect');
       }
     });
-    wc.session.setPermissionRequestHandler((wcc, permission, cb, detailsP) => this.handlePermission(tab, permission, detailsP, cb));
+    // One handler per session, so the newest tab's: the tab that asks is looked up.
+    wc.session.setPermissionRequestHandler((wcc, permission, cb, detailsP) => this.handlePermission(this.tabs.get(this.tabIdForWc(wcc && wcc.id)) || tab, permission, detailsP, cb));
     wc.session.setPermissionCheckHandler((wcc, permission, origin) => this.checkPermission(origin, permission, tab.incognito));
 
   }
@@ -611,7 +612,7 @@ class Browser extends EventEmitter {
     if (stored === 'denied') return callback(false);
     const auto = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write']);
     if (auto.has(permission)) return callback(true);
-    this.emit('permission-ask', { tabId: tab.id, origin, permission, scheme, incognito: !!tab.incognito }, callback);
+    this.emit('permission-ask', { win: this.kindOf(tab), tabId: tab.id, origin, permission, scheme, incognito: !!tab.incognito }, callback);
   }
 
   checkPermission(origin, permission, incognito = false) {

@@ -39,3 +39,28 @@ test('REQ-311: a list update writes the cache before My filters go in, and keeps
   assert.ok(req(b.engine), 'still applied after a list update');
   assert.ok(!req(ElectronBlocker.deserialize(cache)), 'the cache file has no user rules');
 });
+
+test('a list server that never answers does not keep blocking off on a first run', async (t) => {
+  const net = require('../src/main/net');
+  const real = net.fetchBuffer; t.after(() => { net.fetchBuffer = real; });
+  const asked = []; let fail;
+  net.fetchBuffer = (url) => {
+    asked.push(url);
+    if (/oisd/.test(url)) return new Promise((_, no) => { fail = () => no(new Error('timed out')); });
+    return Promise.resolve({ status: 200, body: Buffer.from(/resources\.json/.test(url) ? '{"redirects":[],"scriptlets":[]}' : '||ads.test^\n') });
+  };
+  const dir = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'nd-adb-')); t.after(() => require('fs').rmSync(dir, { recursive: true, force: true }));
+  const b = Object.create(AdBlocker.prototype);
+  Object.assign(b, { settings: { get: () => undefined, data: {}, store: { save() {} } }, cachePath: `${dir}/e.bin`, myApplied: [], engine: null, ready: false });
+  const blocks = () => !!b.engine.match(fromElectronDetails({ id: 1, url: 'https://ads.test/x.js', resourceType: 'script', referrer: 'https://page.test/' })).match;
+  await b.init();
+  assert.ok(b.ready && blocks(), 'on while the extra list is still waited for');
+  const lists = asked.filter((u) => !/oisd/.test(u));
+  const updated = new Promise((r) => { b.emit = r; });
+  // Every retry of the dead server fails too; then the preset is used, without downloading it again.
+  const timer = setInterval(() => fail && fail(), 20); t.after(() => clearInterval(timer));
+  await updated;
+  assert.ok(blocks());
+  assert.equal(new Set(lists).size, lists.length, 'each list was downloaded once');
+  assert.equal(asked.filter((u) => !/oisd/.test(u)).length, lists.length, 'and not again for the second engine');
+});
