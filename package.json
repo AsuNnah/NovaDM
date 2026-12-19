@@ -24,7 +24,7 @@
     "electron-chrome-web-store": "0.13.0",
     "electron-updater": "6.8.11",
     "mux.js": "6.3.0",
-    "tldts-experimental": "7.6.7",
+    "tldts-experimental": "7.6.9",
     "undici": "8.14.1"
   },
   "devDependencies": {
