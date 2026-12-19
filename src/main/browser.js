@@ -428,7 +428,7 @@ class Browser extends EventEmitter {
       }
     });
     // One handler per session, so the newest tab's: the tab that asks is looked up.
-    wc.session.setPermissionRequestHandler((wcc, permission, cb, detailsP) => this.handlePermission(this.tabs.get(this.tabIdForWc(wcc && wcc.id)) || tab, permission, detailsP, cb));
+    wc.session.setPermissionRequestHandler((wcc, permission, cb, detailsP) => this.handlePermission((wcc && this.tabs.get(this.tabIdForWc(wcc.id))) || tab, permission, detailsP, cb));
     wc.session.setPermissionCheckHandler((wcc, permission, origin) => this.checkPermission(origin, permission, tab.incognito));
 
   }
@@ -612,7 +612,8 @@ class Browser extends EventEmitter {
     if (stored === 'denied') return callback(false);
     const auto = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write']);
     if (auto.has(permission)) return callback(true);
-    this.emit('permission-ask', { win: this.kindOf(tab), tabId: tab.id, origin, permission, scheme, incognito: !!tab.incognito }, callback);
+    this.askSeq = (this.askSeq || 0) + 1; // the answer names its question
+    this.emit('permission-ask', { ask: this.askSeq, win: this.kindOf(tab), tabId: tab.id, origin, permission, scheme, incognito: !!tab.incognito }, callback);
   }
 
   checkPermission(origin, permission, incognito = false) {

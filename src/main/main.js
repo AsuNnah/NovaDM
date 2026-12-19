@@ -492,7 +492,12 @@ function wireEvents() {
     if (w && w.win.isVisible() && !w.win.isFocused() && BaseWindow.getFocusedWindow()) w.win.focus();
   });
   on('permission-ask', (info, cb) => {
-    if (pendingPermission) { try { pendingPermission.cb(false); } catch {} }
+    const old = pendingPermission;
+    if (old) {
+      try { old.cb(false); } catch {}
+      // Its question may be in another window: it closes there, so nothing is answered that is no longer asked.
+      if (old.info.win !== info.win && wins[old.info.win]) inCtx(old.info.win, () => { setPanel(false); sendUI('close-panel', {}); });
+    }
     pendingPermission = { info, cb };
     setPanel(true);
     sendUI('permission-ask', info);

@@ -129,8 +129,14 @@ module.exports = async ({ app, browser, ipc }) => {
     const asking = (k) => bwOf(k).contentView.children.find((v) => v.webContents && /panel\.html/.test(v.webContents.getURL())).webContents.executeJavaScript("current === 'permission'");
     browser.tabs.get(X).wc.executeJavaScript('Notification.requestPermission(); 1', true);
     const asked2 = await until(() => asking(w2), 4000); const asked1 = await asking('normal');
-    ipc['permission.respond']({ allow: false, remember: false });
-    result.question = { second: !!asked2, first: asked1 };
+    // A newer question in the other window: the old one closes, and an answer to it counts for nothing.
+    const infos = []; browser.on('permission-ask', (i) => infos.push(i));
+    const perm = browser.tabs.get(P1).wc.executeJavaScript('Notification.requestPermission()', true); // same site, so ask about it from the other window
+    const moved = await until(() => asking('normal'), 4000) && !await asking(w2);
+    ipc['permission.respond']({ ask: infos[0].ask - 1, allow: true, remember: true });
+    const ignored = browser.checkPermission(base, 'notifications') === false && await asking('normal');
+    ipc['permission.respond']({ ask: infos[0].ask, allow: false, remember: false });
+    result.question = { second: !!asked2, first: asked1, moved, ignored, answer: await Promise.race([perm, sleep(3000)]) };
     bwOf(w2).setBounds({ x: 300, y: 120, width: 900, height: 640 });
     await sleep(2200); // saved 1.5 s after the last change
 
@@ -143,6 +149,7 @@ module.exports = async ({ app, browser, ipc }) => {
       lastTabClosesWindow: result.lastTabClosesWindow,
       privateRefused: result.privateRefused,
       questionInItsWindow: result.question.second && !result.question.first,
+      oldQuestionClosed: result.question.moved && result.question.ignored && result.question.answer === 'denied',
     };
     result.ok = Object.values(result.checks).every(Boolean);
     server.close();

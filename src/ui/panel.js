@@ -542,7 +542,7 @@ api.on('permission-ask', (d) => {
   const what = { media: 'use your camera and microphone', audioCapture: 'use your microphone', videoCapture: 'use your camera', geolocation: 'know your location', notifications: 'show notifications', midi: 'use MIDI devices' }[d.permission] || (d.scheme ? `open ${d.scheme}: links in another app` : `use ${d.permission}`);
   // App links: Remember starts unticked, so one Allow isn't kept by accident (AU-07).
   const remember = tickBox(d.scheme ? `Remember my choice for ${esc(d.scheme)}: links` : 'Remember my choice for this site', !d.scheme);
-  const answer = (allow) => done('permission.respond', { allow, remember: remember.firstChild.checked });
+  const answer = (allow) => done('permission.respond', { ask: d.ask, allow, remember: remember.firstChild.checked });
   question('permission', '', 'Allow this?', `<b>${esc(hostOf(d.origin))}</b> wants to ${esc(what)}.`, { remember, acts: [button('Block', '', '', () => answer(false)), button('Allow', 'pri', '', () => answer(true))] });
 });
 // Password warnings (breach.js)

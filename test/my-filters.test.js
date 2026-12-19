@@ -64,3 +64,17 @@ test('a list server that never answers does not keep blocking off on a first run
   assert.equal(new Set(lists).size, lists.length, 'each list was downloaded once');
   assert.equal(asked.filter((u) => !/oisd/.test(u)).length, lists.length, 'and not again for the second engine');
 });
+
+test('deceptive sites: a short network fault is tried again, one dead server or a full disk does not turn the check off', async (t) => {
+  const net = require('../src/main/net');
+  const real = net.fetchBuffer; t.after(() => { net.fetchBuffer = real; });
+  const make = () => Object.assign(Object.create(AdBlocker.prototype), { settings: { get: () => undefined }, phishPath: '/no/such/folder/p.bin', phish: null, phishAllowed: new Set() });
+  const bad = (b) => b.isPhishing({ id: 1, url: 'https://scam.test/login', resourceType: 'mainFrame', referrer: '' });
+  let n = 0;
+  net.fetchBuffer = async (url) => { if (/badware/.test(url)) throw new Error('down'); if (!n++) throw new Error('reset'); return { status: 200, body: Buffer.from('||scam.test^$all\n') }; };
+  const b = make(); await b.initPhishing();
+  assert.ok(bad(b), 'on, from the server that answers, at its second try');
+  net.fetchBuffer = async () => ({ status: 200, body: Buffer.from('||scam.test^$all\n') });
+  const c = make(); await c.initPhishing();
+  assert.ok(bad(c), 'on, though the cache could not be written');
+});

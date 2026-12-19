@@ -16,7 +16,7 @@ function fetchOnce() {
     return got.get(url).then((r) => r.clone());
   };
 }
-const { ElectronBlocker, fromElectronDetails, adsAndTrackingLists, parseFilter } = require('@ghostery/adblocker-electron');
+const { ElectronBlocker, fromElectronDetails, adsAndTrackingLists, fetchWithRetry, parseFilter } = require('@ghostery/adblocker-electron');
 const { siteOf } = require('./util');
 const { parse: parseUrl } = require('tldts-experimental');
 const privateSites = require('./private-sites');
@@ -107,14 +107,11 @@ class AdBlocker extends EventEmitter {
       if (Date.now() - c.mtimeMs < PHISHING_REFRESH_MS) return;
     } catch {}
     try {
-      const get = fetchOnce();
-      const up = [];
-      await Promise.all(PHISHING_LISTS.map((u) => get(u).then(() => up.push(u), () => {})));
-      const all = up.length === PHISHING_LISTS.length;
+      const lists = await Promise.all(PHISHING_LISTS.map((u) => fetchWithRetry(fetch, u).then((r) => r.text()).catch(() => null)));
+      const up = lists.filter((t) => t !== null); const all = up.length === lists.length;
       if (!up.length || (!all && this.phish)) throw new Error('a list server did not answer'); // what is loaded is better
-      const engine = await ElectronBlocker.fromLists(get, up, { loadCosmeticFilters: false });
-      if (all) await fs.promises.writeFile(this.phishPath, engine.serialize());
-      this.phish = engine;
+      this.phish = ElectronBlocker.parse(up.join('\n'), { loadCosmeticFilters: false });
+      if (all) await fs.promises.writeFile(this.phishPath, this.phish.serialize());
     } catch (err) {
       console.error('phishing lists: could not load', err.message);
     }
@@ -137,7 +134,8 @@ class AdBlocker extends EventEmitter {
       console.error('adblock: extra lists failed, using preset only', err.message);
       engine = await ElectronBlocker.fromLists(get, adsAndTrackingLists);
     }
-    await fs.promises.writeFile(this.cachePath, engine.serialize());
+    // A full disk must not cost the blocking itself: the lists are then loaded again at the next start.
+    await fs.promises.writeFile(this.cachePath, engine.serialize()).catch((err) => console.error('adblock: cache not saved', err.message));
     return engine;
   }
 

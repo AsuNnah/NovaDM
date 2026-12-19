@@ -42,6 +42,8 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
   both of its list servers either.
 - With more than one window open, a site's question (camera, microphone, location, opening another app) now shows in the
   window of the tab that asks; it always came up in the first window.
+- Two sites asking at the same time can't be mixed up: the older question closes, and an answer only counts for the
+  question it was given to.
 
 ### Security
 - Updated packages with known problems: `semver` (used by the updater) and, in the build tools only, `tar`, `minimatch`

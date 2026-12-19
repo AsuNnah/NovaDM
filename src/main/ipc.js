@@ -104,9 +104,9 @@ function registerIpc(ctx) {
     'notice.act': (a) => noticeAct(a.id, a.action),
     'panel.open': (a) => { getManagers().addFlow.dismiss(); setPanel(true); sendUI('open-panel', { name: a.name, anchor: a.anchor }); if (a.name === 'media') sendMediaState(); if (a.name === 'downloads') pushDownloads(); if (a.name === 'shields') pushShields(); },
     'panel.close': () => {
-      // Closing a permission prompt without answering counts as "Block".
+      // Closing a permission prompt without answering counts as "Block" (in its own window only).
       const p = getPendingPermission();
-      if (p) { try { p.cb(false); } catch {} clearPendingPermission(); }
+      if (p && p.info.win === getManagers().browser.cur) { try { p.cb(false); } catch {} clearPendingPermission(); }
       getManagers().addFlow.dismiss();
       // Closing the "when all downloads finish" countdown cancels it.
       if (getManagers().background) getManagers().background.cancelCountdown();
@@ -394,7 +394,7 @@ function registerIpc(ctx) {
     // ---- permissions ----
     'permission.respond': (a) => {
       const p = getPendingPermission();
-      if (!p) return;
+      if (!p || a.ask !== p.info.ask) return; // an answer to an older question never counts for a newer one
       const grant = !!a.allow;
       if (a.remember) getManagers().browser.setPermission(p.info.origin, p.info.permission, grant ? 'granted' : 'denied', !!p.info.incognito);
       try { p.cb(grant); } catch {}
