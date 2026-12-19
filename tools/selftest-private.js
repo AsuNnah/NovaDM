@@ -32,9 +32,9 @@ module.exports = async ({ app, browser, ipc, browsing }) => {
 
     // 2. Its look: purple class, Private badge, private new tab page.
     const chromeWc = await until(() => toolbarOf(pw), 5000); // slower machines load the toolbar later
-    result.look = await chromeWc.executeJavaScript(`({ privateClass: document.documentElement.classList.contains('private'), badge: getComputedStyle(document.getElementById('priv-pill')).display, bg: getComputedStyle(document.body).backgroundColor, tabsShown: document.querySelectorAll('.tab').length })`);
+    result.look = await chromeWc.executeJavaScript(`({ privateClass: document.documentElement.classList.contains('private'), badge: getComputedStyle(document.getElementById('priv-pill')).display, bg: getComputedStyle(document.getElementById('toolbar')).backgroundColor, tabsShown: document.querySelectorAll('.tab').length })`);
     const ptab = browser.tabs.get(browser.groups.private.activeId);
-    result.newTabPage = await ptab.wc.executeJavaScript(`({ greet: document.getElementById('greet').textContent, note: getComputedStyle(document.querySelector('.privnote')).display, stats: getComputedStyle(document.querySelector('.stats')).display })`);
+    result.newTabPage = await ptab.wc.executeJavaScript(`({ greet: document.querySelector('h1').textContent, note: getComputedStyle(document.querySelector('.priv')).display, stats: getComputedStyle(document.querySelector('.norm')).display })`);
     if (SHOTS) {
       fs.writeFileSync(path.join(SHOTS, 'private-toolbar.png'), (await chromeWc.capturePage()).toPNG());
       fs.writeFileSync(path.join(SHOTS, 'private-newtab.png'), (await ptab.wc.capturePage()).toPNG());

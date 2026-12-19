@@ -29,9 +29,9 @@ let update = null; // { version, url } when GitHub has a newer NovaDM; + { auto,
 
 // Add-ons shown with a warning on the menu button while missing (until installed or "Don't remind me").
 const ADDONS = [
-  { id: 'ytdlp', name: 'yt-dlp', why: '“Find with yt-dlp” for videos NovaDM can’t detect by itself' },
-  { id: 'ffmpeg', name: 'FFmpeg', why: 'Joining WebM / plain-MP4 picture and sound, saving sound only, repairing videos' },
-  { id: 'aria2', name: 'aria2', why: 'Torrents and magnet links' },
+  { id: 'ytdlp', name: 'yt-dlp', why: 'Finds videos on more sites' },
+  { id: 'ffmpeg', name: 'FFmpeg', why: 'Joins and repairs videos' },
+  { id: 'aria2', name: 'aria2', why: 'Downloads torrents' },
 ];
 
 // yt-dlp results per page (and private or not, since the cookies differ): a pending promise, then
@@ -52,7 +52,7 @@ function forgetPrivate() {
 }
 
 function registerIpc(ctx) {
-  const { getManagers, setPanel, sendUI, sendMediaState, downloadItem, reviewBlockedPopup, getPendingPermission, clearPendingPermission, inSenderCtx = (_s, fn) => fn() } = ctx;
+  const { getManagers, setPanel, sendUI, sendMediaState, downloadItem, reviewBlockedPopup, getPendingPermission, clearPendingPermission, noticeSize, noticeAct, showShortcutList, inSenderCtx = (_s, fn) => fn() } = ctx;
 
   function ytdlpLookup(tab) {
     const key = ytdlpKey(tab);
@@ -99,11 +99,14 @@ function registerIpc(ctx) {
     'nav.reload': (a) => getManagers().browser.reload(a && a.tabId),
 
     // ---- panels ----
+    'shortcuts.show': () => showShortcutList(),
+    'notice.size': (a) => noticeSize(a.height),
+    'notice.act': (a) => noticeAct(a.id, a.action),
     'panel.open': (a) => { getManagers().addFlow.dismiss(); setPanel(true); sendUI('open-panel', { name: a.name, anchor: a.anchor }); if (a.name === 'media') sendMediaState(); if (a.name === 'downloads') pushDownloads(); if (a.name === 'shields') pushShields(); },
     'panel.close': () => {
-      // Closing a permission prompt without answering counts as "Block".
+      // Closing a permission prompt without answering counts as "Block" (in its own window only).
       const p = getPendingPermission();
-      if (p) { try { p.cb(false); } catch {} clearPendingPermission(); }
+      if (p && p.info.win === getManagers().browser.cur) { try { p.cb(false); } catch {} clearPendingPermission(); }
       getManagers().addFlow.dismiss();
       // Closing the "when all downloads finish" countdown cancels it.
       if (getManagers().background) getManagers().background.cancelCountdown();
@@ -204,8 +207,16 @@ function registerIpc(ctx) {
       if (r) copyText(a.which === 'page' ? (r.pageUrl || '') : (r.kind === 'hls' || r.kind === 'dash' ? r.playlistUrl : (r.sources[0] || '')));
     },
     'downloads.openFolder': () => shell.openPath(getManagers().settings.get('downloadDir')),
-    'downloads.openPageTab': () => getManagers().browser.openInternal('downloads'),
-    'downloads.openFile': (a) => { const r = getManagers().downloads.get(a.id); if (r) shell.openPath(r.savePath); },
+    // `open`: show this download's properties, or its refresh or delete question (asked for in the toolbar panel).
+    'downloads.openPageTab': (a) => getManagers().browser.openInternal('downloads' + (a && a.id && /^(properties|refresh|delete)$/.test(a.open) ? `?${a.open}=${encodeURIComponent(a.id)}` : '')),
+    'downloads.openAddons': () => getManagers().browser.openInternal('settings?section=addons'),
+    'downloads.openFile': (a) => {
+      const r = getManagers().downloads.get(a.id);
+      if (!r) return;
+      // A threat or a checksum mismatch, or a scan or check still running, is shown in its folder, never opened.
+      const unsafe = ['threat', 'scanning'].includes(r.scan) || ['mismatch', 'checking'].includes(r.verify);
+      if (unsafe) shell.showItemInFolder(r.savePath); else shell.openPath(r.savePath);
+    },
     'downloads.showInFolder': (a) => { const r = getManagers().downloads.get(a.id); if (r) shell.showItemInFolder(r.state === 'done' ? r.savePath : r.savePath + '.part'); },
     // One link, several (pasted list), a batch pattern like img[001-100].jpg, or a cURL command
     // ("Copy as cURL" in a browser's developer tools: the same request, headers and cookies).
@@ -247,6 +258,24 @@ function registerIpc(ctx) {
       try { await getManagers().downloads.refreshLink(a.id, String(a.url || '').trim()); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; }
     },
 
+    // Free space where files go (or in `dir`): shown before a download starts and at the foot of the Downloads page.
+    'downloads.freeSpace': async (a) => {
+      const dir = String(a.dir || getManagers().settings.get('downloadDir'));
+      let d = dir;
+      while (!fs.existsSync(d) && path.dirname(d) !== d) d = path.dirname(d); // a folder that isn't made yet: its drive
+      try { const st = await fs.promises.statfs(d); return { dir, free: Number(st.bavail) * Number(st.bsize) }; } catch { return { dir, free: 0 }; }
+    },
+    // "Not enough disk space": the same download again, in a folder on another drive. Only before anything was saved.
+    'downloads.changeFolder': async (a) => {
+      const { addFlow, downloads } = getManagers();
+      const r = downloads.get(a.id);
+      if (!r || r.received > 0) return { ok: false };
+      const dir = await addFlow.chooseFolder(path.dirname(r.savePath));
+      if (!dir) return { ok: false };
+      downloads.redownload(a.id, dir); downloads.cancel(a.id, true);
+      return { ok: true };
+    },
+
     // ---- queues and scheduling ----
     'downloads.queues': () => {
       const { downloads, settings } = getManagers();
@@ -255,7 +284,7 @@ function registerIpc(ctx) {
           const next = q.schedule && q.schedule.enabled ? nextStart(q.schedule) : null;
           return { ...q, next: next ? next.getTime() : 0, active: downloads.queueActive(q.id) };
         }),
-        afterAllDone: settings.get('afterAllDone') || 'nothing',
+        afterAllDone: settings.get('afterAllDone') || 'nothing', maxActive: settings.get('maxActive'),
       };
     },
     'downloads.saveQueues': (a) => {
@@ -365,7 +394,7 @@ function registerIpc(ctx) {
     // ---- permissions ----
     'permission.respond': (a) => {
       const p = getPendingPermission();
-      if (!p) return;
+      if (!p || a.ask !== p.info.ask) return; // an answer to an older question never counts for a newer one
       const grant = !!a.allow;
       if (a.remember) getManagers().browser.setPermission(p.info.origin, p.info.permission, grant ? 'granted' : 'denied', !!p.info.incognito);
       try { p.cb(grant); } catch {}
@@ -500,6 +529,8 @@ function registerIpc(ctx) {
     update,
     notes: notes && notes.version === (update && update.version) ? notes.list : null,
   });
+  handlers['about.keys'] = () => showShortcutList();
+  handlers['about.report'] = () => handlers['diagnostics.save']();
   // Also the add-ons and Electron (addon-updates.js), checked side by side with NovaDM.
   handlers['about.check'] = async () => {
     const { ytdlp, ffmpeg, aria2 } = getManagers();

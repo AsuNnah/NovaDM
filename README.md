@@ -13,15 +13,15 @@ Gopeed, AB Download Manager and XDM. No code from any of them is included.
 <table>
 <tr>
 <td width="50%"><a href="screenshots/browser.png"><img src="screenshots/browser.png" alt="NovaDM's main window: tabs with a tab group, an address bar with the shield, a bookmarks bar and a page"></a><br><sub><b>Browser.</b> Tabs and tab groups, a bookmarks bar, the shield for the ad and tracker blocker, and buttons for videos, images, downloads and the menu.</sub></td>
-<td width="50%"><a href="screenshots/video.png"><img src="screenshots/video.png" alt="The detected media panel listing a video found on the page, with a choice of quality"></a><br><sub><b>Video.</b> Videos and streams are found as a page plays them, with a choice of quality, and saved as one MP4.</sub></td>
+<td width="50%"><a href="screenshots/video.png"><img src="screenshots/video.png" alt="The Videos on this page panel with a video found on the page and a choice of quality"></a><br><sub><b>Video.</b> Videos and streams are found as a page plays them, with a choice of quality, and saved as one MP4.</sub></td>
 </tr>
 <tr>
 <td width="50%"><a href="screenshots/downloads.png"><img src="screenshots/downloads.png" alt="The Downloads page with two downloads in progress and four finished"></a><br><sub><b>Downloads.</b> Up to 32 connections per file, pause and resume, speed, filters by type, queues and schedules.</sub></td>
 <td width="50%"><a href="screenshots/bookmarks.png"><img src="screenshots/bookmarks.png" alt="The Bookmarks page with a folder tree"></a><br><sub><b>Bookmarks.</b> Folders, drag and drop, and import from and export to other browsers.</sub></td>
 </tr>
 <tr>
-<td width="50%"><a href="screenshots/settings.png"><img src="screenshots/settings.png" alt="The Settings page at Privacy and security: secure DNS, ad blocker, pop-ups, cookies, fingerprinting, security level"></a><br><sub><b>Privacy and security.</b> Secure DNS, ad and tracker blocking, a pop-up guard, third-party cookies, fingerprinting protection and security levels.</sub></td>
-<td width="50%"><a href="screenshots/menu.png"><img src="screenshots/menu.png" alt="The menu open: windows, downloads, history, bookmarks, find, reader view, detected media, grab page content, extensions, settings"></a><br><sub><b>Menu.</b> Windows and private windows, history, reader view, grabbing a page's images and files, Chrome Web Store extensions.</sub></td>
+<td width="50%"><a href="screenshots/settings.png"><img src="screenshots/settings.png" alt="The Settings page at Privacy: secure DNS, ad blocker, pop-ups, cookies, fingerprinting, security level"></a><br><sub><b>Privacy and security.</b> Secure DNS, ad and tracker blocking, a pop-up guard, third-party cookies, fingerprinting protection and security levels.</sub></td>
+<td width="50%"><a href="screenshots/menu.png"><img src="screenshots/menu.png" alt="The menu open: windows, downloads, history, bookmarks, find, reader view, videos on this page, grab page content, extensions, settings"></a><br><sub><b>Menu.</b> Windows and private windows, history, reader view, grabbing a page's images and files, Chrome Web Store extensions.</sub></td>
 </tr>
 </table>
 
@@ -48,7 +48,7 @@ the SHA-256 of its files so you can check your download.
 - Several windows (Ctrl+N): drag a tab or a whole tab group out into a new window or onto another
   window, and every window comes back when NovaDM starts
 - Tabs with **tab groups** (named, coloured, foldable; drag tabs in and out), pinned tabs and a
-  right-click tab menu; with many tabs the strip scrolls and a ▾ button lists them all; private windows (their own purple look and taskbar icon), history (a History panel on the toolbar with search and recently closed tabs, which reopen where they were, Ctrl+Shift+H), bookmarks (a bookmarks bar, nested folders, drag to rearrange, import from and export to Chrome,
+  right-click tab menu; with many tabs the strip scrolls; a ▾ button lists and searches them all; private windows (their own look and taskbar icon), history (a History panel on the toolbar with search and recently closed tabs, which reopen where they were, Ctrl+Shift+H), bookmarks (a bookmarks bar, nested folders, drag to rearrange, import from and export to Chrome,
   Brave, Edge and Firefox), find in page, reader view, restore tabs on start
 - Chrome Web Store extensions
 - Brave's keyboard shortcuts (Ctrl+/ lists them), dark/light theme and accent colours
@@ -79,7 +79,7 @@ the SHA-256 of its files so you can check your download.
   zone and language in every tab, location requests refused, and nothing sent around the proxy if it stops; a
   "what do sites see" check in the Guard panel
 - Certificate warnings, and no way past them on sites that ask for HTTPS only
-- A warning on the menu button while an add-on you may need isn't installed
+- The menu says which optional add-ons aren't installed and what they are for
 - Warning page for phishing and malware sites; updates itself like Chrome (Update button), the portable version shows a notice
 
 **Downloads**
@@ -228,5 +228,6 @@ with no warranty.
 
 Libraries keep their own licenses: electron-chrome-extensions (GPL-3.0, the reason NovaDM is
 GPL), Ghostery adblocker (MPL-2.0), mux.js and Mozilla Readability (Apache-2.0), undici,
-electron-chrome-web-store and tldts (MIT). Electron and Chromium's licenses ship with the app
+electron-chrome-web-store and tldts (MIT). The Selawik font, used where Segoe UI isn't there (Linux), is Microsoft's, under the
+SIL Open Font License (`src/ui/fonts/LICENSE-selawik.txt`). Electron and Chromium's licenses ship with the app
 (`LICENSES.chromium.html`). The add-ons are separate programs under their own licenses.

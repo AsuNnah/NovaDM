@@ -59,7 +59,7 @@ module.exports = async ({ app, browser, settings, ipc, chromeView, overlayView, 
     await until(() => overlayView.webContents.executeJavaScript("!!document.querySelector('#content input')"), 3000);
     typeIn(overlayView.webContents, 'beta');
     await sleep(200);
-    result.tabSearch = { before, rows: await overlayView.webContents.executeJavaScript("document.querySelectorAll('#content .srow').length") };
+    result.tabSearch = { before, rows: await overlayView.webContents.executeJavaScript("document.querySelectorAll('#content .sr').length") };
     key(overlayView.webContents, 'Enter');
     await sleep(400);
     result.tabSearch.after = browser.activeTab().title;
@@ -68,11 +68,11 @@ module.exports = async ({ app, browser, settings, ipc, chromeView, overlayView, 
     settings.set({ addonRemindOff: [] });
     ipc['addons.dismiss']({ id: 'none' }); // pushes the state
     await sleep(200);
-    const badge = () => ui("!document.getElementById('menu-badge').classList.contains('hidden')");
+    const badge = () => ui("!document.getElementById('update-pill').classList.contains('hidden')");
     result.addons = { missing: ipc['addons.state']().missing.map((a) => a.id), badge: await badge() };
     ipc['panel.open']({ name: 'menu' });
     await sleep(300);
-    result.addons.menuText = (await overlayView.webContents.executeJavaScript("document.getElementById('content').innerText")).split('\n').filter((l) => /not installed|Report a problem/.test(l));
+    result.addons.menuText = (await overlayView.webContents.executeJavaScript("document.getElementById('content').innerText")).split('\n').filter((l) => /Optional add-ons|Report a problem/.test(l));
     for (const id of ['ytdlp', 'ffmpeg', 'aria2']) ipc['addons.dismiss']({ id });
     await sleep(200);
     result.addons.badgeAfterDismiss = await badge();
@@ -128,21 +128,21 @@ module.exports = async ({ app, browser, settings, ipc, chromeView, overlayView, 
     browser.navigate(ptab.id, base + 'Safe');
     await until(() => /Safe page/.test(ptab.wc.getTitle()));
     browser.navigate(ptab.id, 'http://phish-test.example/login');
-    await until(async () => /Deceptive site ahead/.test(await pageText()), 5000);
-    result.phishing = { warned: /Deceptive site ahead/.test(await pageText()), addressShown: ptab.url };
+    await until(async () => /stopped a deceptive site/.test(await pageText()), 5000);
+    result.phishing = { warned: /stopped a deceptive site/.test(await pageText()), addressShown: ptab.url };
     await ptab.wc.executeJavaScript("document.getElementById('retry').click()"); // Go back
     await until(() => /Safe page/.test(ptab.wc.getTitle()), 4000);
     result.phishing.backTo = ptab.wc.getTitle();
     browser.navigate(ptab.id, 'http://phish-test.example/login');
-    await until(async () => /Deceptive site ahead/.test(await pageText()), 5000);
+    await until(async () => /stopped a deceptive site/.test(await pageText()), 5000);
     await ptab.wc.executeJavaScript("document.getElementById('settings').click()"); // Continue anyway
     await sleep(2500);
-    result.phishing.continued = !/Deceptive site ahead/.test(await pageText()) && adblock.phishAllowed.size === 1;
+    result.phishing.continued = !/stopped a deceptive site/.test(await pageText()) && adblock.phishAllowed.size === 1;
     adblock.phishAllowed.clear();
     settings.set({ phishingCheck: false });
     browser.navigate(ptab.id, 'http://phish-test.example/again');
     await sleep(2500);
-    result.phishing.offNoWarning = !/Deceptive site ahead/.test(await pageText());
+    result.phishing.offNoWarning = !/stopped a deceptive site/.test(await pageText());
     settings.set({ phishingCheck: true });
 
     // 9. Update notice: a newer release on GitHub (stand-in) shows on the menu button and in the menu.
@@ -154,7 +154,7 @@ module.exports = async ({ app, browser, settings, ipc, chromeView, overlayView, 
     ipc['panel.open']({ name: 'menu' });
     await sleep(400);
     result.update = {
-      badge: await ui("!document.getElementById('menu-badge').classList.contains('hidden') && document.getElementById('menu-badge').classList.contains('new')"),
+      badge: await ui("!document.getElementById('update-pill').classList.contains('hidden')"),
       menu: (await overlayView.webContents.executeJavaScript("document.getElementById('content').innerText")).split(/\n/).filter((l) => /available|You have/.test(l)),
     };
     fs.writeFileSync(path.join(os.tmpdir(), 'novadm-menu-update.png'), (await overlayView.webContents.capturePage()).toPNG());

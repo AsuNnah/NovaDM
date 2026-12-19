@@ -56,18 +56,18 @@ module.exports = async ({ app, browser, browsing, ipc, chromeView }) => {
     const tab = browser.tabs.get(browser.openInternal('bookmarks'));
     const page = tab.wc;
     await until(() => !page.isLoading() && browser.tabs.get(tab.id).url.startsWith('novadm://bookmarks'));
-    const rows = () => page.executeJavaScript("[...document.querySelectorAll('.row .ttl')].map((e) => e.textContent).join(',')");
+    const rows = () => page.executeJavaScript("[...document.querySelectorAll('#list .hr .ttl, #folders .si > span:first-of-type')].map((e) => e.textContent).join(',')");
     const mgr = await until(async () => { const r = await rows(); return r.includes('Work') ? r : null; });
-    const headings = await page.executeJavaScript("[...document.querySelectorAll('h2')].map((e) => e.textContent).join('|')");
+    const headings = await page.executeJavaScript("[...document.querySelectorAll('#folders .si > span:first-of-type')].map((e) => e.textContent).filter((t) => /bookmarks/i.test(t)).join('|')");
     await page.executeJavaScript("document.getElementById('newFolder').click()");
     await until(() => bm.nodes.some((n) => n.type === 'folder' && n.title === 'New folder'));
     // Drag "O" (in Other) onto the "New folder" row's middle: it goes inside.
     const nf = bm.nodes.find((n) => n.type === 'folder' && n.title === 'New folder');
     await page.executeJavaScript(`(async () => {
-      const rows = [...document.querySelectorAll('.row')];
-      const rowOf = (t) => rows.find((r) => { const x = r.querySelector('.ttl'); return x && x.textContent === t; });
-      const a = rowOf('O');
-      const b = rows.find((r) => r.querySelector('.form input') && r.querySelector('.form input').value === 'New folder') || rowOf('New folder');
+      const find = (sel, t) => [...document.querySelectorAll(sel)].find((e) => e.textContent.startsWith(t));
+      editing = null; openFolder('other'); // "O" is listed there; the new folder is at the side
+      const a = find('#list .hr', 'O');
+      const b = find('#folders .si', 'New folder');
       const dt = new DataTransfer();
       a.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
       const r = b.getBoundingClientRect();
@@ -81,7 +81,7 @@ module.exports = async ({ app, browser, browsing, ipc, chromeView }) => {
     const cannot = bm.move(f.id, f.id, 0) === false;
     // Import panel: lists browsers (names only), has the file choice.
     await page.executeJavaScript("document.getElementById('import').click()");
-    const panel = await until(() => page.executeJavaScript("(() => { const b = document.getElementById('imp'); return !b.hidden && /From a file/.test(b.textContent) ? b.textContent.length : 0; })()"));
+    const panel = await until(() => page.executeJavaScript("(() => { const b = document.querySelector('dialog.dlg'); return b && /From a file/.test(b.textContent) ? b.textContent.length : 0; })()"));
 
     // Many bookmarks: the rest go into », and the folder button still shows.
     for (let i = 0; i < 40; i++) bm.add({ url: `https://many${i}.example/`, title: 'Many bookmark ' + i });
@@ -89,7 +89,7 @@ module.exports = async ({ app, browser, browsing, ipc, chromeView }) => {
     const overflow = await ui("!document.getElementById('bm-more').classList.contains('hidden')");
 
     if (process.env.NOVADM_SHOT) {
-      await page.executeJavaScript("document.getElementById('imp').hidden = true");
+      await page.executeJavaScript("document.querySelector('dialog.dlg').close()");
       await sleep(300);
       fs.writeFileSync(path.join(process.env.NOVADM_SHOT, 'bar.png'), (await cv.capturePage({ x: 0, y: 0, width: 900, height: 125 })).toPNG());
       fs.writeFileSync(path.join(process.env.NOVADM_SHOT, 'manager.png'), (await page.capturePage()).toPNG());

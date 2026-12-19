@@ -20,9 +20,14 @@ function makeTabEl(id) {
   el.className = 'tab';
   el.dataset.id = id;
   el.draggable = true;
-  el.innerHTML = '<span class="inc hidden">◐</span><div class="fav"></div><div class="ttl"></div><span class="mut hidden"></span><div class="cls" title="Close tab (Ctrl+W)"></div>';
-  el.querySelector('.cls').innerHTML = xSvg();
-  el.querySelector('.mut').innerHTML = mutedSvg();
+  el.setAttribute('role', 'tab');
+  el.tabIndex = 0;
+  el.innerHTML = `<div class="fav"></div><div class="ttl"></div><span class="mut hidden">${icon('muted', 12)}</span><div class="cls" title="Close tab (Ctrl+W)">${icon('close', 12)}</div>`;
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); call('tabs.select', { id }); }
+    else if (e.key === 'Delete') call('tabs.close', { id });
+    else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); const r = el.getBoundingClientRect(); call('tabs.contextMenu', { id, x: r.left, y: r.bottom }); }
+  });
   const cls = el.querySelector('.cls');
   // Keep the tab from being selected when the close button is pressed.
   cls.addEventListener('mousedown', (e) => e.stopPropagation());
@@ -174,6 +179,9 @@ function editGroup(gid) {
 }
 api.on('group-edit', (d) => setTimeout(() => editGroup(d.id), 0));
 
+// Blue is the accent colour, so a group fits whatever accent is in use.
+function groupColour(el, g) { el.style.setProperty('--gc', g.color === 'blue' ? 'var(--accent)' : g.hex); el.style.setProperty('--gt', g.color === 'blue' ? 'var(--on)' : '#1B1B1B'); }
+
 function renderTabs() {
   const host = $('tabs');
   // The strip: each group's chip before its first tab, then the tabs.
@@ -184,10 +192,10 @@ function renderTabs() {
     if (g && (i === 0 || !tabs[i - 1].group || tabs[i - 1].group.id !== g.id)) {
       let chip = chipEls.get(g.id);
       if (!chip) { chip = makeChipEl(g.id); chipEls.set(g.id, chip); }
-      chip.style.setProperty('--gc', g.hex);
+      groupColour(chip, g);
       chip.classList.toggle('collapsed', !!g.collapsed);
       chip.classList.toggle('untitled', !g.title);
-      chip.title = `${g.title || 'Unnamed group'} — click to ${g.collapsed ? 'expand' : 'collapse'}, right-click for more`;
+      chip.title = `${g.title || 'Unnamed group'}: click to ${g.collapsed ? 'expand' : 'collapse'}, right-click for more`;
       const name = chip.querySelector('.gname');
       if (name && name.textContent !== g.title) name.textContent = g.title;
       groups.add(g.id);
@@ -208,42 +216,42 @@ function renderTabs() {
     el.classList.toggle('pinned', !!t.pinned);
     el.classList.toggle('grouped', !!t.group);
     el.classList.toggle('folded', !!(t.group && t.group.collapsed));
-    if (t.group) el.style.setProperty('--gc', t.group.hex); else el.style.removeProperty('--gc');
+    if (t.group) groupColour(el, t.group); else el.style.removeProperty('--gc');
     el.title = (t.title || 'New tab') + (t.muted ? ' (muted)' : '');
-    el.querySelector('.inc').classList.toggle('hidden', !t.incognito);
+    el.setAttribute('aria-selected', String(t.id === activeId));
     el.querySelector('.mut').classList.toggle('hidden', !t.muted);
     const ttl = el.querySelector('.ttl');
     if (ttl.textContent !== (t.title || 'New tab')) ttl.textContent = t.title || 'New tab';
     const fav = el.querySelector('.fav');
-    const favKey = t.loading ? 'loading' : (t.favicon || 'globe');
+    const own = ownIcon(t.url);
+    const favKey = t.loading && !own ? 'loading' : own || t.favicon || 'globe';
     if (fav.dataset.key !== favKey) {
       fav.dataset.key = favKey;
       fav.style.backgroundImage = '';
-      if (t.loading) fav.innerHTML = '<div class="spin"></div>';
+      if (own) fav.innerHTML = own === 'logo' ? trackN(16) : icon(own);
+      else if (t.loading) fav.innerHTML = '<div class="spin"></div>';
       else if (t.favicon) {
         fav.innerHTML = '';
         fav.style.backgroundImage = `url("${cssUrl(t.favicon)}")`;
         // A favicon that doesn't load shows the globe (a pinned tab is only its icon).
         const probe = new Image();
-        probe.onerror = () => { if (fav.dataset.key === favKey) { fav.style.backgroundImage = ''; fav.innerHTML = globeSvg(); } };
+        probe.onerror = () => { if (fav.dataset.key === favKey) { fav.style.backgroundImage = ''; fav.innerHTML = icon('globe'); } };
         probe.src = t.favicon;
-      } else fav.innerHTML = globeSvg();
+      } else fav.innerHTML = icon('globe');
     }
   });
   afterTabsRender();
 }
 
 // Too many tabs to fit: the strip scrolls sideways (mouse wheel, trackpad), the active tab is brought into view when it
-// changes, and the ▾ button (only shown then) lists every tab, with a search box.
+// changes, and the arrow button lists every tab, with a search box.
 let shownActive = null;
 function afterTabsRender() {
-  const host = $('tabs');
   if (activeId !== shownActive) {
     shownActive = activeId;
     const el = tabEls.get(activeId);
     if (el) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
-  $('tablist').classList.toggle('hidden', host.scrollWidth <= host.clientWidth + 1);
 }
 $('tabs').addEventListener('wheel', (e) => {
   const host = $('tabs');
@@ -251,10 +259,6 @@ $('tabs').addEventListener('wheel', (e) => {
   host.scrollLeft += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
   e.preventDefault();
 }, { passive: false });
-// The window was resized. Not in the observer's own callback: showing or hiding the ▾ button changes the size being
-// observed, which Chromium reports as "ResizeObserver loop completed with undelivered notifications".
-let overflowFrame = 0;
-new ResizeObserver(() => { cancelAnimationFrame(overflowFrame); overflowFrame = requestAnimationFrame(afterTabsRender); }).observe($('tabs'));
 $('tablist').onclick = () => togglePanel('tabsearch');
 // Dragging a tab or a group toward either end of a scrolled strip scrolls it, to reach tabs that are out of sight.
 const stripEdge = { x: 0, at: 0, timer: 0 };
@@ -284,16 +288,30 @@ $('tabs').addEventListener('drop', (e) => {
   clearDropMarks();
 });
 
+/** The address at rest: the site (or "novadm") in the text colour, the rest quieter, without "https://". */
+function showUrl(tab) {
+  const url = tab.url || '';
+  if (!urlFocused) $('url').value = url;
+  const m = /^(https?:\/\/)(?:[^@/]*@)?([^/?#]+)(.*)$/i.exec(url) || /^()(novadm)(:.*)$/.exec(url);
+  const site = document.createElement('b');
+  site.textContent = m ? m[2] : url;
+  $('url-view').replaceChildren(...(url ? [...(m && /^http:/i.test(m[1]) ? ['http://'] : []), site, m ? m[3].replace(/^\/$/, '') : ''] : []));
+  const web = /^https?:/i.test(url);
+  const kind = !web ? 'logo' : tab.secure ? 'lock' : 'globe';
+  if ($('lock').dataset.kind !== kind) { $('lock').dataset.kind = kind; $('lock').innerHTML = kind === 'logo' ? trackN(16, document.documentElement.classList.contains('private')) : icon(kind, 14); }
+  $('lock').title = !web ? '' : tab.secure ? 'The connection to this site is encrypted' : 'The connection to this site is not encrypted';
+}
+
 function setActive(tab) {
   if (!tab) return;
   activeId = tab.id;
-  if (!urlFocused) $('url').value = tab.url || '';
-  $('lock').classList.toggle('secure', !!tab.secure);
-  $('back').classList.toggle('disabled', !tab.canGoBack);
-  $('fwd').classList.toggle('disabled', !tab.canGoForward);
+  showUrl(tab);
+  $('back').disabled = !tab.canGoBack;
+  $('fwd').disabled = !tab.canGoForward;
   const web = /^https?:/i.test(tab.url || '');
   $('star-btn').classList.toggle('hidden', !web);
   $('star-btn').classList.toggle('on', !!tab.bookmarked);
+  $('star-btn').setAttribute('aria-pressed', String(!!tab.bookmarked));
   $('star-btn').title = tab.bookmarked ? `Bookmarked in ${tab.bookmarkIn || 'your bookmarks'}. Click to edit or remove it (Ctrl+D)` : 'Bookmark this page (Ctrl+D)';
   $('reader-btn').classList.toggle('hidden', !(web && tab.readable));
   renderTabs();
@@ -301,7 +319,6 @@ function setActive(tab) {
 
 // ---- bookmarks bar ----
 let marks = { nodes: [], showBar: false };
-function folderSvg() { return '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2h8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>'; }
 const kidsOf = (parent) => marks.nodes.filter((n) => n.parent === parent);
 let bmDragId = null; // the bookmark being dragged along the bar
 function clearDrop() { for (const el of document.querySelectorAll('#bmbar .drop-before, #bmbar .drop-after, #bmbar .drop-into')) el.classList.remove('drop-before', 'drop-after', 'drop-into'); }
@@ -321,14 +338,14 @@ function moveOnBar(id, zone, target) {
   return call('bookmarks.move', { id, parent: 'bar', index: at });
 }
 function barChip(n) {
-  const el = document.createElement('div');
+  const el = document.createElement('button');
   el.className = 'bm';
   const isFolder = n.type === 'folder';
   const ico = document.createElement('div');
   ico.className = 'ico';
-  if (isFolder) ico.innerHTML = folderSvg();
+  if (isFolder) ico.innerHTML = icon('folder', 14);
   else if (n.icon) ico.style.backgroundImage = `url("${cssUrl(n.icon)}")`;
-  else ico.innerHTML = globeSvg();
+  else ico.innerHTML = icon('globe', 14);
   const t = document.createElement('span');
   t.textContent = n.title || n.url;
   el.append(ico, t);
@@ -377,7 +394,6 @@ function renderBar() {
   more.onmousedown = (e) => { if (e.button === 0) { const r = more.getBoundingClientRect(); call('bookmarks.listMenu', { ids: hidden.map((c) => c.id), x: r.left, y: r.bottom }); } };
   // "Other bookmarks": everything that isn't on the bar.
   const other = $('bm-other');
-  other.classList.toggle('hidden', !kidsOf('other').length);
   other.onmousedown = (e) => { if (e.button === 0) { const r = other.getBoundingClientRect(); call('bookmarks.listMenu', { parent: 'other', x: Math.max(0, r.right - 220), y: r.bottom }); } };
 }
 // Dropping on empty space at the end of the bar puts the bookmark last; on "Other bookmarks", inside it.
@@ -394,32 +410,20 @@ $('star-btn').onclick = () => call('bookmarks.toggleActive');
 $('reader-btn').onclick = () => call('reader.open');
 
 // ---- events from main ----
-api.on('tabs', (d) => { tabs = d.tabs; activeId = d.activeId; renderTabs(); const a = tabs.find((t) => t.id === activeId); if (a && !urlFocused) $('url').value = a.url || ''; });
+api.on('tabs', (d) => { tabs = d.tabs; activeId = d.activeId; renderTabs(); const a = tabs.find((t) => t.id === activeId); if (a) showUrl(a); });
 api.on('active-tab', (t) => setActive(t));
 api.on('tab-updated', (t) => { const i = tabs.findIndex((x) => x.id === t.id); if (i >= 0) tabs[i] = t; if (t.id === activeId) setActive(t); else renderTabs(); });
 api.on('adblock-count', (d) => { $('shield-count').textContent = d.count; });
-let lastPopupCount = 0;
 api.on('popups-blocked', (d) => {
   const pill = $('popup-pill');
   pill.classList.toggle('hidden', !d.count);
   $('popup-count').textContent = d.count;
-  if (d.count > lastPopupCount) { pill.classList.remove('pulse'); void pill.offsetWidth; pill.classList.add('pulse'); }
-  lastPopupCount = d.count;
 });
 $('popup-pill').onclick = () => call('popup.review');
-api.on('media', (d) => setBadge('media-badge', d.count));
+api.on('media', (d) => setBadge('media-badge', d.count, ' found'));
 // A private window counts its own downloads only.
 const activeHere = (d) => (d.list || []).filter((x) => x.incognito && (x.state === 'downloading' || x.state === 'connecting')).length;
-api.on('downloads', (d) => setBadge('dl-badge', document.documentElement.classList.contains('private') ? activeHere(d) : d.summary ? d.summary.active : 0, true));
-// Add-ons that aren't installed: a warning on the menu button (the menu lists them).
-function showAddons(d) {
-  const n = (d && d.missing || []).length;
-  const up = d && d.update;
-  $('menu-badge').classList.toggle('hidden', !n && !up);
-  $('menu-badge').classList.toggle('new', !!up);
-  $('menu-btn').title = ['Menu', up ? `NovaDM ${up.version} is available` : '', n ? `${d.missing.map((a) => a.name).join(', ')} not installed` : ''].filter(Boolean).join(' – ');
-}
-api.on('addons', showAddons);
+api.on('downloads', (d) => setBadge('dl-badge', document.documentElement.classList.contains('private') ? activeHere(d) : d.summary ? d.summary.active : 0));
 // "Update": restarts into the downloaded version; the portable version opens the menu (Download…).
 let updateReady = false;
 function showUpdate(d) {
@@ -430,11 +434,11 @@ function showUpdate(d) {
 }
 api.on('addons', showUpdate);
 $('update-pill').onclick = () => { if (updateReady) call('update.install'); else togglePanel('menu'); };
-call('addons.state').then((d) => { showUpdate(d); showAddons(d); }).catch(() => {});
+call('addons.state').then((d) => { showUpdate(d); }).catch(() => {});
 
-function setBadge(id, n, gray) {
+function setBadge(id, n, word = '') {
   const b = $(id);
-  if (n > 0) { b.textContent = n > 99 ? '99+' : n; b.classList.remove('hidden'); } else b.classList.add('hidden');
+  if (n > 0) { b.textContent = (n > 99 ? '99+' : n) + word; b.classList.remove('hidden'); } else b.classList.add('hidden');
 }
 
 // ---- toolbar actions ----
@@ -486,7 +490,7 @@ urlEl.addEventListener('blur', () => {
   setSite(null);
   $('omnibox').classList.remove('focus');
   const a = tabs.find((t) => t.id === activeId);
-  if (a) urlEl.value = a.url || '';
+  if (a) showUrl(a);
   // Later than the overlay's mousedown, so a click on a suggestion still counts.
   setTimeout(hideSuggestions, 200);
 });
@@ -532,9 +536,11 @@ urlEl.addEventListener('keydown', (e) => {
 api.on('omni-done', () => { sugg = []; suggIndex = -1; urlEl.blur(); });
 
 let openPanel = null;
+const PANEL_BTN = { history: 'history-btn', media: 'media-btn', grabber: 'grab-btn', downloads: 'dl-btn', shields: 'shield-pill', menu: 'menu-btn' };
+function markOpen(name) { openPanel = name; for (const [k, id] of Object.entries(PANEL_BTN)) { $(id).classList.toggle('open', k === name); $(id).setAttribute('aria-expanded', String(k === name)); } }
 function togglePanel(name) { // the main process puts the panel under its button
-  if (openPanel === name) { call('panel.close'); openPanel = null; return; }
-  openPanel = name;
+  if (openPanel === name) { call('panel.close'); markOpen(null); return; }
+  markOpen(name);
   call('panel.open', { name });
 }
 $('history-btn').onclick = () => togglePanel('history');
@@ -543,20 +549,21 @@ $('grab-btn').onclick = () => togglePanel('grabber');
 $('dl-btn').onclick = () => togglePanel('downloads');
 $('shield-pill').onclick = () => togglePanel('shields');
 // REQ-307: a mark on the Guard button while Secure DNS has fallen back to the network's DNS.
+$('dns-mark').innerHTML = mark('wait');
 const dnsMark = (on) => { $('dns-mark').hidden = !on; };
 api.on('dns-warning', (d) => dnsMark(d && d.on));
 // 1.8.1 (REQ-312): once a country profile exists, a chip says where pages are browsed from.
 const routeChip = (s) => {
   const el = $('route-pill'); const ps = (s && s.profiles) || []; const cur = ps.find((p) => p.id === s.profile);
-  el.hidden = !ps.length; el.textContent = cur ? (cur.country ? `${cur.name} · ${cur.country}` : cur.name) : 'Your connection'; el.classList.toggle('on', !!cur);
+  el.hidden = !ps.length; el.textContent = cur ? (cur.country ? `${cur.name}, ${cur.country}` : cur.name) : 'Your connection'; el.classList.toggle('on', !!cur);
 };
 $('route-pill').onclick = () => togglePanel('shields');
 api.on('route', routeChip);
 api.call('shields.state').then((s) => { dnsMark(s && s.dnsFallback); routeChip(s); }).catch(() => {});
 $('menu-btn').onclick = () => togglePanel('menu');
-api.on('close-panel', () => { openPanel = null; });
+api.on('close-panel', () => markOpen(null));
 // Panels can also be opened from inside another panel (e.g. the menu).
-api.on('open-panel', (d) => { openPanel = d.name; });
+api.on('open-panel', (d) => markOpen(d.name));
 api.on('focus-address', (d) => {
   if (d && d.keep && document.activeElement === urlEl && document.hasFocus()) return; // keep what's already typed
   urlEl.focus();
@@ -564,9 +571,6 @@ api.on('focus-address', (d) => {
 });
 
 function cssUrl(u) { return String(u).replace(/["\\]/g, ''); }
-function globeSvg() { return '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>'; }
-function mutedSvg() { return '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="m16 9.5 5 5M21 9.5l-5 5"/></svg>'; }
-function xSvg() { return '<svg viewBox="0 0 24 24" width="12" height="12" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>'; }
 
 call('tabs.list').then((d) => { tabs = d.tabs || []; activeId = d.activeId; renderTabs(); });
 call('bookmarks.state').then((d) => { marks = d; renderBar(); });

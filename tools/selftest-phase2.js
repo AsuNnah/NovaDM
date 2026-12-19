@@ -124,7 +124,7 @@ module.exports = async ({ app, browser, downloads, settings, overlayView, ipc, a
     const dlg = await until(async () => { const t = await overlayText(); return /New download/.test(t) ? t : null; }, 8000);
     result.captureDialog = { shown: !!dlg, hasName: !!dlg && dlg.includes('doc.zip') || (await ov().executeJavaScript('(document.getElementById("na-name")||{}).value')) === 'doc.zip' };
     fs.writeFileSync(path.join(os.tmpdir(), 'novadm-newdownload.png'), (await overlayView.webContents.capturePage()).toPNG());
-    await clickOverlay('#na-go');
+    await clickOverlay('.acts .pri');
     const zip = await doneByName('doc.zip');
     result.capture = { state: zip && zip.state, sameBytes: !!zip && fs.readFileSync(zip.savePath).equals(files['/files/doc.zip']) };
 
@@ -169,7 +169,7 @@ module.exports = async ({ app, browser, downloads, settings, overlayView, ipc, a
     });
     result.snapAfterClipboard = snap();
     step('clipboard snapshot', result.snapAfterClipboard);
-    await clickOverlay('#na-go');
+    await clickOverlay('.acts .pri');
     result.clipboard = ((await doneByName('clip.zip')) || {}).state;
 
     // From here on, add without the dialog.

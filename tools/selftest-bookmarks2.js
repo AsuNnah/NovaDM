@@ -21,8 +21,8 @@ module.exports = async ({ app, browser, browsing, ipc, overlayView, setPanel }) 
     const go = async (name) => { const t = browser.activeTab(); browser.navigate(t.id, base + name); await until(() => browser.activeTab().title === 'Page ' + name); };
     const ov = (code) => overlayView.webContents.executeJavaScript(code);
     const wipe = () => ov("document.getElementById('content').innerHTML = ''"); // the closed popup's leftovers
-    const popupUp = () => until(() => ov("!!document.querySelector('.bmpop select') && !!document.querySelector('.bmpop input')"));
-    const title = () => ov("(document.querySelector('.hdr .t') || {}).textContent");
+    const popupUp = () => until(() => ov("!!document.querySelector('.bmp select') && !!document.querySelector('.bmp input')"));
+    const title = () => ov("(document.querySelector('.bmp h2, .bmp b') || {}).textContent");
     const setSelect = (v) => ov(`(() => { const s = document.querySelector('.bmsel'); s.value = ${JSON.stringify(String(v))}; s.dispatchEvent(new Event('change')); })()`);
     const click = (sel) => ov(`document.querySelector(${JSON.stringify(sel)}).click()`);
     const panelClosed = () => until(() => !overlayView.getVisible());
@@ -49,7 +49,7 @@ module.exports = async ({ app, browser, browsing, ipc, overlayView, setPanel }) 
     await ov("document.querySelector('.bmnew .pri').click()");
     await until(() => bm.find(base + 'one').parent === work.id);
     c.folderChanged = bm.find(base + 'one').parent === work.id;
-    await ov("(() => { const i = document.querySelector('.bmpop input'); i.value = 'My page'; })()");
+    await ov("(() => { const i = document.querySelector('.bmp input'); i.value = 'My page'; })()");
     await click('.acts .pri');
     await panelClosed();
     c.doneRenames = (await until(() => bm.find(base + 'one').title === 'My page')) && !overlayView.getVisible();
@@ -97,18 +97,17 @@ module.exports = async ({ app, browser, browsing, ipc, overlayView, setPanel }) 
     const tab = browser.tabs.get(browser.openInternal('bookmarks'));
     const page = tab.wc;
     await until(() => !page.isLoading() && browser.tabs.get(tab.id).url.startsWith('novadm://bookmarks'));
-    await page.executeJavaScript('window.confirm = () => true; 1');
     const evalp = (code) => page.executeJavaScript(code);
-    const rowsLabel = () => evalp("[...document.querySelectorAll('.row')].map((r) => (r.querySelector('.ttl') || {}).textContent).join(',')");
+    const rowsLabel = () => evalp("[...document.querySelectorAll('#list .hr')].map((r) => (r.querySelector('.ttl') || {}).textContent).join(',')");
     await until(async () => (await rowsLabel()).includes('In2'));
     const count = () => evalp("document.getElementById('selcount').textContent");
-    const boxClick = (label, shift) => evalp(`(() => { const r = [...document.querySelectorAll('.row')].find((x) => x.querySelector('.ttl').textContent === ${JSON.stringify(label)}); r.querySelector('.cb').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: ${!!shift} })); })()`);
-    const ticked = () => evalp("[...document.querySelectorAll('.row.picked .ttl')].map((e) => e.textContent).join(',')");
+    const boxClick = (label, shift) => evalp(`(() => { const r = [...document.querySelectorAll('#list .hr')].find((x) => x.querySelector('.ttl').textContent === ${JSON.stringify(label)}); r.querySelector('input').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: ${!!shift} })); })()`);
+    const ticked = () => evalp("[...document.querySelectorAll('#list .hr.picked .ttl')].map((e) => e.textContent).join(',')");
 
     await boxClick('B'); await sleep(100); await boxClick('D'); await sleep(200);
     await shot(page, 'manager2.png');
     await evalp("document.getElementById('selNone').click()"); await sleep(100);
-    c.startsEmpty = (await count()) === 'Nothing selected' && (await evalp("document.getElementById('bulkDelete').disabled"));
+    c.startsEmpty = await evalp("document.getElementById('selbar').hidden");
     await boxClick('A');
     await sleep(150);
     await boxClick('C', true); // Shift: A..C
@@ -117,25 +116,25 @@ module.exports = async ({ app, browser, browsing, ipc, overlayView, setPanel }) 
     await evalp("document.getElementById('selInvert').click()");
     await sleep(150);
     const inv = await ticked();
-    c.invert = !inv.includes('A') && inv.includes('D') && inv.includes('F') && inv.includes('In1') && inv.includes('Dest');
+    c.invert = !inv.includes('A') && inv.includes('D') && inv.includes('F');
     await evalp("document.getElementById('selNone').click()");
     await sleep(150);
-    c.selectNone = (await count()) === 'Nothing selected';
+    c.selectNone = await evalp("document.getElementById('selbar').hidden");
     await evalp("document.getElementById('selAll').click()");
     await sleep(150);
-    c.selectAll = (await count()) === `${bm.nodes.length} selected`;
+    c.selectAll = (await count()) === `${bm.children('bar').length} ticked`;
     await evalp("document.getElementById('selNone').click()");
     await sleep(100);
     await boxClick('F'); // a folder's box takes what is inside
     await sleep(150);
-    c.folderTicksInside = (await ticked()) === 'F,In1,In2';
+    c.folderTicksInside = (await ticked()) === 'F' && (await count()) === '3 ticked';
     await evalp("document.getElementById('moveTo').value = '" + D2.id + "'; document.getElementById('bulkMove').click()");
     await until(() => bm.node(F.id).parent === D2.id);
     c.bulkMove = bm.node(F.id).parent === D2.id && bm.find('https://in1.example/').parent === F.id;
     await sleep(300);
     await boxClick('A'); await sleep(100); await boxClick('B'); await sleep(100);
     const before = bm.items.length;
-    await evalp("document.getElementById('bulkDelete').click()");
+    await evalp("document.getElementById('bulkDelete').click(); document.querySelector('dialog.dlg .btn.stop').click()");
     await until(() => bm.items.length === before - 2);
     c.bulkDelete = bm.items.length === before - 2 && !bm.has('https://a.example/') && bm.has('https://c.example/');
     await sleep(300);
@@ -144,7 +143,7 @@ module.exports = async ({ app, browser, browsing, ipc, overlayView, setPanel }) 
     await sleep(200);
     await evalp("document.getElementById('selAll').click()");
     await sleep(150);
-    c.searchScope = (await count()) === '2 selected';
+    c.searchScope = (await count()) === '2 ticked';
     const tabs = browser.order.length;
     await evalp("document.getElementById('bulkOpen').click()");
     await until(() => browser.order.length === tabs + 2);

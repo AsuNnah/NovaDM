@@ -35,7 +35,7 @@ module.exports = async ({ app, browser, ipc, chromeView, overlayView }) => {
       const t = await settled(id); await sleep(300);
       const r = await t.wc.executeJavaScript(`({ url: location.href, bridge: typeof window.novadmInternal === 'object', body: document.body.innerText.length })`).catch((e) => ({ error: e.message }));
       result.pages[page] = { ...r, shown: t.url };
-      c[`${page}Loads`] = /^app:\/\/ui\//.test(r.url || '') && r.bridge && r.body > 0 && t.url === `novadm://${page}`;
+      c[`${page}Loads`] = /^app:\/\/ui\//.test(r.url || '') && r.bridge && r.body > 0 && t.url.split('/').slice(0, 3).join('/') === `novadm://${page}`;
     }
     // Their calls work (the bridge trusts app://ui): the Downloads page lists downloads.
     const dl = [...browser.tabs.values()].find((t) => t.url === 'novadm://downloads');
@@ -54,11 +54,11 @@ module.exports = async ({ app, browser, ipc, chromeView, overlayView }) => {
     c.webCantPopUp = browser.order.length === before;
     // 3. A typed app:// address never opens NovaDM's page (the address bar makes it a web address).
     const typed = await ipc['tabs.new']({ url: 'app://ui/settings.html' }); const tt = await settled(typed); await sleep(500);
-    c.typedAppNotOpened = !/^app:\/\/ui\/settings/.test(tt.wc.getURL()) && tt.url !== 'novadm://settings';
+    c.typedAppNotOpened = !/^app:\/\/ui\/settings/.test(tt.wc.getURL()) && !tt.url.startsWith('novadm://settings');
 
     // 4. In a private window the page gets the private look.
     ipc['tabs.new']({ incognito: true, url: 'novadm://settings' });
-    const p = await until(() => [...browser.tabs.values()].find((t) => t.incognito && t.url === 'novadm://settings' && t.wc && !t.loading));
+    const p = await until(() => [...browser.tabs.values()].find((t) => t.incognito && t.url.startsWith('novadm://settings') && t.wc && !t.loading));
     await sleep(400);
     c.privateLook = !!p && await p.wc.executeJavaScript(`document.documentElement.classList.contains('private') && location.search.includes('private=1')`).catch(() => false);
 

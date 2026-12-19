@@ -30,11 +30,8 @@ async function restore(ses, file, crypt) {
   fs.rmSync(file, { force: true });
   let list;
   try { list = JSON.parse(await crypt.decrypt(data)); } catch { return 0; } // another user or machine: nothing to restore
-  let n = 0;
-  for (const d of Array.isArray(list) ? list : []) {
-    if (await ses.cookies.set(d).then(() => true, () => false)) n++;
-  }
-  return n;
+  const ok = await Promise.all((Array.isArray(list) ? list : []).map((d) => ses.cookies.set(d).then(() => 1, () => 0)));
+  return ok.reduce((a, b) => a + b, 0);
 }
 
-module.exports = { save, restore, toSetDetails };
+module.exports = { save, restore };

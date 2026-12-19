@@ -106,7 +106,7 @@ module.exports = async ({ app, downloads, settings, scheduler, background, overl
     await sleep(2500); // let earlier "all done" settle
     settings.set({ afterAllDone: 'shutdown' });
     downloads.add({ kind: 'http', url: base + '/files/one.bin', name: 'one.bin' });
-    const shown = await until(async () => /shut down/.test(await overlayText()) && 'shown', 10000);
+    const shown = await until(async () => /shuts? down/.test(await overlayText()) && 'shown', 10000);
     await sleep(3000);
     result.afterDone = { dialog: !!shown, action: fs.existsSync(dry) ? fs.readFileSync(dry, 'utf8').trim() : '', resetTo: settings.get('afterAllDone') };
     try { fs.rmSync(dry, { force: true }); } catch {}

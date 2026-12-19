@@ -8,10 +8,10 @@ const src = (f) => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8')
 
 test('AU-15: a double-click on a finished download\'s name opens it once', () => {
   const js = src('ui/downloads.js');
-  const name = /querySelector\('\.name'\)\.onclick = \((e)?\) => \{([^\n]*)/.exec(js);
+  const name = /querySelector\('\.nm b'\)\.onclick = \((e)?\) => \{([^\n]*)/.exec(js);
   assert.ok(name && /e\.detail > 1/.test(name[2]), 'the second and third click of a double-click do nothing on the name');
   const dbl = /el\.ondblclick = \(e\) => \{([^\n]*)/.exec(js);
-  assert.ok(dbl && /\.name/.test(dbl[1]), 'the row\'s double-click leaves the name to its own click');
+  assert.ok(dbl && /\.nm b/.test(dbl[1]), 'the row\'s double-click leaves the name to its own click');
 });
 
 test('AU-26: a tab keeps detecting media past 200 items; the oldest one that is not playing makes room', () => {
@@ -33,7 +33,7 @@ test('AU-27: the toolbar Downloads panel waits while you type or click in it, an
   const on = /api\.on\('downloads', \(d\) => \{([^\n]*)\}\);/.exec(js);
   assert.ok(on && /busy\(\)/.test(on[1]), 'an update while busy is held');
   assert.match(js, /function busy\(\)[^\n]*activeElement[^\n]*pressed/, 'busy: typing in the panel or a mouse button held down');
-  assert.match(js, /sort\(\(a, b\) => finished\(a\) - finished\(b\)\)\.slice\(0, 30\)/, 'at most 30 rows, unfinished ones first');
+  assert.match(js, /sort\(\(a, b\) => rank\[dlState\(a\)\] - rank\[dlState\(b\)\]\)\.slice\(0, 30\)/, 'at most 30 rows, running ones first');
   assert.match(js, /pointercancel/, 'a press that never ends doesn\'t hold the list');
 });
 

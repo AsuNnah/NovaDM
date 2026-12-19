@@ -60,7 +60,7 @@ function defaults() {
     siteSettings: [], // [{ site, connections, userAgent, speedLimitKBps, user, passEnc }]
 
     // Appearance
-    accent: '#5b7cfa',
+    accent: 'auto', // auto (the system's accent) or #rrggbb
     uiScale: '100', // size of NovaDM's own screens, in percent
     showBookmarksBar: true, // shown when there are bookmarks
 
@@ -150,6 +150,7 @@ class Settings extends EventEmitter {
     this.data = { ...defaults(), ...this.store.data };
     // Profiles from "Swoop" (before 0.2.0) kept the old default folder name: follow the rename.
     if (this.data.downloadDir === path.join(app.getPath('downloads'), 'Swoop')) this.data.downloadDir = defaults().downloadDir;
+    if (this.data.accent === '#5b7cfa') this.data.accent = 'auto'; // the default colour before 1.10.0
     this.store.data = this.data;
   }
 
