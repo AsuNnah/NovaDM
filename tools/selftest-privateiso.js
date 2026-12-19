@@ -99,7 +99,7 @@ module.exports = async ({ app, browser, ipc, browsing, downloads, adblock, setti
     // 3. Downloads popup and badge in the private window: its own downloads only.
     const pPanel = viewOf(privWin(), 'panel');
     await until(() => pPanel.executeJavaScript(`(dlData.list || []).some((d) => d.name === 'private-done.bin')`), 5000);
-    const shown = await pPanel.executeJavaScript(`renderDownloads(); [...content.querySelectorAll('.row .nm')].map((e) => e.textContent)`);
+    const shown = await pPanel.executeJavaScript(`renderDownloads(); [...content.querySelectorAll('.dp .nm')].map((e) => e.textContent)`);
     result.privatePopup = shown;
     c.privatePopupListsOwnOnly = shown.includes('private-done.bin') && !shown.some((n) => /^normal-/.test(n));
     await until(() => downloads.list().some((d) => d.name === 'normal-running.bin' && d.state === 'downloading'), 8000);
@@ -131,12 +131,12 @@ module.exports = async ({ app, browser, ipc, browsing, downloads, adblock, setti
     const ask = async (tab) => { asked = null; tab.wc.executeJavaScript('Notification.requestPermission().then((p) => { window.__perm = p; }); 1', true); return until(() => asked, 5000); };
     const a1 = await ask(ptab);
     c.privateAsksDespiteNormalAllow = !!a1 && a1.incognito === true && a1.origin === origin;
-    await ipc['permission.respond']({ allow: false, remember: false });
+    await ipc['permission.respond']({ ask: a1 && a1.ask, allow: false, remember: false });
     // "Allow" + remember in a private tab, on a site the normal window never saw: kept for the private window only.
     const p3 = browser.createTab({ url: `${otherOrigin}/ask`, incognito: true, background: false });
     const ptab3 = await loaded(p3);
     const a2 = await ask(ptab3);
-    await ipc['permission.respond']({ allow: true, remember: true });
+    await ipc['permission.respond']({ ask: a2 && a2.ask, allow: true, remember: true });
     await until(() => ptab3.wc.executeJavaScript('window.__perm'), 3000);
     c.privateRememberWorksThere = !!a2 && browser.checkPermission(otherOrigin, 'notifications', true) === true;
     c.privateRememberNotSaved = !(settings.get('sitePermissions') || {})[otherOrigin] && browser.checkPermission(otherOrigin, 'notifications', false) === false;

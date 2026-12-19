@@ -161,7 +161,7 @@ test('L08: downloads are scanned with ClamAV on Linux: clean, threat, the daemon
 test('L09: every Windows-only text in Settings has Linux words (data-linux) or is hidden on Linux', () => {
   const fs = require('fs'); const path = require('path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'settings.html'), 'utf8');
-  const hiddenRows = [...html.matchAll(/<div class="row" data-windows-only>[\s\S]*?\n    <\/div>/g)].map((m) => m[0]).join('\n');
+  const hiddenRows = [...html.matchAll(/<div class="set" data-windows-only>.*<\/div>/g)].map((m) => m[0]).join('\n');
   const missing = [];
   for (const m of html.matchAll(/<(b|span|option)\b([^>]*)>([^<]*\b(Windows|Defender|SmartScreen|aria2c\.exe)\b[^<]*)</g)) {
     if (/data-linux="/.test(m[2]) || hiddenRows.includes(m[0])) continue;

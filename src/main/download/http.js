@@ -14,6 +14,7 @@ const path = require('path');
 const { EventEmitter } = require('events');
 const net = require('../net');
 const util = require('../util');
+const { fmtSize } = require('../../ui/format');
 const { retryAfterMs } = util;
 const { HttpError } = net;
 
@@ -666,7 +667,7 @@ class HttpDownload extends EventEmitter {
       const st = fs.statfsSync(path.dirname(this.savePath));
       const free = Number(st.bavail) * Number(st.bsize);
       if (free > 0 && free < this.size + 16 * 1024 * 1024) {
-        const err = new Error(`Not enough disk space (${util.formatBytes ? util.formatBytes(this.size) : this.size + ' bytes'} needed)`);
+        const err = new Error(`Not enough disk space: needs ${fmtSize(this.size)}, ${fmtSize(free)} free`);
         err.code = 'NO_SPACE';
         throw err;
       }

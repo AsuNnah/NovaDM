@@ -1,80 +1,41 @@
 'use strict';
-// Draws the NovaDM icon (download arrow over a blue-violet rounded square) and writes
-// assets/icon.png (512 px) and assets/icon.ico (16-256 px, PNG-compressed entries). The private
-// window's icon (assets/icon-private.*) is the same arrow on deep purple with a glasses badge.
+// Draws the NovaDM icon (Track N: a white N with a blue block above a gap, on a dark tile) and writes assets/icon.png (512 px) and
+// assets/icon.ico (16-256 px, PNG-compressed entries). The private window's icon (assets/icon-private.*) is the same
+// mark in one colour on a light tile, the way a private window swaps the frame's light and dark.
 const fs = require('fs');
 const path = require('path');
 const { encode } = require('./png');
 
-const SS = 4; // supersampling per axis for anti-aliasing
-
-function segDist(px, py, ax, ay, bx, by) {
-  const dx = bx - ax, dy = by - ay;
-  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
-}
-
-function roundRectInside(x, y, inset, r) {
-  const lo = inset + r, hi = 1 - inset - r;
-  const cx = Math.max(lo, Math.min(hi, x)), cy = Math.max(lo, Math.min(hi, y));
-  return Math.hypot(x - cx, y - cy) <= r && x >= inset && x <= 1 - inset && y >= inset && y <= 1 - inset;
-}
-
-// Glyph: a download arrow (stem + chevron) above a curved "novadm" baseline.
-const STROKE = 0.105;
-const SEGMENTS = [
-  [0.5, 0.2, 0.5, 0.58],
-  [0.3, 0.42, 0.5, 0.62],
-  [0.7, 0.42, 0.5, 0.62],
-];
-function onGlyph(x, y) {
-  for (const [ax, ay, bx, by] of SEGMENTS) if (segDist(x, y, ax, ay, bx, by) <= STROKE / 2) return true;
-  // NovaDM: a shallow arc under the arrow, with round caps like the arrow strokes.
-  const cx = 0.5, cy = 0.28, r = 0.52, half = 0.045, x0 = 0.27, x1 = 0.73;
-  const d = Math.hypot(x - cx, y - cy);
-  if (Math.abs(d - r) <= half && y > 0.5 && x >= x0 && x <= x1) return true;
-  const ey = cy + Math.sqrt(r * r - (cx - x0) ** 2);
-  if (Math.hypot(x - x0, y - ey) <= half || Math.hypot(x - x1, y - ey) <= half) return true;
-  return false;
-}
-
-// Private badge: a dark disc at the bottom right with white "glasses" (two rings and a bridge).
-function onBadge(x, y) { return Math.hypot(x - 0.76, y - 0.76) <= 0.22; }
-function onGlasses(x, y) {
-  const ring = (cx) => Math.abs(Math.hypot(x - cx, y - 0.79) - 0.05) <= 0.022;
-  return ring(0.69) || ring(0.83) || (Math.abs(y - 0.77) <= 0.016 && x > 0.73 && x < 0.79);
+const SS = 8; // supersampling per axis for anti-aliasing
+// Each size is drawn on its own pixel grid, so the uprights and the block stay sharp (the same shapes as src/ui/ui.js).
+const GRID = {
+  16: { n: [[2, 14], [2, 2], [5, 2], [11, 9.5], [11, 6], [14, 6], [14, 14], [11, 14], [5, 6.5], [5, 14]], block: [10, 2, 14, 5], r: 3 },
+  32: { n: [[5, 27], [5, 5], [10, 5], [22, 20], [22, 12], [27, 12], [27, 27], [22, 27], [10, 12], [10, 27]], block: [19, 5, 27, 10], r: 6 },
+  48: { n: [[8, 40], [8, 8], [15, 8], [33, 30], [33, 19], [40, 19], [40, 40], [33, 40], [15, 18], [15, 40]], block: [29, 8, 40, 16], r: 9 },
+};
+const inside = (poly, x, y) => poly.reduce((hit, [ax, ay], i) => {
+  const [bx, by] = poly[(i + poly.length - 1) % poly.length];
+  return (ay > y) !== (by > y) && x < ((bx - ax) * (y - ay)) / (by - ay) + ax ? !hit : hit;
+}, false);
+function inTile(x, y, g, r) {
+  const cx = Math.max(r, Math.min(g - r, x)); const cy = Math.max(r, Math.min(g - r, y));
+  return Math.hypot(x - cx, y - cy) <= r;
 }
 
 function pixelAt(size, priv) {
+  const g = size < 24 ? 16 : size < 40 ? 32 : 48;
+  const { n, block: [x0, y0, x1, y1], r } = GRID[g];
+  const [tile, ink, blue] = priv ? [[243, 243, 243], [27, 27, 27], [27, 27, 27]] : [[27, 27, 27], [255, 255, 255], [96, 205, 255]];
   return (px, py) => {
-    let bgCov = 0, glyphCov = 0, rr = 0, gg = 0, bb = 0;
-    for (let sy = 0; sy < SS; sy++) {
-      for (let sx = 0; sx < SS; sx++) {
-        const x = (px + (sx + 0.5) / SS) / size;
-        const y = (py + (sy + 0.5) / SS) / size;
-        if (!roundRectInside(x, y, 0.03, 0.22)) continue;
-        bgCov++;
-        const t = (x + y) / 2;
-        if (priv && onBadge(x, y)) {
-          // Badge: #120a1f with white glasses.
-          const w = onGlasses(x, y) ? 1 : 0;
-          rr += 18 + 237 * w; gg += 10 + 245 * w; bb += 31 + 224 * w;
-          continue;
-        }
-        // Diagonal gradient #4f7dfb -> #7a4dfa (private: #3b1466 -> #8b2fd1)
-        if (priv) { rr += 59 + (139 - 59) * t; gg += 20 + (47 - 20) * t; bb += 102 + (209 - 102) * t; }
-        else { rr += 79 + (122 - 79) * t; gg += 125 + (77 - 125) * t; bb += 251 + (250 - 251) * t; }
-        if (onGlyph(x, y)) glyphCov++;
-      }
+    const sum = [0, 0, 0]; let cov = 0;
+    for (let sy = 0; sy < SS; sy++) for (let sx = 0; sx < SS; sx++) {
+      const x = ((px + (sx + 0.5) / SS) * g) / size; const y = ((py + (sy + 0.5) / SS) * g) / size;
+      if (!inTile(x, y, g, r)) continue;
+      cov++;
+      const c = x >= x0 && x < x1 && y >= y0 && y < y1 ? blue : inside(n, x, y) ? ink : tile;
+      for (let i = 0; i < 3; i++) sum[i] += c[i];
     }
-    const n = SS * SS;
-    if (!bgCov) return [0, 0, 0, 0];
-    const bgA = bgCov / n;
-    const gFrac = glyphCov / bgCov;
-    const r = (rr / bgCov) * (1 - gFrac) + 255 * gFrac;
-    const g = (gg / bgCov) * (1 - gFrac) + 255 * gFrac;
-    const b = (bb / bgCov) * (1 - gFrac) + 255 * gFrac;
-    return [Math.round(r), Math.round(g), Math.round(b), Math.round(bgA * 255)];
+    return cov ? [...sum.map((v) => Math.round(v / cov)), Math.round((cov / (SS * SS)) * 255)] : [0, 0, 0, 0];
   };
 }
 

@@ -13,7 +13,7 @@ test('shortcuts: Brave / Chrome set', () => {
     [key('Tab', { ctrl: true, shift: true }), 'prev-tab'], [key('F5', { shift: true }), 'hard-reload'], [key('R', { ctrl: true, shift: true }), 'hard-reload'],
     [key('I', { ctrl: true, shift: true }), 'devtools'], [key('J', { ctrl: true, shift: true }), 'devtools-console'], [key('C', { ctrl: true, shift: true }), 'devtools-inspect'], [key('F12'), 'devtools'], [key('u', { ctrl: true }), 'view-source'],
     [key('Delete', { ctrl: true, shift: true }), 'clear-data'], [key('Escape', { shift: true }), 'task-manager'], [key('/', { ctrl: true }), 'shortcut-list'],
-    [key('d', { alt: true }), 'focus-address'], [key('F6'), 'focus-address'], [key('Home', { alt: true }), 'home'], [key('F11'), 'fullscreen'],
+    [key('d', { alt: true }), 'focus-address'], [key('F6'), 'next-area'], [key('Home', { alt: true }), 'home'], [key('F11'), 'fullscreen'],
     [key('D', { ctrl: true, shift: true }), 'bookmark-all'], [key('g', { ctrl: true }), 'find-next'], [key('A', { ctrl: true, shift: true }), 'tab-search'], [key('F3', { shift: true }), 'find-prev'],
   ];
   for (const [input, want] of cases) assert.strictEqual(shortcutFor(input), want, JSON.stringify(input));

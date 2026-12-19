@@ -6,6 +6,51 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.10.0] — 2026-12-20
+
+### Changed
+- **A new look for all of NovaDM, "Quiet Frame", with a new logo.** The window, menus, panels, dialogs and every page of
+  NovaDM now share one set of colours, text sizes, icons and controls, in light, dark and private windows. The accent
+  follows your system's colour unless you choose one.
+- **Downloads:** states on the left (Running, Waiting, Needs attention, Finished), one line per file saying what is
+  happening and what helps, a details side with a map of the parts, and the queues with their week on a page of their own.
+- **Settings** has one short page per subject with its own address, and "Find a setting" searches them all (Ctrl+F).
+- **History** groups visits by day; **Bookmarks** shows the folders at the side; a new tab lists your running downloads,
+  bookmarks and latest pages; error pages show where the connection stopped: your PC, the address lookup or the site.
+- Questions and notices are short, say what happened and offer the button that helps. Good news leaves by itself.
+- Times are shown in 24 hours everywhere.
+- The right-click menus start with the download ("Download link", "Download image", "Download video").
+- Add-ons that aren't installed are listed in the menu; the menu button no longer carries a warning mark for them.
+
+### Added
+- The keyboard shortcuts are in the menu and in Settings → About, as a list of their own (Ctrl+/).
+- Bookmarks can be moved with Ctrl+Up and Ctrl+Down, and lists, menus and dialogs work with the arrow keys.
+
+### Fixed
+- **A flagged download is no longer opened with one click.** In the Downloads page and panel, a file the virus scan
+  flagged as a threat, or whose checksum doesn't match, now opens its folder instead of the file itself, as the
+  "Download finished" notification already did. The same holds while the scan or checksum check is still running.
+  This matters most on Linux, where ClamAV reports a threat but leaves the file in place.
+- A virus scan or checksum check cut short by closing NovaDM now shows "did not finish" instead of looking like a
+  file that was never checked (or staying at "Checking checksum…" for good).
+- **Unticking every day no longer makes a queue run every day.** A queue schedule with no days was saved the
+  same way as "every day"; the last ticked day now stays ticked.
+- Saved sign-ins are put back together at start, so the first tab waits less.
+- "Folder…" on a download that didn't fit on the disk keeps its checksum, speed limit and queue.
+- **Ads are blocked sooner on a new install.** One list server that didn't answer kept blocking off for minutes; blocking
+  now starts with the main lists and the extra list joins when it arrives. The check for deceptive sites no longer needs
+  both of its list servers either.
+- With more than one window open, a site's question (camera, microphone, location, opening another app) now shows in the
+  window of the tab that asks; it always came up in the first window.
+- Two sites asking at the same time can't be mixed up: the older question closes, and an answer only counts for the
+  question it was given to.
+
+### Security
+- Updated packages with known problems: `semver` (used by the updater) and, in the build tools only, `tar`, `minimatch`
+  and `glob`.
+
+(1.9.8 was not released on its own; its fixes are in this version.)
+
 ## [1.9.7] — 2026-12-17
 
 ### Fixed

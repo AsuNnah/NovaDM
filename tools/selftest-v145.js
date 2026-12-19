@@ -41,14 +41,14 @@ module.exports = async ({ app, browser, ipc, overlayView, ytdlp, ffmpeg }) => {
     // Menu: icons, dividers, shortcuts, one line per item.
     const panel = overlayView.webContents;
     ipc['panel.open']({ name: 'menu' });
-    await until(() => panel.executeJavaScript("document.querySelectorAll('#content .menuitem').length > 5"));
+    await until(() => panel.executeJavaScript("document.querySelectorAll('#content .mi').length > 5"));
     result.menu = await panel.executeJavaScript(`(() => {
-      const items = [...document.querySelectorAll('#content .menuitem')];
+      const items = [...document.querySelectorAll('#content .mi')];
       return {
         items: items.length,
-        withIcon: items.filter((m) => m.querySelector('svg.mi-ic path, svg.mi-ic circle, svg.mi-ic rect')).length,
-        dividers: document.querySelectorAll('#content .msep').length,
-        shortcuts: items.map((m) => (m.querySelector('.mk') || {}).textContent).filter(Boolean),
+        withIcon: items.filter((m) => m.querySelector('svg path')).length,
+        dividers: document.querySelectorAll('#content hr').length,
+        shortcuts: items.map((m) => (m.querySelector('kbd') || {}).textContent).filter(Boolean),
         oneLine: items.every((m) => m.getBoundingClientRect().height < 40),
         // The menu itself (without add-on notices, which scroll) fits a 720p window.
         menuHeight: Math.round(items[items.length - 1].getBoundingClientRect().bottom - items[0].getBoundingClientRect().top),
@@ -62,14 +62,14 @@ module.exports = async ({ app, browser, ipc, overlayView, ytdlp, ffmpeg }) => {
     await sleep(500);
     ipc['panel.open']({ name: 'menu' });
     await sleep(500);
-    result.noticeHasWhatsNew = await panel.executeJavaScript("[...document.querySelectorAll('#content .addon-warn.upd button')].some((b) => /What’s new/.test(b.textContent))");
+    result.noticeHasWhatsNew = await panel.executeJavaScript("[...document.querySelectorAll('#content .upd button')].some((b) => /What’s new/.test(b.textContent))");
     ipc['panel.close'] && ipc['panel.close']();
 
     const id = browser.createTab({ url: 'novadm://settings?section=about' });
     const tab = browser.tabs.get(id);
     await until(() => tab.wc.executeJavaScript("!!document.getElementById('aboutBuild') && document.getElementById('aboutBuild').textContent.length > 0").catch(() => false));
     await tab.wc.executeJavaScript("document.getElementById('aboutCheck').click()");
-    await until(() => tab.wc.executeJavaScript("document.querySelectorAll('#aboutAddons .row').length === 4"), 10000);
+    await until(() => tab.wc.executeJavaScript("document.querySelectorAll('#aboutAddons .set').length === 4"), 10000);
     await sleep(300);
     result.about = await tab.wc.executeJavaScript(`(() => {
       const t = (s) => [...document.querySelectorAll(s)].map((e) => e.textContent.trim());
@@ -78,7 +78,7 @@ module.exports = async ({ app, browser, ipc, overlayView, ytdlp, ffmpeg }) => {
         notesShown: !document.getElementById('aboutNotesRow').hidden,
         notesHeads: t('#aboutNotes h3'),
         notesItems: t('#aboutNotes li'),
-        addons: [...document.querySelectorAll('#aboutAddons .row')].map((r) => ({ name: r.querySelector('b').textContent, info: r.querySelector('span').textContent, status: (r.querySelector('.status') || {}).textContent || '', security: [...r.querySelectorAll('.status')].map((x) => x.textContent).filter((x) => /security problems/.test(x)).join(' ').replace(/^⚠ /, ''), button: (r.querySelector('button') || {}).textContent || '' })),
+        addons: [...document.querySelectorAll('#aboutAddons .set')].map((r) => ({ name: r.querySelector('b').textContent, info: r.querySelector('.help').firstChild.textContent, status: (r.querySelector('.help > span') || {}).textContent || '', security: [...r.querySelectorAll('.help > span')].map((x) => x.textContent).filter((x) => /security problems/.test(x)).join(' ').replace(/^⚠ /, ''), button: (r.querySelector('button') || {}).textContent || '' })),
       };
     })()`);
     await tab.wc.executeJavaScript("document.getElementById('about').scrollIntoView()");
@@ -87,14 +87,14 @@ module.exports = async ({ app, browser, ipc, overlayView, ytdlp, ffmpeg }) => {
 
     const a = Object.fromEntries(result.about.addons.map((x) => [x.name, x]));
     result.checks = {
-      menu: result.menu.items === 14 && result.menu.withIcon === 14 && result.menu.dividers === 4 && result.menu.shortcuts.includes('Ctrl+J') && result.menu.oneLine && result.menu.menuHeight < 560,
+      menu: result.menu.items === 15 && result.menu.withIcon === 15 && result.menu.dividers === 4 && result.menu.shortcuts.includes('Ctrl+J') && result.menu.oneLine && result.menu.menuHeight < 560,
       notice: result.noticeHasWhatsNew,
       notes: result.about.notesShown && result.about.notesHeads.length === 1 && /9\.9\.9/.test(result.about.notesHeads[0]) && result.about.notesItems[0] === 'Something new for the test.',
       ytdlp: a['yt-dlp'] && a['yt-dlp'].button === 'Update',
       security: a['yt-dlp'] && a['yt-dlp'].security === 'Known security problems in 2026.08.19 (OSV.dev): CVE-2026-99999 (high). 2099.01.01 has none: update.'
         // aria2: checked only where it is installed (Linux often has it; the test VM does not).
         && a.aria2 && (a.aria2.security === '' || a.aria2.security === 'No known security problems (NVD).') && /No known security problems \(NVD\)/.test(a.FFmpeg.security || ''),
-      ffmpeg: a.FFmpeg && a.FFmpeg.button === 'Update anyway' && /tested with FFmpeg 9/.test(a.FFmpeg.status),
+      ffmpeg: a.FFmpeg && a.FFmpeg.button === 'Update anyway…' && /tested with FFmpeg 9/.test(a.FFmpeg.status),
       aria2: a.aria2 && !a.aria2.button,
       electron: a['Electron (built into NovaDM)'] && /no longer gets security fixes/.test(a['Electron (built into NovaDM)'].status) && !a['Electron (built into NovaDM)'].button,
     };

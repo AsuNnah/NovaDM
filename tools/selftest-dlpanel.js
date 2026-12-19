@@ -25,14 +25,14 @@ module.exports = async ({ app, downloads, settings, ipc, overlayView }) => {
     ipc['panel.open']({ name: 'downloads' });
     await sleep(1500);
     const wc = overlayView.webContents;
-    const tags = () => wc.executeJavaScript(`[...document.querySelectorAll('.row .tag')].map((t) => t.textContent).join(' | ')`);
+    const tags = () => wc.executeJavaScript(`[...document.querySelectorAll('.dp .note-line')].map((t) => t.textContent).join(' | ')`);
     const a = await tags(); await sleep(1200); const b = await tags();
     result.progressMoves = !!a && a !== b;
-    await wc.executeJavaScript(`(() => { const i = document.querySelector('.foot input'); i.focus(); i.value = 'https://example.com/fi'; })()`);
+    await wc.executeJavaScript(`(() => { const i = document.querySelector('[data-k=paste]'); i.focus(); i.value = 'https://example.com/fi'; })()`);
     const c = await tags(); await sleep(1500); const d = await tags();
-    result.typedKept = (await wc.executeJavaScript(`document.querySelector('.foot input') && document.querySelector('.foot input').value`)) === 'https://example.com/fi';
+    result.typedKept = (await wc.executeJavaScript(`document.querySelector('[data-k=paste]') && document.querySelector('[data-k=paste]').value`)) === 'https://example.com/fi';
     result.heldWhileTyping = c === d;
-    await wc.executeJavaScript(`(() => { const i = document.querySelector('.foot input'); i.value = ''; i.blur(); })()`);
+    await wc.executeJavaScript(`(() => { const i = document.querySelector('[data-k=paste]'); i.value = ''; i.blur(); })()`);
     await sleep(800);
     result.catchesUp = (await tags()) !== d;
     // Closed by a click outside: the press starts in the panel, the release lands elsewhere. Reopened, it must update.

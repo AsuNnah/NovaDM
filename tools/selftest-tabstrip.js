@@ -26,19 +26,19 @@ module.exports = async ({ app, browser, chromeView, overlayView, getWindow }) =>
     const resizeErrors = []; // Chromium's "ResizeObserver loop completed with undelivered notifications" (1.7.7 logged it while tabs opened)
     chromeView.webContents.on('console-message', (e) => { if (/ResizeObserver/.test(e.message)) resizeErrors.push(e.message.slice(0, 60)); });
 
-    c.fewTabsNoButton = await state().then((s) => !s.over && !s.button);
+    c.fewTabsFit = await state().then((s) => !s.over && s.button);
 
-    // A resize that makes the tabs stop fitting, and fit again: the ▾ button is switched on and off by the strip's own
-    // size observer, the case where Chromium logs "ResizeObserver loop completed with undelivered notifications".
+    // A resize that makes the tabs stop fitting, and fit again: the strip follows with its own
+    // size observer (the All tabs button is always there since 1.10.0), the case where Chromium logs "ResizeObserver loop completed with undelivered notifications".
     win.setContentSize(1400, 700); await sleep(700);
     const more = [];
-    for (let i = 0; i < 14; i++) more.push(browser.createTab({ url: 'novadm://newtab', win: 'normal', background: true }));
+    for (let i = 0; i < 10; i++) more.push(browser.createTab({ url: 'novadm://newtab', win: 'normal', background: true }));
     await sleep(1500);
-    c.fitsWhenWide = await state().then((s) => !s.over && !s.button);
+    c.fitsWhenWide = await state().then((s) => !s.over && s.button);
     win.setContentSize(600, 700); await sleep(1000);
     c.overflowsWhenNarrow = await state().then((s) => s.over && s.button);
     win.setContentSize(1400, 700); await sleep(1000);
-    c.fitsAgainWhenWide = await state().then((s) => !s.over && !s.button);
+    c.fitsAgainWhenWide = await state().then((s) => !s.over && s.button);
     for (const id of more) browser.closeTab(id);
     win.setContentSize(1000, 700); await sleep(800);
 
@@ -62,10 +62,10 @@ module.exports = async ({ app, browser, chromeView, overlayView, getWindow }) =>
 
     // The ▾ button opens the list of all tabs; choosing one goes to it and the strip shows it.
     await ui("document.getElementById('tablist').click()"); await sleep(1000);
-    const rows = await overlayView.webContents.executeJavaScript("document.querySelectorAll('.srow').length");
+    const rows = await overlayView.webContents.executeJavaScript("document.querySelectorAll('.sr').length");
     c.listShowsEveryTab = rows === 41;
     const target = browser.order[33];
-    await overlayView.webContents.executeJavaScript("document.querySelectorAll('.srow')[33].dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))");
+    await overlayView.webContents.executeJavaScript("document.querySelectorAll('.sr')[33].dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))");
     await sleep(900);
     const chosen = await state();
     c.choosingATabGoesToIt = browser.activeId === target && chosen.activeVisible;
@@ -73,7 +73,7 @@ module.exports = async ({ app, browser, chromeView, overlayView, getWindow }) =>
     // Back to a few tabs: no button.
     for (const id of ids) browser.closeTab(id);
     await sleep(1200);
-    c.buttonGoneWithFewTabs = await state().then((s) => !s.over && !s.button);
+    c.fewTabsFitAgain = await state().then((s) => !s.over && s.button);
     c.noResizeObserverErrors = resizeErrors.length === 0;
     result.resizeErrors = resizeErrors.length;
 

@@ -1,12 +1,23 @@
 'use strict';
+// Settings: settings.html has the sections and their controls; every control is saved as soon as it changes.
 const bridge = window.novadmInternal;
 const $ = (id) => document.getElementById(id);
 let current = {};
 
 const TOGGLES = ['secureDnsStrict', 'adblock', 'categoryFolders', 'convertTsToMp4', 'pageTitleNames', 'autoResume', 'notifyOnComplete', 'clipboardWatch', 'startWithWindows', 'preventSleep', 'markOfTheWeb', 'torrentAskFiles', 'openTorrentFiles', 'torrentTrackerList', 'apiEnabled', 'magnetHandler', 'extractArchives', 'deleteAfterExtract', 'showBookmarksBar', 'restoreTabs', 'blockThirdPartyCookies', 'httpsUpgrade', 'debounceLinks', 'stripTrackingParams', 'deAmp', 'clearHistoryOnExit', 'clearCookiesOnExit', 'clearCacheOnExit', 'breachCheck', 'phishingCheck', 'updateCheck', 'ytdlpAuto', 'memorySaver'];
 const TEXTS = ['clipboardExtensions', 'proxyServer', 'proxyBypass', 'proxyPac', 'proxyUser', 'afterArgs', 'webhookUrl'];
-const NUMBERS = { connections: [1, 32], maxActive: [1, 10], speedLimitKBps: [0, 1e7], minMediaKB: [0, 1e6], torrentSeedMinutes: [0, 100000], torrentUploadKBps: [0, 1e7], apiPort: [1024, 65535] };
+const NUMBERS = { connections: [1, 32], maxActive: [1, 10], minMediaKB: [0, 1e6], torrentSeedMinutes: [0, 100000], apiPort: [1024, 65535] };
 const SELECTS = ['secureDns', 'popupMode', 'searchEngine', 'downloadTransport', 'proxyMode', 'proxyType', 'closeToTray', 'scanDownloads', 'theme', 'accent', 'uiScale', 'discardTabsAfter', 'fingerprinting', 'securityLevel'];
+
+const LIMITS = ['speedLimitKBps', 'torrentUploadKBps'];
+
+/** A line that says how something stands: '' plain, 'done', 'wait' (not there yet) or 'fail' with their marks, 'warn' for something to look at. */
+function say(el, state, text) {
+  el.className = state === 'warn' ? 'warn' : `st ${state}`;
+  el.innerHTML = state ? mark(state === 'warn' ? 'wait' : state) : '';
+  el.append(make('span', '', esc(text)));
+}
+const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 function flashSaved() {
   const s = $('saved');
@@ -37,15 +48,13 @@ function fillOptions() {
 // REQ-309: the sites forgotten when NovaDM closes, each with a remove button.
 function renderForget() {
   const box = $('forgetList');
-  box.textContent = '';
   const sites = current.forgetSites || [];
-  if (!sites.length) { const e = document.createElement('div'); e.className = 'fempty'; e.textContent = 'No sites yet.'; box.append(e); return; }
+  box.className = sites.length ? 'fs' : 'q';
+  box.textContent = sites.length ? '' : 'No sites';
   for (const site of sites) {
-    const r = document.createElement('div'); r.className = 'frow';
-    const n = document.createElement('span'); n.textContent = site;
-    const x = document.createElement('button'); x.className = 'fx'; x.textContent = '✕'; x.title = 'Stop forgetting ' + site; x.setAttribute('aria-label', 'Remove ' + site);
-    x.onclick = () => save({ forgetSites: sites.filter((s) => s !== site) });
-    r.append(n, x); box.append(r);
+    const chip = make('span', 'frow', `<span>${esc(site)}</span>`);
+    const x = iconButton(`Stop forgetting ${site}`, 'close', 12, () => save({ forgetSites: sites.filter((s) => s !== site) })); x.classList.add('fx');
+    chip.append(x); box.append(chip);
   }
 }
 
@@ -53,30 +62,26 @@ function renderForget() {
 function renderMyFilters(error) {
   const el = $('myFiltersStatus');
   const st = current.myFiltersStatus || { rules: 0, bad: [] };
-  el.className = 'status';
-  if (error) { el.textContent = error; el.classList.add('warn'); return; }
-  const on = `${st.rules} rule${st.rules === 1 ? '' : 's'} on.`;
-  if (!st.bad.length) { el.textContent = on; return; }
-  el.textContent = `${on} Not understood: ${st.bad.map((b) => `line ${b.line}`).join(', ')}${st.more ? ` and ${st.more} more` : ''}.`;
+  if (error) { say(el, 'fail', error); return; }
+  const on = `${st.rules} rule${st.rules === 1 ? '' : 's'} on`;
   el.title = st.bad.map((b) => `${b.line}: ${b.text}`).join('\n');
-  el.classList.add('warn');
+  if (!st.bad.length) { el.className = 'q'; el.textContent = on; return; }
+  say(el, 'warn', `${on}. Not understood: ${st.bad.map((b) => `line ${b.line}`).join(', ')}${st.more ? ` and ${st.more} more` : ''}`);
 }
 
 function renderDns() {
   const st = current.dnsStatus || {};
   const el = $('dnsStatus');
-  el.className = 'status';
-  if (st.mode === 'secure' && st.unreachable) { el.textContent = st.note; el.classList.add('warn'); }
-  else if (st.mode === 'secure') { el.textContent = 'Active: lookups are encrypted.'; el.classList.add('ok'); }
-  else if (st.mode === 'automatic') { el.textContent = st.note || 'Encrypted when possible, normal DNS as fallback.'; el.classList.add('warn'); }
-  else if (st.mode === 'off') { el.textContent = 'Off: using your network’s DNS.'; }
+  if (st.mode === 'secure' && st.unreachable) say(el, 'warn', st.note);
+  else if (st.mode === 'secure') say(el, 'done', 'On. Lookups are encrypted.');
+  else if (st.mode === 'automatic') say(el, 'warn', st.note || 'Encrypted when possible, normal DNS otherwise.');
+  else if (st.mode === 'off') say(el, '', 'Off. Your network’s DNS is used.');
   else {
     // Still testing the DNS servers at startup: show progress and check again shortly.
-    el.textContent = 'Checking…';
+    say(el, '', 'Checking…');
     clearTimeout(renderDns.retry);
     renderDns.retry = setTimeout(async () => { current = await bridge.getSettings(); renderDns(); }, 1000);
   }
-  $('customRow').hidden = current.secureDns !== 'custom';
   $('strictRow').hidden = current.secureDns === 'off';
 }
 
@@ -85,6 +90,8 @@ function render() {
   for (const k of Object.keys(NUMBERS)) if (document.activeElement !== $(k)) $(k).value = current[k];
   for (const k of SELECTS) $(k).value = current[k];
   for (const k of TEXTS) if (document.activeElement !== $(k)) $(k).value = current[k] || '';
+  $('sumFiles').textContent = current.maxActive; $('sumConns').textContent = current.connections; $('sumAll').textContent = current.maxActive * current.connections;
+  for (const k of LIMITS) if (!$(k).contains(document.activeElement)) $(k).replaceChildren(limitPick(current[k] || 0, (v, final) => final && save({ [k]: v }), 190));
   if (document.activeElement !== $('torrentSeedRatio')) $('torrentSeedRatio').value = current.torrentSeedRatio ?? 1;
   $('askEach').checked = !current.skipEditor;
   const pm = current.proxyMode;
@@ -93,7 +100,8 @@ function render() {
   $('proxyPacRow').hidden = pm !== 'pac';
   $('proxyAuthRow').hidden = pm !== 'manual' && pm !== 'pac';
   $('proxyPass').placeholder = current.proxyHasPassword ? 'Password saved' : 'Password';
-  $('afterProgramShow').textContent = current.afterProgram || 'None';
+  $('afterProgramShow').textContent = current.afterProgram || '';
+  $('afterProgramClear').hidden = !current.afterProgram;
   renderRules();
   renderForget();
   if (document.activeElement !== $('myFilters')) $('myFilters').value = current.myFilters || '';
@@ -110,38 +118,15 @@ async function renderExtensions() {
   let data;
   try { data = await bridge.call('extensions.list'); } catch { data = { list: [] }; }
   host.innerHTML = '';
-  if (!data.ready) {
-    const row = document.createElement('div'); row.className = 'row';
-    row.innerHTML = '<div class="lbl"><span>Loading extensions…</span></div>';
-    host.appendChild(row);
-    setTimeout(renderExtensions, 1500);
-    return;
-  }
-  if (!data.list.length) {
-    const row = document.createElement('div'); row.className = 'row';
-    row.innerHTML = '<div class="lbl"><span>No extensions installed.</span></div>';
-    host.appendChild(row);
-    return;
-  }
+  const line = (text) => host.append(make('div', 'set', `<span class="help" style="grid-column:1/-1">${text}</span>`));
+  if (!data.ready) { line('Loading extensions…'); setTimeout(renderExtensions, 1500); return; }
+  if (!data.list.length) { line('No extensions installed.'); return; }
   for (const e of data.list) {
-    const row = document.createElement('div'); row.className = 'row';
-    const lbl = document.createElement('div'); lbl.className = 'lbl';
-    const b = document.createElement('b'); b.textContent = `${e.name} ${e.version ? '· ' + e.version : ''}`;
-    const s = document.createElement('span'); s.textContent = e.description || e.id;
-    lbl.append(b, s);
-    if (e.limited) {
-      const w = document.createElement('span'); w.style.color = 'var(--warn, #e0a030)';
-      w.textContent = "Blocks with Chrome's declarativeNetRequest, which NovaDM can't run: it won't block anything here. NovaDM's own ad blocker (Guard) does that job.";
-      lbl.append(w);
-    }
-    const rm = document.createElement('button'); rm.textContent = 'Remove';
-    rm.onclick = async () => { rm.disabled = true; rm.textContent = 'Removing…'; await bridge.call('extensions.remove', { id: e.id }); renderExtensions(); };
-    if (e.hasOptions) {
-      const op = document.createElement('button'); op.textContent = 'Options';
-      op.onclick = () => bridge.call('extensions.options', { id: e.id });
-      row.append(lbl, op, rm);
-    } else row.append(lbl, rm);
-    host.appendChild(row);
+    const row = make('div', 'set', `<b>${esc(e.name)}${e.version ? ` <span class="q" style="font-weight:400">${esc(e.version)}</span>` : ''}</b><span class="help">${esc(e.description || e.id)}${e.limited ? `<span class="warn">${mark('wait')}<span>It blocks with Chrome’s declarativeNetRequest, which NovaDM can’t run, so it won’t block anything here. Guard does that job.</span></span>` : ''}</span><span class="ctl"></span>`);
+    const rm = button('Remove', 'bare red', '', async () => { rm.disabled = true; rm.textContent = 'Removing…'; await bridge.call('extensions.remove', { id: e.id }); renderExtensions(); });
+    if (e.hasOptions) row.lastChild.append(button('Options', '', '', () => bridge.call('extensions.options', { id: e.id })));
+    row.lastChild.append(rm);
+    host.append(row);
   }
 }
 
@@ -155,6 +140,7 @@ function forThisSystem(doc = document, platform = navigator.platform) {
 async function init() {
   forThisSystem();
   if (!bridge) return;
+  $('myFiltersEdit').onclick = () => { const b = $('myFiltersBox'); b.hidden = !b.hidden; $('myFiltersEdit').setAttribute('aria-expanded', String(!b.hidden)); if (!b.hidden) $('myFilters').focus(); };
   $('openStore').onclick = () => bridge.call('extensions.openStore');
   renderExtensions();
   current = await bridge.getSettings();
@@ -171,7 +157,7 @@ async function init() {
       save({ [k]: v });
     });
   }
-  $('secureDnsCustom').addEventListener('change', () => save({ secureDnsCustom: $('secureDnsCustom').value.trim() }));
+  $('secureDnsCustom').addEventListener('change', () => save({ secureDnsCustom: $('secureDnsCustom').value.trim(), ...($('secureDnsCustom').value.trim() ? { secureDns: 'custom' } : {}) }));
   for (const k of TEXTS) $(k).addEventListener('change', () => save({ [k]: $(k).value.trim() }));
   $('askEach').addEventListener('change', () => save({ skipEditor: !$('askEach').checked }));
   $('proxyPass').addEventListener('change', async () => {
@@ -181,92 +167,94 @@ async function init() {
     current = await bridge.getSettings(); render(); flashSaved();
   });
   $('chooseDir').addEventListener('click', async () => { current = await bridge.chooseDownloadDir(); render(); });
-  initFfmpeg();
-  initAria2();
+  initAddon('ff', 'ffmpeg', 'ffmpeg', true);
+  initAddon('a2', 'aria2', 'torrents', false);
   initProfiles();
   initRules();
   initIntegration();
-  initYtdlp();
+  initAddon('yt', 'ytdlp', 'ytdlp', true);
   initSiteExtensions();
   initSearch();
+  for (const b of document.querySelectorAll('.more')) b.onclick = () => { const t = b.nextElementSibling; t.hidden = !t.hidden; b.textContent = t.hidden ? 'More' : 'Less'; b.setAttribute('aria-expanded', String(!t.hidden)); };
 }
 
-// An add-on that isn't installed: say so, and what doesn't work without it.
-function notInstalled(el, what) {
-  el.textContent = `\u26a0 Not installed: ${what}`;
-  el.classList.add('warn');
+// ---- sections and search ----
+const SECTIONS = [...document.querySelectorAll('.pane > section')].map((s) => s.id);
+const ALIAS = { addons: 'add-ons', network: 'country-profiles' }; // the names before 1.10.0, still used inside NovaDM
+function showSection(id, push) {
+  id = ALIAS[id] || id;
+  if (!SECTIONS.includes(id)) id = SECTIONS[0];
+  if (push) history.pushState(null, '', ownUrl('settings.html', id)); else if (sectionInUrl() !== id) history.replaceState(null, '', ownUrl('settings.html', id));
+  $('settingsSearch').value = '';
+  for (const e of document.querySelectorAll('.nomatch, .found')) e.classList.remove('nomatch', 'found');
+  $('noMatch').hidden = true;
+  for (const s of SECTIONS) $(s).hidden = s !== id;
+  for (const b of document.querySelectorAll('.si')) { const on = b.dataset.section === id; b.classList.toggle('on', on); if (on) { b.setAttribute('aria-current', 'page'); b.scrollIntoView({ block: 'nearest' }); } else b.removeAttribute('aria-current'); }
+  document.querySelector('.pane').scrollTop = 0;
 }
+function sectionInUrl() { return new URLSearchParams(location.search).get('section'); }
+for (const b of document.querySelectorAll('.si')) b.onclick = () => showSection(b.dataset.section, true);
+document.querySelector('.side').addEventListener('keydown', (e) => { if (/^(Arrow(Up|Down)|Home|End)$/.test(e.key) && e.target.matches('.si')) setTimeout(() => document.activeElement.click(), 0); });
+arrowKeys(document.querySelector('.side'), '.si');
+window.addEventListener('popstate', () => showSection(sectionInUrl()));
+showSection(sectionInUrl());
 
-// ---- Search: hide the settings whose text (label, help, choices) doesn't match ----
+// Every setting whose words (label, help, choices) match, whatever section it is in.
 function initSearch() {
   const box = $('settingsSearch');
   box.addEventListener('input', () => {
     const q = box.value.trim().toLowerCase();
-    let shown = 0;
-    for (const card of document.querySelectorAll('.card')) {
-      const head = card.previousElementSibling && card.previousElementSibling.tagName === 'H2' ? card.previousElementSibling : null;
-      const headHit = !!q && !!head && head.textContent.toLowerCase().includes(q);
-      let any = false;
-      for (const row of card.querySelectorAll(':scope > .row')) {
-        const hit = !q || headHit || row.textContent.toLowerCase().includes(q);
-        row.classList.toggle('nomatch', !hit);
-        if (hit && !row.hidden) any = true;
+    if (!q) return showSection(sectionInUrl());
+    let any = false;
+    const hit = (e) => e.textContent.toLowerCase().includes(q);
+    for (const id of SECTIONS) {
+      const s = $(id); const whole = hit(s.querySelector('h1')); let found = false;
+      for (const card of s.querySelectorAll('.card')) {
+        const head = card.previousElementSibling; const all = whole || (head && head.tagName === 'H3' && hit(head)); let some = false;
+        for (const row of card.querySelectorAll('.set, .add, .rule, .sum3')) { const on = all || hit(row); row.classList.toggle('nomatch', !on); if (on && !row.hidden) some = true; }
+        card.classList.toggle('nomatch', !some);
+        for (let h = head; h && h.matches('h3, p'); h = h.previousElementSibling) { h.classList.toggle('nomatch', !some); if (h.tagName === 'H3') break; }
+        found = found || some;
       }
-      card.classList.toggle('nomatch', !any);
-      if (head) head.classList.toggle('nomatch', !any);
-      if (any) shown++;
+      s.hidden = !found; s.classList.toggle('found', found); any = any || found;
     }
-    $('noMatch').hidden = shown > 0;
+    for (const b of document.querySelectorAll('.si')) b.classList.remove('on');
+    $('noMatch').hidden = any;
   });
+  box.addEventListener('keydown', (e) => { if (e.key === 'Escape' && box.value) { box.value = ''; showSection(sectionInUrl()); } });
 }
 
-// ---- FFmpeg (Add-ons) ----
-function renderFfmpeg(st) {
-  const el = $('ffStatus');
-  el.className = 'status';
-  if (st.installed) {
-    el.textContent = `FFmpeg ${st.version} is ready` + (st.custom ? ` (${st.path})` : '');
-    el.classList.add('ok');
-  } else if (st.installing) { el.textContent = 'Installing…'; return; } else notInstalled(el, 'joining WebM / plain MP4 picture and sound, saving sound only, and repairing videos don\u2019t work yet.');
-  $('ffInstall').hidden = !!st.installed && !st.custom;
-  $('ffInstall').textContent = st.installed ? 'Install NovaDM\'s copy' : 'Install';
-  $('ffRemove').hidden = !st.installed;
-  showGoBack($('ffBack'), st);
-}
-
-// TD-012: after an update, the copy it replaced is kept; this button puts it back (a broken new build has a way back).
-function showGoBack(btn, st) {
-  btn.hidden = st.previous == null || !!st.custom;
-  btn.textContent = st.previous ? `Go back to ${st.previous}` : 'Go back to the earlier copy';
-}
-async function goBack(name, statusEl, render) {
-  try { render(await bridge.call(`${name}.restore`)); } catch (e) { statusEl.textContent = `Could not go back: ${e.message}`; statusEl.className = 'status warn'; }
-}
-
-async function initFfmpeg() {
-  const refresh = async () => { try { renderFfmpeg(await bridge.call('ffmpeg.status')); } catch {} };
-  const phaseText = { checking: 'Finding the newest build…', downloading: 'Downloading…', verifying: 'Checking the download…', unpacking: 'Unpacking…' };
-  bridge.on('ffmpeg', (p) => {
-    const el = $('ffStatus');
-    const bar = $('ffBar');
-    if (p.phase === 'error') { el.textContent = p.error; el.className = 'status warn'; bar.hidden = true; return; }
-    if (p.phase === 'done') { bar.hidden = true; refresh(); return; }
-    el.textContent = phaseText[p.phase] || p.phase;
-    if (p.phase === 'downloading' && p.size > 0) {
-      bar.hidden = false;
-      bar.firstElementChild.style.width = Math.round((p.received / p.size) * 100) + '%';
-      el.textContent = `Downloading… ${Math.round(p.received / 1048576)} of ${Math.round(p.size / 1048576)} MB`;
-    }
-  });
-  $('ffInstall').onclick = async () => {
-    $('ffInstall').disabled = true;
-    const r = await bridge.call('ffmpeg.install');
-    $('ffInstall').disabled = false;
-    if (r && r.ok) renderFfmpeg(r.status);
+// ---- add-ons: aria2, FFmpeg and yt-dlp, each with its state, Install, Use my own…, Go back and Remove ----
+const PHASES = { checking: 'Finding the newest', downloading: 'Downloading', verifying: 'Checking it', unpacking: 'Unpacking' };
+function initAddon(key, event, api, back) {
+  const el = $(`${key}Status`); const bar = $(`${key}Bar`); const b = (name) => $(`${key}${name}`);
+  const render = (st) => {
+    const where = st.custom ? `, your own: ${st.path}` : st.system ? ', from the system' : '';
+    if (st.installed) say(el, 'done', `Ready, ${st.version || ''}${where}`);
+    else if (st.installing) return say(el, '', 'Installing…');
+    else say(el, 'wait', st.systemOnly ? 'Not installed: sudo apt install aria2' : 'Not installed');
+    // Linux: aria2 comes with the system (a .deb dependency), so there is nothing to install or remove here.
+    b('Install').hidden = !!st.systemOnly || (!!st.installed && !st.custom);
+    b('Install').textContent = st.installed ? 'Install NovaDM’s copy' : 'Install';
+    b('Install').classList.toggle('pri', !st.installed);
+    b('Remove').hidden = !st.installed || !!st.system;
+    if (!back) return;
+    // TD-012: after an update, the copy it replaced is kept; this button puts it back (a broken new build has a way back).
+    b('Back').hidden = st.previous == null || !!st.custom;
+    b('Back').textContent = st.previous ? `Go back to ${st.previous}` : 'Go back to the earlier copy';
   };
-  $('ffChoose').onclick = async () => renderFfmpeg(await bridge.call('ffmpeg.choose'));
-  $('ffRemove').onclick = async () => renderFfmpeg(await bridge.call('ffmpeg.uninstall'));
-  $('ffBack').onclick = () => goBack('ffmpeg', $('ffStatus'), renderFfmpeg);
+  const refresh = async () => { try { render(await bridge.call(`${api}.status`)); } catch {} };
+  bridge.on(event, (p) => {
+    bar.hidden = !(p.phase === 'downloading' && p.size > 0);
+    if (p.phase === 'error') return say(el, 'fail', p.error);
+    if (p.phase === 'done') return refresh();
+    say(el, '', `${PHASES[p.phase] || p.phase}…`);
+    if (!bar.hidden) { bar.firstElementChild.style.setProperty('--p', `${Math.round((p.received / p.size) * 100)}%`); el.lastChild.textContent = `${Math.round(p.received / 1048576)} of ${Math.round(p.size / 1048576)} MB`; }
+  });
+  b('Install').onclick = async () => { b('Install').disabled = true; const r = await bridge.call(`${api}.install`); b('Install').disabled = false; if (r && r.ok) render(r.status); };
+  b('Choose').onclick = async () => render(await bridge.call(`${api}.choose`));
+  b('Remove').onclick = async () => render(await bridge.call(`${api}.uninstall`));
+  if (back) b('Back').onclick = async () => { try { render(await bridge.call(`${api}.restore`)); } catch (e) { say(el, 'fail', `Could not go back: ${e.message}`); } };
   refresh();
 }
 
@@ -277,12 +265,10 @@ function renderRules() {
   if (!list || list.contains(document.activeElement)) return;
   list.innerHTML = '';
   (current.categoryRules || []).forEach((r, i) => {
-    const row = document.createElement('div');
-    row.className = 'row';
-    row.innerHTML = `<div class="mini"><select data-k="by"><option value="type">File type</option><option value="site">Site</option><option value="text">Address contains</option></select>
-      <input type="text" data-k="value" placeholder="e.g. psd ai" spellcheck="false"> <span>→</span>
-      <select data-k="category">${Object.entries(CAT_NAMES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
-      <input type="text" data-k="folder" placeholder="Folder (optional)" spellcheck="false"><button data-a="pick">…</button><button data-a="del">Remove</button></div>`;
+    const row = make('div', 'rule', `<select class="inp" data-k="by" aria-label="Rule for"><option value="type">File type</option><option value="site">Site</option><option value="text">Address contains</option></select>
+      <input class="inp" type="text" data-k="value" placeholder="For example psd ai" spellcheck="false" aria-label="What to match" style="width:170px"><label class="q" style="align-self:center">goes to</label>
+      <select class="inp" data-k="category" aria-label="Category">${Object.entries(CAT_NAMES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>
+      <input class="inp" type="text" data-k="folder" placeholder="Folder (optional)" spellcheck="false" aria-label="Folder" style="width:170px"><button class="btn" data-a="pick">Choose…</button><span class="r-end"><button class="btn bare red" data-a="del">Remove</button></span>`);
     for (const el of row.querySelectorAll('[data-k]')) el.value = r[el.dataset.k] || (el.dataset.k === 'category' ? 'other' : '');
     row.addEventListener('change', () => saveRules());
     row.querySelector('[data-a="pick"]').onclick = async () => { const f = await bridge.settingsOp('chooseFolder'); if (f && f.folder) { row.querySelector('[data-k="folder"]').value = f.folder; saveRules(); } };
@@ -293,15 +279,8 @@ function renderRules() {
   if (sites.contains(document.activeElement)) return;
   sites.innerHTML = '';
   (current.siteSettings || []).forEach((s) => {
-    const row = document.createElement('div');
-    row.className = 'row';
-    row.innerHTML = `<div class="mini capped"><label>Site<input type="text" data-k="site" placeholder="example.com" spellcheck="false"></label>
-      <label>Connections<input type="number" data-k="connections" min="0" max="32" title="0 = the general setting"></label>
-      <label>Limit KB/s<input type="number" data-k="speedLimitKBps" min="0" step="50" title="0 = no limit"></label>
-      <label>Browser name<input type="text" data-k="userAgent" placeholder="Optional" spellcheck="false"></label>
-      <label>Sign-in<input type="text" data-k="user" placeholder="User name" spellcheck="false"></label>
-      <label>Password<input type="password" data-p="1" placeholder="${s.hasPassword ? 'Saved' : 'None'}"></label>
-      <button data-a="del">Remove</button></div>`;
+    const input = (label, attrs, width) => `<label>${label}<input class="inp" spellcheck="false" style="width:${width}px" ${attrs}></label>`;
+    const row = make('div', 'rule', `${input('Site', 'type="text" data-k="site" placeholder="example.com"', 160)}${input('Connections', 'type="number" data-k="connections" min="0" max="32" title="0: as in Settings, Downloads"', 84)}${input('Limit, KB/s', 'type="number" data-k="speedLimitKBps" min="0" step="50" title="0: no limit"', 84)}${input('Browser name', 'type="text" data-k="userAgent" placeholder="Optional"', 130)}${input('User name', 'type="text" data-k="user" placeholder="None"', 110)}${input('Password', `type="password" data-p="1" placeholder="${s.hasPassword ? 'Saved' : 'None'}"`, 100)}<span class="r-end"><button class="btn bare red" data-a="del">Remove</button></span>`);
     for (const el of row.querySelectorAll('[data-k]')) el.value = s[el.dataset.k] ?? (el.type === 'number' ? 0 : '');
     row.addEventListener('change', async (e) => {
       if (e.target.dataset.p) { await saveSites(); await bridge.settingsOp('sitePassword', { site: row.querySelector('[data-k="site"]').value.trim(), password: e.target.value }); e.target.value = ''; current = await bridge.getSettings(); renderRules(); flashSaved(); return; }
@@ -312,7 +291,7 @@ function renderRules() {
   });
 }
 function rowsOf(id) {
-  return [...$(id).querySelectorAll('.row')].map((row) => {
+  return [...$(id).querySelectorAll('.rule')].map((row) => {
     const o = {};
     for (const el of row.querySelectorAll('[data-k]')) o[el.dataset.k] = el.type === 'number' ? Number(el.value) || 0 : el.value.trim();
     return o;
@@ -339,13 +318,9 @@ function initRules() {
 // ---- site extensions ----
 function renderSiteExtensions(list) {
   const host = $('seList');
-  host.innerHTML = '';
+  host.innerHTML = list && list.length ? '' : '<div class="set"><span class="help" style="grid-column:1/-1">None yet.</span></div>';
   for (const e of list || []) {
-    const row = document.createElement('div');
-    row.className = 'row';
-    row.innerHTML = `<div class="lbl"><b></b><span></span></div><label class="sw"><input type="checkbox"><i></i></label><button>Remove</button>`;
-    row.querySelector('b').textContent = `${e.name} ${e.version}`;
-    row.querySelector('span').textContent = (e.description ? e.description + ' · ' : '') + 'Reads: ' + e.matches.join(', ');
+    const row = make('div', 'set', `<b>${esc(e.name)} <span class="q" style="font-weight:400">${esc(e.version)}</span></b><span class="help">${e.description ? `${esc(e.description)} ` : ''}Reads ${esc(e.matches.join(', '))}</span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" aria-label="${esc(e.name)}"></label><button class="btn bare red">Remove</button></span>`);
     const cb = row.querySelector('input');
     cb.checked = e.enabled;
     cb.onchange = async () => renderSiteExtensions(await bridge.call('siteext.setEnabled', { id: e.id, enabled: cb.checked }));
@@ -362,43 +337,14 @@ async function initSiteExtensions() {
   refresh();
 }
 
-// ---- yt-dlp (Add-ons) ----
-function initYtdlp() {
-  const render = (st) => {
-    const el = $('ytStatus');
-    el.className = 'status';
-    if (st.installed) { el.textContent = `yt-dlp ${st.version} is ready` + (st.custom ? ` (${st.path})` : ''); el.classList.add('ok'); }
-    else if (st.installing) el.textContent = 'Installing…';
-    else notInstalled(el, '\u201cFind with yt-dlp\u201d in the media panel doesn\u2019t work yet.');
-    $('ytInstall').hidden = !!st.installed && !st.custom;
-    $('ytInstall').textContent = st.installed ? 'Install NovaDM\'s copy' : 'Install';
-    $('ytRemove').hidden = !st.installed;
-    showGoBack($('ytBack'), st);
-  };
-  const refresh = async () => { try { render(await bridge.call('ytdlp.status')); } catch {} };
-  bridge.on('ytdlp', (p) => {
-    const el = $('ytStatus'); const bar = $('ytBar');
-    if (p.phase === 'error') { el.textContent = p.error; el.className = 'status warn'; bar.hidden = true; return; }
-    if (p.phase === 'done') { bar.hidden = true; refresh(); return; }
-    el.textContent = { checking: 'Reading the release…', downloading: 'Downloading…', verifying: 'Checking the download…' }[p.phase] || p.phase;
-    if (p.phase === 'downloading' && p.size > 0) { bar.hidden = false; bar.firstElementChild.style.width = Math.round((p.received / p.size) * 100) + '%'; }
-  });
-  $('ytInstall').onclick = async () => { $('ytInstall').disabled = true; const r = await bridge.call('ytdlp.install'); $('ytInstall').disabled = false; if (r && r.ok) render(r.status); };
-  $('ytChoose').onclick = async () => render(await bridge.call('ytdlp.choose'));
-  $('ytRemove').onclick = async () => render(await bridge.call('ytdlp.uninstall'));
-  $('ytBack').onclick = () => goBack('ytdlp', $('ytStatus'), render);
-  refresh();
-}
-
 // ---- other browsers and apps (local API) ----
 async function renderIntegration() {
   let st;
   try { st = await bridge.call('integration.status'); } catch { return; }
   const el = $('apiStatus');
-  el.className = 'status';
-  if (!st.enabled) el.textContent = 'Off.';
-  else if (st.running) { el.textContent = `On: http://127.0.0.1:${st.port}`; el.classList.add('ok'); }
-  else { el.textContent = st.error || 'Starting…'; el.classList.add('warn'); }
+  if (!st.enabled) el.textContent = '';
+  else if (st.running) say(el, 'done', `On, at http://127.0.0.1:${st.port}`);
+  else say(el, st.error ? 'fail' : '', st.error || 'Starting…');
   $('apiKeyRow').hidden = !st.enabled;
   $('apiPortRow').hidden = !st.enabled;
   $('apiKey').textContent = st.key || '';
@@ -411,48 +357,20 @@ function initIntegration() {
   renderIntegration();
 }
 
-// ---- aria2 (Add-ons) ----
-async function initAria2() {
-  const render = (st) => {
-    const el = $('a2Status');
-    el.className = 'status';
-    if (st.installed) { el.textContent = `aria2 ${st.version || ''} is ready` + (st.custom ? ` (${st.path})` : st.system ? ' (from the system)' : ''); el.classList.add('ok'); }
-    else if (st.installing) el.textContent = 'Installing…';
-    else notInstalled(el, st.systemOnly ? 'install the aria2 package: sudo apt install aria2' : 'torrents and magnet links can\u2019t be downloaded yet.');
-    // Linux: aria2 comes with the system (a .deb dependency), so there is nothing to install or remove here.
-    $('a2Install').hidden = !!st.systemOnly || (!!st.installed && !st.custom);
-    $('a2Remove').hidden = !st.installed || !!st.system;
-  };
-  const refresh = async () => { try { render(await bridge.call('torrents.status')); } catch {} };
-  bridge.on('aria2', (p) => {
-    const el = $('a2Status');
-    const bar = $('a2Bar');
-    if (p.phase === 'error') { el.textContent = p.error; el.className = 'status warn'; bar.hidden = true; return; }
-    if (p.phase === 'done') { bar.hidden = true; refresh(); return; }
-    el.textContent = { downloading: 'Downloading…', verifying: 'Checking the download…', unpacking: 'Unpacking…' }[p.phase] || p.phase;
-    if (p.phase === 'downloading' && p.size > 0) { bar.hidden = false; bar.firstElementChild.style.width = Math.round((p.received / p.size) * 100) + '%'; }
-  });
-  $('a2Install').onclick = async () => { $('a2Install').disabled = true; const r = await bridge.call('torrents.install'); $('a2Install').disabled = false; if (r && r.ok) render(r.status); };
-  $('a2Choose').onclick = async () => render(await bridge.call('torrents.choose'));
-  $('a2Remove').onclick = async () => render(await bridge.call('torrents.uninstall'));
-  refresh();
-}
-
 // ---- about ----
 async function initAbout() {
   const render = (a, checked) => {
-    $('aboutVersion').textContent = `NovaDM ${a.version}`;
-    $('aboutBuild').textContent = `${a.install === 'installed' ? 'Installed' : a.install === 'portable' ? 'Portable' : 'Run from source'} · Electron ${a.electron} · Chromium ${a.chromium}`;
+    $('aboutVersion').textContent = a.version;
+    $('aboutBuild').textContent = `${a.install === 'installed' ? 'Installed' : a.install === 'portable' ? 'Portable' : 'Run from source'}. Electron ${a.electron}, Chromium ${a.chromium}`;
     const u = a.update;
     const el = $('aboutUpdate');
-    el.className = 'status';
-    if (u && u.phase === 'ready') { el.textContent = `NovaDM ${u.version} is ready. Restart to finish updating.`; el.classList.add('ok'); }
-    else if (u && u.phase === 'downloading') el.textContent = `Downloading NovaDM ${u.version}… ${u.percent || 0}%`;
-    else if (u && u.phase === 'error') { el.textContent = `Couldn’t download NovaDM ${u.version}: ${u.error || ''}`; el.classList.add('warn'); }
-    else if (u) { el.textContent = `NovaDM ${u.version} is available.`; el.classList.add('warn'); }
-    else if (checked === false) { el.textContent = 'Couldn’t reach GitHub. Try again later.'; el.classList.add('warn'); }
-    else if (checked) { el.textContent = 'You have the latest version.'; el.classList.add('ok'); }
-    else el.textContent = a.auto ? 'Updates install by themselves.' : 'New versions show on the menu button.';
+    if (u && u.phase === 'ready') say(el, 'done', `NovaDM ${u.version} is ready. Restart to finish updating.`);
+    else if (u && u.phase === 'downloading') say(el, 'run', `Downloading NovaDM ${u.version}, ${u.percent || 0}%`);
+    else if (u && u.phase === 'error') say(el, 'fail', `Couldn’t download NovaDM ${u.version}: ${u.error || ''}`);
+    else if (u) say(el, 'wait', `NovaDM ${u.version} is available.`);
+    else if (checked === false) say(el, 'fail', 'Couldn’t reach GitHub. Try again later.');
+    else if (checked) say(el, 'done', 'You have the latest version.');
+    else el.textContent = a.auto ? 'Updates install by themselves. When one is ready, Restart to update appears here.' : 'A new version shows on the menu button, with a link to download it.';
     $('aboutInstall').hidden = !(u && u.phase === 'ready');
     renderNotes(a.notes);
     if (a.addons) renderAddons(a.addons);
@@ -464,7 +382,7 @@ async function initAbout() {
     box.textContent = '';
     $('aboutNotesRow').hidden = !(list && list.length);
     for (const r of list || []) {
-      box.append(node('h3', `What's new in NovaDM ${r.version}`));
+      box.append(node('h3', `NovaDM ${r.version}`));
       for (const s of r.sections) {
         if (s.title) box.append(node('h4', s.title));
         const ul = node('ul');
@@ -477,45 +395,40 @@ async function initAbout() {
   const renderAddons = (list) => {
     const box = $('aboutAddons');
     box.textContent = '';
+    $('aboutAddonsRow').hidden = !list.length;
     for (const a of list) {
-      const row = node('div', '', 'row');
-      const lbl = node('div', '', 'lbl');
-      lbl.append(node('b', a.name));
-      lbl.append(node('span', a.error ? `Couldn’t check: ${a.error}`
-        : `${a.installed ? `Installed: ${a.installed}` : 'Not installed'}${a.latest ? ` · Newest: ${a.latest}` : ''}`));
+      const help = node('span', '', 'help');
+      const line = (state, text) => { const e = make('span'); say(e, state, text); help.append(e); };
+      help.append(a.error ? `Couldn’t check: ${a.error}` : `${a.installed ? `Installed: ${a.installed}` : 'Not installed'}${a.latest ? `. Newest: ${a.latest}` : ''}`);
       const msg = a.warn || a.note || (a.update ? 'Update available.' : a.installed && !a.error ? 'Up to date.' : '');
-      if (msg) lbl.append(node('div', (a.warn ? '⚠ ' : '') + msg, `status${a.warn ? ' warn' : a.update || a.note ? '' : ' ok'}`));
+      if (msg) line(a.warn ? 'warn' : a.update || a.note ? '' : 'done', msg);
       // Known security problems (addon-vulns.js): the installed version and the newest one.
       const sec = a.security;
       if (sec && a.installed) {
-        const list = (l) => l.slice(0, 4).map((v) => v.id + (v.severity ? ` (${v.severity.toLowerCase()})` : '')).join(', ') + (l.length > 4 ? ` and ${l.length - 4} more` : '');
-        let text = '';
-        let bad = false;
-        if (sec.error) text = `Couldn’t look up known security problems (${sec.source}): ${sec.error}`;
+        const few = (l) => l.slice(0, 4).map((v) => v.id + (v.severity ? ` (${v.severity.toLowerCase()})` : '')).join(', ') + (l.length > 4 ? ` and ${l.length - 4} more` : '');
+        let text = ''; let state = 'done';
+        if (sec.error) { state = ''; text = `Couldn’t look up known security problems (${sec.source}): ${sec.error}`; }
         else if (sec.installed && sec.installed.length) {
-          bad = true;
+          state = 'fail';
           const after = sec.latest ? (sec.latest.length ? ` ${a.latest} still has ${sec.latest.length}.` : ` ${a.latest} has none: update.`) : '';
-          text = `⚠ Known security problems in ${a.installed} (${sec.source}): ${list(sec.installed)}.${after}`;
+          text = `Known security problems in ${a.installed} (${sec.source}): ${few(sec.installed)}.${after}`;
         } else if (sec.latest && sec.latest.length) {
-          bad = true;
-          text = `No known security problems in ${a.installed}. ⚠ The newest, ${a.latest}, has ${sec.latest.length} (${list(sec.latest)}): better to wait for a fix.`;
+          state = 'warn';
+          text = `No known security problems in ${a.installed}. The newest, ${a.latest}, has ${sec.latest.length} (${few(sec.latest)}): better to wait for a fix.`;
         } else if (sec.installed) text = `No known security problems (${sec.source}).`;
-        if (text && sec.note) text += ` ${sec.note}`;
-        if (text) lbl.append(node('div', text, `status${bad ? ' warn' : sec.error ? '' : ' ok'}`));
+        if (text) line(state, sec.note ? `${text} ${sec.note}` : text);
       }
-      row.append(lbl);
+      const row = make('div', 'set', `<b>${esc(a.name)}</b>`); const ctl = node('span', '', 'ctl');
+      row.append(help, ctl);
       if (a.action) {
-        const acts = node('div', '', 'ffacts');
-        const btn = node('button', a.warn ? 'Update anyway' : 'Update');
-        btn.onclick = async () => {
-          if (a.warn && !confirm(`${a.warn}\n\nUpdate ${a.name} to ${a.latest} anyway?`)) return;
+        const update = async () => {
           btn.disabled = true; btn.textContent = 'Updating…';
           const r = await bridge.call(a.action, a.args || {}).catch((e) => ({ ok: false, error: e.message }));
           btn.textContent = r && r.ok ? 'Updated' : 'Failed';
           if (r && r.ok) $('aboutCheck').click(); // show the new versions
         };
-        acts.append(btn);
-        row.append(acts);
+        const btn = button(a.warn ? 'Update anyway…' : 'Update', '', '', () => (a.warn ? void dialogBox(`Update ${esc(a.name)} to ${esc(a.latest)} anyway?`, esc(a.warn), [['Cancel', 'pri'], ['Update anyway', '', () => { update(); }]]) : update()));
+        ctl.append(btn);
       }
       box.append(row);
     }
@@ -525,18 +438,19 @@ async function initAbout() {
   render(info);
   $('aboutCheck').onclick = async () => {
     $('aboutCheck').disabled = true;
-    $('aboutUpdate').textContent = 'Checking…';
-    $('aboutAddons').textContent = '';
+    say($('aboutUpdate'), '', 'Checking…');
     try { const r = await bridge.call('about.check'); render(r, r.checked); } finally { $('aboutCheck').disabled = false; }
   };
   $('aboutInstall').onclick = () => bridge.call('update.install');
+  $('aboutKeys').onclick = () => bridge.call('about.keys');
+  $('aboutReport').onclick = () => bridge.call('about.report');
+  $('aboutLicence').onclick = () => bridge.navigate('https://github.com/AsuNnah/NovaDM/blob/main/LICENSE');
+  $('aboutSource').onclick = () => bridge.navigate('https://github.com/AsuNnah/NovaDM');
   $('aboutReleases').onclick = () => bridge.navigate('https://github.com/AsuNnah/NovaDM/releases');
 }
 
-// novadm://settings?section=addons (add-on warning) or ?section=about (menu); scrolled to once the
-// sections above it have filled in, so it doesn't move away.
-const section = $(new URLSearchParams(location.search).get('section') || '-');
-Promise.allSettled([init(), initAbout()]).then(() => { if (section) setTimeout(() => section.scrollIntoView(), 100); });
+init();
+initAbout();
 
 // ---- Country profiles (1.8.1, REQ-312) ----
 let editing = null; // the profile being edited (a copy), or null
@@ -544,15 +458,9 @@ function renderProfiles() {
   const list = $('profileList');
   list.textContent = '';
   for (const p of current.proxyProfiles || []) {
-    const row = document.createElement('div'); row.className = 'row';
-    const lbl = document.createElement('div'); lbl.className = 'lbl';
-    const b = document.createElement('b'); b.textContent = p.country ? `${p.name} · ${p.country}` : p.name;
-    const s = document.createElement('span'); s.textContent = `${p.type.toUpperCase()} ${p.server} · ${p.timeZone} · ${p.lang}${p.id === current.proxyProfile ? ' · in use' : ''}`;
-    lbl.append(b, s);
-    const edit = document.createElement('button'); edit.textContent = 'Edit'; edit.onclick = () => openProfile(p);
-    const del = document.createElement('button'); del.textContent = 'Delete';
-    del.onclick = () => save({ proxyProfiles: (current.proxyProfiles || []).filter((x) => x.id !== p.id) });
-    row.append(lbl, edit, del);
+    const using = p.id === current.proxyProfile;
+    const row = make('div', 'set', `<b>${esc(p.country ? `${p.name}, ${p.country}` : p.name)}</b><span class="help">${esc(p.type.toUpperCase())} ${esc(p.server)}, ${esc(p.timeZone)}, ${esc(p.lang)}${using ? `<span class="st done">${mark('done')}In use</span>` : ''}</span><span class="ctl"></span>`);
+    row.lastChild.append(button('Edit', '', '', () => openProfile(p)), button('Delete', 'bare red', '', () => save({ proxyProfiles: (current.proxyProfiles || []).filter((x) => x.id !== p.id) })));
     list.append(row);
   }
 }

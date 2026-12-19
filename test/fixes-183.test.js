@@ -66,8 +66,8 @@ test('AU-07: an app link is asked and remembered per link type; risky types are 
   const store = { sitePermissions: { 'https://meet.example': { 'openExternal:zoommtg': 'granted', openExternal: 'granted' } } };
   const asked = [];
   const b = { settings: { get: (k) => store[k], set: (p) => Object.assign(store, p) }, privatePermissions: {}, emit: (ev, info) => { if (ev === 'permission-ask') asked.push(info); } };
-  b.getStoredPermission = Browser.prototype.getStoredPermission;
-  const tab = { id: 1, url: 'https://meet.example/room', incognito: false };
+  b.getStoredPermission = Browser.prototype.getStoredPermission; b.kindOf = Browser.prototype.kindOf;
+  const tab = { id: 1, win: 'w2', url: 'https://meet.example/room', incognito: false };
   const ask = (url) => { let r; Browser.prototype.handlePermission.call(b, tab, 'openExternal', { externalURL: url, requestingUrl: tab.url }, (v) => { r = v; }); return r; };
   assert.strictEqual(ask('zoommtg://zoom.us/join?x=1'), true, 'the type that was allowed');
   assert.strictEqual(ask('ms-msdt:/id PCWDiagnostic'), false, 'risky: refused');
@@ -75,6 +75,7 @@ test('AU-07: an app link is asked and remembered per link type; risky types are 
   assert.strictEqual(asked.length, 0, 'risky types are never offered');
   assert.strictEqual(ask('msteams:/l/meetup'), undefined, 'another type is asked, an old blanket allow no longer counts');
   assert.deepStrictEqual([asked[0].permission, asked[0].scheme], ['openExternal:msteams', 'msteams']);
+  assert.strictEqual(asked[0].win, 'w2', 'the question goes to the window of the tab that asks');
 });
 
 test('AU-08: a backup brings preferences, protections only when stricter, and never routing, folders or permissions', () => {

@@ -78,18 +78,18 @@ module.exports = async ({ app, browser, downloads, settings }) => {
     await new Promise((r) => (tab.wc.isLoading() ? tab.wc.once('did-finish-load', r) : r()));
     await sleep(1500);
     fs.writeFileSync(path.join(os.tmpdir(), 'novadm-dlpage.png'), (await tab.wc.capturePage()).toPNG());
-    result.page = await tab.wc.executeJavaScript(`({ rows: document.querySelectorAll('.row').length, tabs: [...document.querySelectorAll('#tabs .tab')].map(b => b.textContent), statuses: [...document.querySelectorAll('.row .status')].map(s => s.textContent) })`);
+    result.page = await tab.wc.executeJavaScript(`({ rows: document.querySelectorAll('#list .r').length, tabs: [...document.querySelectorAll('#nav .si')].map(b => b.textContent), statuses: [...document.querySelectorAll('#list .r .nm small')].map(s => s.textContent) })`);
 
     // Properties of the finished photo, with MD5.
-    await tab.wc.executeJavaScript(`showProperties(${JSON.stringify(photo.id)})`);
+    await tab.wc.executeJavaScript(`openDetails(${JSON.stringify(photo.id)})`);
     await sleep(500);
-    await tab.wc.executeJavaScript(`document.getElementById('c-md5').click()`);
+    await tab.wc.executeJavaScript(`document.querySelector('[data-k=md5]').click()`);
     await sleep(1200);
     fs.writeFileSync(path.join(os.tmpdir(), 'novadm-dlprops.png'), (await tab.wc.capturePage()).toPNG());
-    const shownMd5 = await tab.wc.executeJavaScript(`document.getElementById('h-md5').textContent`);
+    const shownMd5 = await tab.wc.executeJavaScript(`(/[0-9a-f]{32}(?![0-9a-f])/.exec(document.getElementById('det').textContent) || [''])[0]`);
     const realMd5 = crypto.createHash('md5').update(fs.readFileSync(downloads.get(photo.id).savePath)).digest('hex');
     result.checksum = { shown: shownMd5, real: realMd5, match: shownMd5 === realMd5 };
-    await tab.wc.executeJavaScript(`closeLayer()`);
+    await tab.wc.executeJavaScript(`closeDetails()`);
 
     // Resume the stream; it must continue, not start over.
     for (const k of Object.keys(counts)) delete counts[k];

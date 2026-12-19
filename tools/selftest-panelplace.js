@@ -9,6 +9,8 @@ const path = require('path');
 
 const OUT = path.join(os.tmpdir(), 'novadm-selftest-panelplace.json');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// How far each panel's right edge sits from its button, as in the 1.10.0 design (panel.js PLACE).
+const DX = { history: 0, media: 4, downloads: -6, shields: -27, menu: -7 };
 const BUTTONS = { history: 'history-btn', media: 'media-btn', downloads: 'dl-btn', shields: 'shield-pill', menu: 'menu-btn' };
 
 module.exports = async ({ app, chromeView, overlayView, getWindow, ipc, browser }) => {
@@ -24,7 +26,7 @@ module.exports = async ({ app, chromeView, overlayView, getWindow, ipc, browser 
         if (btn == null) { rows[name] = 'button hidden'; continue; }
         await sleep(500);
         const pop = await overlayView.webContents.executeJavaScript("(() => { const r = document.getElementById('pop').getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right) }; })()");
-        rows[name] = { button: btn, panelRight: pop.right, off: pop.right - btn, inside: pop.left >= 0 && pop.right <= width };
+        rows[name] = { button: btn, panelRight: pop.right, off: pop.right - btn - DX[name], inside: pop.left >= 0 && pop.right <= width };
         await chromeView.webContents.executeJavaScript(`document.getElementById('${id}').click()`); // closes it again
         await sleep(300);
       }
@@ -37,14 +39,14 @@ module.exports = async ({ app, chromeView, overlayView, getWindow, ipc, browser 
     const noClick = {};
     for (const [name, id] of [['history', 'history-btn'], ['media', 'media-btn'], ['downloads', 'dl-btn']]) {
       ipc['panel.open']({ name }); await sleep(600);
-      noClick[name] = { off: (await popRight()) - (await btnRight(id)) };
+      noClick[name] = { off: (await popRight()) - (await btnRight(id)) - DX[name] };
       ipc['panel.close'](); await sleep(300);
     }
     result.noClick = noClick;
     // Resized while open: still under the button.
     await chromeView.webContents.executeJavaScript("document.getElementById('dl-btn').click()"); await sleep(600);
     getWindow().setContentSize(1000, 800); await sleep(900);
-    result.afterResize = { off: (await popRight()) - (await btnRight('dl-btn')) };
+    result.afterResize = { off: (await popRight()) - (await btnRight('dl-btn')) - DX.downloads };
     // Another tab selected: the Downloads panel closes.
     const other = browser.createTab({ url: 'about:blank', background: true });
     await sleep(300);

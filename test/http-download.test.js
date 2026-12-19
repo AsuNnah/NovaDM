@@ -240,7 +240,8 @@ test('a download paused by the 0.1.0 engine resumes without starting over', asyn
   }));
   await run(new HttpDownload(base({ savePath: save, url: url + '/f.mp4', connections: 4 })));
   assert.ok(same(save, st.body));
-  assert.ok(st.bytes <= 2.5 * MB + 256 * 1024, `downloaded again: ${st.bytes} bytes`);
+  // What the server had already sent when a part was split comes twice (Windows buffers more): as in the tests above.
+  assert.ok(st.bytes <= 2.5 * MB + 512 * 1024, `downloaded again: ${st.bytes} bytes`);
 });
 
 test('a link that expires during the download fails with LINK_EXPIRED instead of retrying forever', async (t) => {

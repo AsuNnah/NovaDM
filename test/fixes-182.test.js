@@ -18,5 +18,5 @@ test('AU-16: the downloads list still goes out while progress keeps coming', asy
 test('AU-05: the toolbar Downloads panel never cancels (and deletes) a download', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '../src/ui/panel.js'), 'utf8');
   assert.ok(!src.includes("'downloads.cancel'"), 'cancel stays on the Downloads page, which asks first');
-  assert.match(src, /if \(d\.state === 'done'\) actions\.append\([^\n]*'downloads\.remove'/);
+  assert.match(src, /remove: \([^\n]*'downloads\.openPageTab'/, 'deleting goes through the Downloads page');
 });

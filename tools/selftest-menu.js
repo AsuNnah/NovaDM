@@ -1,5 +1,5 @@
 'use strict';
-// In-app self-test: right-click menu contents, "Download link with NovaDM", and extension popup.
+// In-app self-test: right-click menu contents, "Download link", and extension popup.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -26,9 +26,9 @@ module.exports = async ({ app, browser, downloads, settings, chromeView }) => {
     result.selection = labels(buildContextMenuTemplate(ctx({ selectionText: 'novadm browser' })));
     result.page = labels(buildContextMenuTemplate(ctx({})));
 
-    // "Download link with NovaDM" adds a download with the page as Referer.
+    // "Download link" adds a download with the page as Referer.
     const before = downloads.list().length;
-    const item = buildContextMenuTemplate(ctx({ linkURL: 'https://example.org/file.zip' })).find((i) => i.label === 'Download link with NovaDM');
+    const item = buildContextMenuTemplate(ctx({ linkURL: 'https://example.org/file.zip' })).find((i) => i.label === 'Download link');
     item.click();
     await sleep(300);
     const added = downloads.list()[0];
