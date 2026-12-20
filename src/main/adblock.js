@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { EventEmitter } = require('events');
-const { app, ipcMain, net } = require('electron');
+const { app, ipcMain } = require('electron');
 // List downloads go through Chromium's network stack, so a proxy or country profile applies (SEC-111), not Node's fetch;
 // through net.js, which signs in to a proxy that asks (net.fetch has no sign-in and gets 407).
 const fetch = (url) => require('./net').fetchBuffer(url, { timeoutMs: 60000 }).then((r) => new Response(r.body, { status: r.status }));
@@ -74,7 +74,6 @@ class AdBlocker extends EventEmitter {
     const dir = app.getPath('userData');
     this.cachePath = path.join(dir, `adblock-engine-v${LIST_VERSION}.bin`);
     try { fs.rmSync(path.join(dir, 'adblock-engine.bin'), { force: true }); } catch {} // pre-v2 cache
-    this._preloadId = null;
     this.phish = null; // engine for PHISHING_LISTS
     this.phishPath = path.join(dir, 'phishing-v1.bin');
     this.phishBlocked = new Set(); // page loads just stopped (browser.js shows the warning)

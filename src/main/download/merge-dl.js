@@ -203,7 +203,6 @@ class MergeDownload extends EventEmitter {
       const i = d.segments.findIndex((x) => x.time + x.duration > from);
       if (i > 0) d.segments = d.segments.slice(i);
     }
-    this.liveStartedAt = Date.now();
     return defs;
   }
 
@@ -919,4 +918,4 @@ function readAll(conn, { limiter, taskLimiter, timeoutMs = 30000, stopping = () 
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-module.exports = { MergeDownload, TrackTransmuxer, readAll };
+module.exports = { MergeDownload, readAll };

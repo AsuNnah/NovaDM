@@ -1,6 +1,6 @@
 /* History, bookmarks, the new tab page and the page for a site that can't be opened. */
 .hr .time { width: 36px; } .hr .ttl, .hr .url { border: 0; background: none; padding: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; } .hr .ttl { flex: 0 1 auto; } .hr .url { color: var(--muted); margin-left: auto; flex: 0 1 auto; max-width: 50%; } button.ttl:hover { text-decoration: underline; text-underline-offset: 2px; } .hr img { border-radius: 3px; flex: none; } .hr > svg { flex: none; }
-.hr .icb { margin: 0 -6px; color: var(--ink); } .tm { width: 30px; } .empty { color: var(--muted); padding: 12px; margin: 0; }
+.hr .icb { margin: 0 -6px; color: var(--ink); } .empty { color: var(--muted); padding: 12px; margin: 0; }
 #msg { margin: 8px 0 0; } .pg > .bulk { height: 38px; flex: none; margin-top: 4px; } .hr:has(> input:focus-visible) { outline: 2px solid var(--ink); outline-offset: -2px; border-radius: 4px; } .hr > input:focus-visible { outline: none; }
 
 .bk { display: grid; grid-template-columns: 208px minmax(0, 1fr); gap: 24px; padding-top: 12px; flex: 1; align-items: start; } .bk .side { padding: 0; position: sticky; top: 12px; } .bk .side .si { height: 32px; } .bk .side .si > span:not(.n) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .bk .side .ck { margin: 12px 0 0 8px; } .bk .side small { padding-left: 32px; }

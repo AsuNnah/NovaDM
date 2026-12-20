@@ -145,7 +145,7 @@ async function emulateNow(wc, profile) {
   }
 }
 
-module.exports = { COUNTRIES, TYPES, cleanProfiles, validTimeZone, activeProfile, profileOn, acceptLanguage, emulate, setUaHints };
+module.exports = { COUNTRIES, TYPES, cleanProfiles, activeProfile, profileOn, acceptLanguage, emulate, setUaHints };
 
 /** Cloudflare's /cdn-cgi/trace answer ("ip=…\nloc=…") -> { ip, country }. */
 function parseTrace(text) {

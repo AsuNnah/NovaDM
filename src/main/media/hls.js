@@ -220,4 +220,4 @@ function isPicture(buf) {
   return !!buf && stripImageDisguise(buf) === buf && IMAGE_MAGIC.some((m) => m.every((b, i) => buf[i] === b));
 }
 
-module.exports = { isPicture, parse, parseAttributes, isPlaylist, ivFor, variantLabel, sniffContainer, isDrmKey, stripImageDisguise };
+module.exports = { isPicture, parse, ivFor, variantLabel, sniffContainer, stripImageDisguise };

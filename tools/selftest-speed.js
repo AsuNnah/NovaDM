@@ -16,7 +16,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 10000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = await fn(); if (v) return v; await sleep(100); } return null; };
 const settle = async (tab) => { await sleep(150); await until(() => tab.wc && !tab.wc.isLoading()); await sleep(200); };
 
-module.exports = async ({ app, browser, media, ipc, settings }) => {
+module.exports = async ({ app, browser, media, ipc }) => {
   const result = {};
   const save = (step) => { result.step = step; fs.writeFileSync(OUT, JSON.stringify(result, null, 2)); };
   try {

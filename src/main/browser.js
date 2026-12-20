@@ -308,7 +308,6 @@ class Browser extends EventEmitter {
     try { tab.wc.close(); } catch {}
     tab.view = null; tab.wc = null; tab.wcId = null;
     tab.discarded = true; tab.loading = false;
-    this.emit('tab-discarded', tab);
     this.emitTabs();
     return true;
   }
@@ -525,9 +524,6 @@ class Browser extends EventEmitter {
         break;
       case 'novadm:eme':
         this.media.markEme(tab.id, payload && payload.keySystem);
-        break;
-      case 'novadm:download-video':
-        this.emit('download-video-request', tab.id);
         break;
       case 'novadm:readable':
         if (payload && payload.url === (tab.wc && tab.wc.getURL()) && tab.readable !== !!payload.ok) { tab.readable = !!payload.ok; this.refreshTabState(tab); }
@@ -967,7 +963,6 @@ class Browser extends EventEmitter {
     const from = tab && this.kindOf(tab);
     if (!tab || tab.incognito || to === 'private' || !this.groups[to] || from === to) return false;
     const src = this.groups[from];
-    const dst = this.groups[to];
     this.inGroup(from, () => {
       const i = this.order.indexOf(id);
       if (i >= 0) this.order.splice(i, 1);

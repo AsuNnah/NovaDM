@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { app, ipcMain, shell, clipboard, dialog } = require('electron');
+const { app, ipcMain, shell, dialog } = require('electron');
 const { isUiUrl } = require('./app-scheme');
 const { siteOf, extractLinks, expandPattern } = require('./util');
 const grabber = require('./grabber');
@@ -116,7 +116,7 @@ function registerIpc(ctx) {
 
     // ---- media ----
     'media.download': (a) => { const b = getManagers().browser; return downloadItem(b.activeId, a.id, a.variantUrl); },
-    'media.downloadAll': (a) => {
+    'media.downloadAll': () => {
       const b = getManagers().browser; const m = getManagers().media; const out = [];
       for (const it of m.list(b.activeId).items) if (it.kind !== 'subtitle' && it.encryption !== 'drm') out.push(downloadItem(b.activeId, it.id));
       return { ok: true, count: out.filter((o) => o.ok).length };
@@ -379,7 +379,6 @@ function registerIpc(ctx) {
         realLang: require('electron').app.getLocale(),
       });
     },
-    'shields.setGlobal': (a) => { getManagers().settings.set({ adblock: !!a.enabled }); pushShields(); },
 
     // ---- pop-up guard responses ----
     'popup.respond': (a) => {

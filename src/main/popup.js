@@ -39,12 +39,6 @@ class PopupGuard {
     return mode === 'block' ? 'block' : 'ask';
   }
 
-  // Kept for callers that only know the page and target.
-  decide(pageUrl, popupUrl) {
-    const d = this.decideRequest({ pageUrl, url: popupUrl, click: null, isAd: false });
-    return d === 'open' ? 'allow' : d;
-  }
-
   /** Always allow (true) or stop always allowing (false) this site's pop-ups; allowing takes it off the block list. */
   allowSite(pageUrl, enabled = true, incognito = false) { this._list(pageUrl, 'popupAllow', enabled, enabled ? 'popupBlock' : null, incognito); }
 

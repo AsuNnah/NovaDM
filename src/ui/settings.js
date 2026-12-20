@@ -264,7 +264,7 @@ function renderRules() {
   const list = $('ruleList');
   if (!list || list.contains(document.activeElement)) return;
   list.innerHTML = '';
-  (current.categoryRules || []).forEach((r, i) => {
+  (current.categoryRules || []).forEach((r) => {
     const row = make('div', 'rule', `<select class="inp" data-k="by" aria-label="Rule for"><option value="type">File type</option><option value="site">Site</option><option value="text">Address contains</option></select>
       <input class="inp" type="text" data-k="value" placeholder="For example psd ai" spellcheck="false" aria-label="What to match" style="width:170px"><label class="q" style="align-self:center">goes to</label>
       <select class="inp" data-k="category" aria-label="Category">${Object.entries(CAT_NAMES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>

@@ -8,7 +8,6 @@ const path = require('path');
 const http = require('http');
 
 const OUT = path.join(os.tmpdir(), 'novadm-selftest-passkey.json');
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PAGE = `<!doctype html><script>
 window.probe = (async () => {
   const r = { api: typeof PublicKeyCredential };

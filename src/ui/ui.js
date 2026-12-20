@@ -5,7 +5,7 @@ const ICONS = {
   download: 'M10 3v10M5.5 8.5 10 13l4.5-4.5M4 17h12', pause: 'M7 4v12M13 4v12', resume: 'M6 4v12l10-6z', retry: 'M16 10a6 6 0 1 1-2-4.5M16 2.5v4h-4',
   shield: 'M10 2.5 16 5v5c0 3.5-2.4 6-6 7.5C6.4 16 4 13.5 4 10V5z', queue: 'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM10 6v4l3 2', video: 'M3 4.5h14v11H3zM8.5 7.5v5l4-2.5z',
   folder: 'M3 5h5l2 2h7v9H3z', file: 'M5 2.5h7l3 3v12H5zM11.5 2.5v3.5H15', back: 'M12 4 6 10l6 6', forward: 'M8 4l6 6-6 6', menu: 'M3 6h14M3 10h14M3 14h14', close: 'M5 5l10 10M15 5 5 15',
-  plus: 'M10 4v12M4 10h12', more: 'M4 10h1.5M9.25 10h1.5M14.5 10h1.5', min: 'M5 10h10', max: 'M5.5 5.5h9v9h-9z', restore: 'M5.5 7.5h7v7h-7zM7.5 7.5v-2h7v7h-2',
+  plus: 'M10 4v12M4 10h12', more: 'M4 10h1.5M9.25 10h1.5M14.5 10h1.5', min: 'M5 10h10', max: 'M5.5 5.5h9v9h-9z',
   star: 'M10 2.5l2.3 4.9 5.2.5-3.9 3.6 1.1 5.2L10 14l-4.7 2.7 1.1-5.2L2.5 7.9l5.2-.5z', reader: 'M3 4h14M3 8h14M3 12h14M3 16h8',
   grab: 'M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4M7.5 7.5h5v5h-5z', search: 'M8.5 3a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM12.5 12.5 17 17', lock: 'M4.5 9h11v8h-11zM7 9V6a3 3 0 0 1 6 0v3',
   globe: 'M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM3 10h14M10 3c-3.5 4-3.5 10 0 14M10 3c3.5 4 3.5 10 0 14', down: 'M5 8l5 5 5-5', right: 'M8 5l5 5-5 5',

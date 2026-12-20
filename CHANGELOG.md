@@ -6,6 +6,17 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.10.1] — 2026-12-20
+
+### Fixed
+- **A page no longer freezes after a full-screen video.** In 1.10.0, NovaDM's empty panel layer stayed over the page when
+  full screen ended, so clicks and scrolling never reached it.
+
+### Removed
+- The Download button that appeared over videos: it covered the site's own controls. Use "Videos on this page" in the
+  toolbar.
+- A little code and styling nothing used any more.
+
 ## [1.10.0] — 2026-12-20
 
 ### Changed

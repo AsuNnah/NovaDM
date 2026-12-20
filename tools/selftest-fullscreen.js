@@ -26,6 +26,7 @@ module.exports = async ({ app, browser }) => {
     browser.selectTab(A);
     const bw = BaseWindow.getAllWindows().find((w) => browser.groups.normal && w.contentView === browser.groups.normal.parentView);
     const strip = bw.contentView.children.find((v) => v.webContents && /chrome\.html/.test(v.webContents.getURL()));
+    const panel = bw.contentView.children.find((v) => v.webContents && /panel\.html/.test(v.webContents.getURL()));
     const tabA = browser.tabs.get(A);
     const state = () => {
       const [, h] = bw.getContentSize();
@@ -37,6 +38,7 @@ module.exports = async ({ app, browser }) => {
     const entered = await until(() => { const s = state(); return s.win && s.pageFull && !s.stripVisible ? s : null; });
     await tabA.wc.executeJavaScript('document.exitFullscreen()', true);
     const left = await until(() => { const s = state(); return !s.win && s.stripVisible && s.pageTop > 0 ? s : null; });
+    const uncovered = !panel.getVisible(); // 1.10.1: an empty panel view stayed over the page and took every click
 
     await tabA.wc.executeJavaScript("document.getElementById('v').requestFullscreen()", true);
     await until(() => state().win);
@@ -70,6 +72,7 @@ module.exports = async ({ app, browser }) => {
       startsNormal: !before.win && before.stripVisible && before.pageTop > 0,
       enterFillsWindow: !!entered,
       leaveRestores: !!left,
+      leaveUncoversPage: uncovered,
       tabSwitchEnds: !!switched,
       f11EndsPageFullscreen: !!f11 && !f11Page,
       ctrlLShowsToolbarFirst: !!ctrlL && !ctrlLPage,

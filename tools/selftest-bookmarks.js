@@ -10,7 +10,7 @@ const OUT = path.join(os.tmpdir(), 'novadm-selftest-bookmarks.json');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = await fn(); if (v) return v; await sleep(80); } return null; };
 
-module.exports = async ({ app, browser, browsing, ipc, chromeView }) => {
+module.exports = async ({ app, browser, browsing, chromeView }) => {
   const result = {};
   try {
     const bm = browsing.bookmarks;

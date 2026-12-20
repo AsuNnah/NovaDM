@@ -16,7 +16,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 10000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = await fn(); if (v) return v; await sleep(100); } return null; };
 const loaded = (tab) => until(() => tab.wc && !tab.wc.isLoading() && tab.wc.getURL() && tab);
 
-module.exports = async ({ app, browser, settings, ipc, chromeView, browsing, getWindow }) => {
+module.exports = async ({ app, browser, settings, ipc, chromeView, browsing }) => {
   const result = {};
   try {
     if (PHASE === '2') {

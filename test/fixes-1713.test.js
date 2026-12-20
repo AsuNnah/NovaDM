@@ -156,7 +156,7 @@ test('only NovaDM\'s own UI files may call in, and internal pages only the metho
   assert.deepStrictEqual(await listeners['novadm:call'](frame(ui), 'settings.get'), { ok: 1 });
   await assert.rejects(listeners['novadm:call'](frame(ui), 'no.such'), /Unknown method/);
   for (const m of ['downloads.list', 'cert.proceed', 'about.check']) assert.ok(INTERNAL.test(m), m);
-  for (const m of ['settings.get', 'tabs.new', 'window.close', 'shields.setGlobal', 'downloads.list;x', 'downloads.']) assert.ok(!INTERNAL.test(m), m);
+  for (const m of ['settings.get', 'tabs.new', 'window.close', 'shields.setProfile', 'downloads.list;x', 'downloads.']) assert.ok(!INTERNAL.test(m), m);
   assert.ok(handlers['settings.get']);
 });
 

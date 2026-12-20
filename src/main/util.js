@@ -259,7 +259,7 @@ function dropMimeDefault(file, mime, desktop) {
 
 module.exports = {
   tarPath, exeName, dropMimeDefault,
-  CATEGORIES, CATEGORY_LABELS, MIME_EXT, extOf, categoryOf, sanitizeFilename, filenameFromDisposition,
+  CATEGORIES, CATEGORY_LABELS, extOf, categoryOf, sanitizeFilename, filenameFromDisposition,
   filenameFromUrl, ensureExt, uniquePath, hostOf, retryAfterMs, siteOf, menuText, delay, uid,
-  extractLinks, expandPattern, hashKind, keepPrevious, previousVersion, restorePrevious,
+  extractLinks, expandPattern, hashKind, keepPrevious, previousVersion, restorePrevious
 };

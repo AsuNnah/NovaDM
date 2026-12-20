@@ -162,4 +162,4 @@ class Shields {
   }
 }
 
-module.exports = { Shields, debounce, stripTrackingParams, deAmpUrl, isLocalHost, TRACKING_PARAMS };
+module.exports = { Shields, debounce, stripTrackingParams, deAmpUrl, isLocalHost };

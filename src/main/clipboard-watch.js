@@ -76,4 +76,4 @@ class ClipboardWatcher extends EventEmitter {
   stop() { if (this.timer) clearInterval(this.timer); this.timer = null; }
 }
 
-module.exports = { ClipboardWatcher, copyText, downloadLinks, extensionList };
+module.exports = { ClipboardWatcher, copyText };

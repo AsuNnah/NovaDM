@@ -179,7 +179,6 @@ class HttpDownload extends EventEmitter {
       return null;
     }
     this.openPart();
-    this.resumedFrom = this.received;
     return { conn, seg: first };
   }
 
@@ -777,4 +776,4 @@ function rangeMatches(headers, from, size) {
   return !!cr && Number(cr[1]) === from && (cr[3] === '*' || !(size > 0) || Number(cr[3]) === size);
 }
 
-module.exports = { HttpDownload, MIN_PART };
+module.exports = { HttpDownload };

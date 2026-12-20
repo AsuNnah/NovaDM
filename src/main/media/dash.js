@@ -256,4 +256,4 @@ function pick(period, { height = 0, videoId = '', audioId = '', lang = '' } = {}
   return { video, audio, drm: !!((video && video.drm) || (audio && audio.drm)) };
 }
 
-module.exports = { parse, parseXml, parseDuration, fillTemplate, segmentsFor, segmentsFromSidx, pick };
+module.exports = { parse, parseDuration, fillTemplate, segmentsFor, segmentsFromSidx, pick };

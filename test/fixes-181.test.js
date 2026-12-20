@@ -2,8 +2,6 @@
 // 1.8.1 fixes.
 const test = require('node:test');
 const assert = require('node:assert');
-const fs = require('fs');
-const path = require('path');
 
 test('REQ-315: Cloudflare check pages are not recorded', () => {
   const { recordable } = require('../src/main/library');

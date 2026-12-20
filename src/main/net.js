@@ -190,4 +190,4 @@ async function probe(url, opts = {}) {
   };
 }
 
-module.exports = { SECRET_HEADER, open, readBody, fetchBuffer, fetchText, probe, replayableHeaders, installRefererHook, HttpError, setProxyCredentials, setSiteCredentials };
+module.exports = { SECRET_HEADER, open, fetchBuffer, fetchText, probe, replayableHeaders, installRefererHook, HttpError, setProxyCredentials, setSiteCredentials };

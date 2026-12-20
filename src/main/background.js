@@ -185,4 +185,4 @@ function powerAction(action) {
   }
 }
 
-module.exports = { Background, powerAction, fmtSpeed, linuxAutostart };
+module.exports = { Background, powerAction, linuxAutostart };
