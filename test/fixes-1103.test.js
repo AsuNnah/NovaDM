@@ -107,3 +107,10 @@ test('D8: the next part uses the open connection', async (t) => {
   assert.ok(fs.readFileSync(dl.savePath).equals(body));
   assert.equal(requests, 8); assert.equal(sockets, 1);
 });
+
+test('D8: guarded page reads (netguard.js) open a new connection each time: they have no browser stack to fall back on', async (t) => {
+  let sockets = 0; const { server, url } = await listen(t, (req, res) => res.end('x')); server.on('connection', () => { sockets++; });
+  const tr = new Transport({ session, settings, refuse: () => false }); t.after(() => tr.close({ now: true }));
+  for (let i = 0; i < 3; i++) { const c = await tr.directOpen(url, { session }); await new Promise((r) => { c.res.on('end', r); c.res.resume(); }); }
+  assert.equal(sockets, 3);
+});

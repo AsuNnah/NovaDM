@@ -156,7 +156,8 @@ class Transport {
       // Many sockets per origin: the whole point of direct mode. HTTP/1.1 so each range is its own TCP stream.
       // pipelining 1 = one request at a time on a socket, which then stays open for the next part (0 closes it). It is
       // dropped after 4 s without work: a server may close it any moment, and the next request on it would fail.
-      d = new Agent({ connections: 64, pipelining: 1, connect: this.certFor && ses === this.session ? this.acceptedCertConnector(connect) : connect, allowH2: false, keepAliveTimeout: 4000 });
+      // Guarded reads (refuse) keep 0: they have no browser stack to fall back on.
+      d = new Agent({ connections: 64, pipelining: this.refuse ? 0 : 1, connect: this.certFor && ses === this.session ? this.acceptedCertConnector(connect) : connect, allowH2: false, keepAliveTimeout: 4000 });
     }
     this.agents.set(key, d);
     return d;
