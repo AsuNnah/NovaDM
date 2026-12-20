@@ -216,4 +216,4 @@ async function makeFaststart(file, ffmpeg, { retries = 10, waitMs = 1000 } = {})
   }
 }
 
-module.exports = { markOfTheWeb, markTree, readMarkOfTheWeb, findDefender, parseScanOutput, parseClamOutput, scanWithClamAV, scanFile, wantsScan, isArchive, extractArchive, isFragmentedMp4, makeFaststart };
+module.exports = { markOfTheWeb, markTree, readMarkOfTheWeb, parseScanOutput, parseClamOutput, scanWithClamAV, scanFile, wantsScan, isArchive, extractArchive, isFragmentedMp4, makeFaststart };

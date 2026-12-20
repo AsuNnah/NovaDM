@@ -371,7 +371,6 @@ test('speed-limited HLS keeps every byte of every segment', async (t) => {
 // A live stream: a new 1-second segment appears every 300 ms; the playlist lists the last 4.
 function liveServer(t, { endAfter = Infinity } = {}) {
   const t0 = Date.now();
-  const routes = {};
   const seg = (n) => Buffer.alloc(2000, n % 256);
   const playlist = () => {
     const n = Math.floor((Date.now() - t0) / 300) + 4;
@@ -501,7 +500,7 @@ test('pausing while a segment waits to be retried does not wait out the retry de
   assert.ok(Date.now() - t0 < 3000, 'paused in ' + (Date.now() - t0) + ' ms, not after the 60 s delay');
 });
 
-test('sleep() waits the next fixed step at or above what was asked, never more than 2 minutes', async (t) => {
+test('sleep() waits the next fixed step at or above what was asked, never more than 2 minutes', async () => {
   const dl = new HlsDownload({ id: 's', savePath: tmp(), playlistUrl: 'http://127.0.0.1:9/x.m3u8' });
   const seen = [];
   const real = global.setTimeout;

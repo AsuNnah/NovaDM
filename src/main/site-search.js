@@ -30,4 +30,4 @@ function siteFor(typed) {
 
 const searchUrl = (site, q) => site.url.replace('%s', encodeURIComponent(q));
 
-module.exports = { siteFor, searchUrl, SITES };
+module.exports = { siteFor, searchUrl };

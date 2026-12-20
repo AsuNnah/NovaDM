@@ -381,3 +381,23 @@ test('R03: a resumed download whose server answers from the wrong place starts o
   assert.ok(same(save, st.body), 'the file is right');
   assert.ok(st2.bytes >= st.body.length, `started over: ${st2.bytes} bytes fetched`);
 });
+
+test('1.10.1: a refused YouTube link is replaced once for all connections and the file is whole', async (t) => {
+  const body = crypto.randomBytes(3 * 1024 * 1024); let asked = 0;
+  const server = http.createServer((req, res) => { // "/old" serves only the first MB
+    const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range); const s = Number(m[1]); const e = m[2] ? Number(m[2]) : body.length - 1;
+    if (req.url === '/old' && s >= 1024 * 1024) { res.writeHead(403); return res.end(); }
+    res.writeHead(206, { 'Content-Range': `bytes ${s}-${e}/${body.length}`, 'Content-Length': e - s + 1 }); res.end(body.subarray(s, e + 1));
+  });
+  t.after(() => server.close());
+  const url = await listen(server); const save = tmp();
+  await run(new HttpDownload(base({ savePath: save, sources: [url + '/old'], connections: 4, relink: async () => { asked++; return url + '/new'; } })));
+  assert.ok(same(save, body)); assert.ok(asked >= 1 && asked <= 4);
+});
+
+test('1.10.1: the speed shown is the last 3 seconds, and 0 when nothing arrives', () => {
+  const { speedOf } = require('../src/main/util');
+  assert.equal(speedOf([[0, 9e6], [8000, 2e6], [9000, 2e6]], 10000), 2e6);
+  assert.equal(speedOf([[1000, 5e6]], 10000), 0);
+  assert.equal(speedOf([[9990, 1000]], 10000), 1000); // one early packet isn't "100 KB/s"
+});

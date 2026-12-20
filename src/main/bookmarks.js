@@ -251,4 +251,4 @@ class Bookmarks extends EventEmitter {
   flush() { this.store.flush(); }
 }
 
-module.exports = { Bookmarks, parseHtml, MAX_DEPTH, MAX_IMPORT };
+module.exports = { Bookmarks, parseHtml, MAX_DEPTH };

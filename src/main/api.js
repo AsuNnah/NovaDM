@@ -280,4 +280,4 @@ function parseLaunchArgs(argv) {
   return out;
 }
 
-module.exports = { LocalApi, parseLaunchArgs, DEFAULT_PORT };
+module.exports = { LocalApi, parseLaunchArgs };

@@ -15,7 +15,7 @@ function png(name, w, h, color) {
   return cache.get(key);
 }
 
-function page(base) {
+function page() {
   return `<!doctype html><html><head><meta charset="utf-8"><title>NovaDM test gallery</title>
 <style>body{font-family:sans-serif;background:#f4f4f4;margin:20px} img{max-width:240px;margin:6px;vertical-align:top}</style></head>
 <body><h1>NovaDM test gallery</h1>
@@ -49,7 +49,7 @@ function start() {
       const base = `http://${req.headers.host}`;
       const u = new URL(req.url, base);
       const send = (status, type, body, extra = {}) => { res.writeHead(status, { 'Content-Type': type, 'Content-Length': body.length, ...extra }); res.end(body); };
-      if (u.pathname === '/gallery.html') return send(200, 'text/html', Buffer.from(page(base)));
+      if (u.pathname === '/gallery.html') return send(200, 'text/html', Buffer.from(page()));
       let m;
       if ((m = /^\/img\/(.+)$/.exec(u.pathname)) && IMAGES[m[1]]) {
         const [w, h, c] = IMAGES[m[1]];

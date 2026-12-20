@@ -77,3 +77,22 @@ test('install: checked against the published checksum list', async () => {
   await mk(`${sha}  ${ASSET()}\n`).install();
   assert.ok(fs.existsSync(path.join(userData, 'tools', 'yt-dlp', own)));
 });
+
+test('1.10.1: relinker finds a working link to the same file, and stops when there is none', async (t) => {
+  const { DownloadManager } = require('../src/main/download/manager'); const net = require('../src/main/net');
+  const link = (id, itag = 401) => `https://r1.googlevideo.com/videoplayback?id=${id}&itag=${itag}&clen=1000&lmt=5`;
+  const rounds = [[link('b', 140), link('b')], [link('c', 140), link('c')]]; let lookups = 0; const probed = [];
+  const open = net.open; t.after(() => { net.open = open; });
+  net.open = async (url, o) => { probed.push(o.range); return { status: /id=c/.test(url) ? 206 : 403, abort() {} }; };
+  const m = { session: { cookies: { get: async () => [] } }, persist() {}, ytdlp: { links: async () => rounds[Math.min(lookups++, 1)] } };
+  const rec = { pageUrl: 'https://www.youtube.com/watch?v=x', sources: [], mergeSource: { tracks: [{ kind: 'video', url: link('a') }, { kind: 'audio', url: link('a', 140) }] } };
+  const relink = DownloadManager.prototype.relinker.call(m, rec);
+  assert.deepEqual(await Promise.all([relink(link('a')), relink(link('a')), relink(link('a', 140))]), [link('c'), link('c'), link('c', 140)]);
+  assert.equal(lookups, 2, 'the limited link was skipped, and one lookup served all');
+  assert.ok(probed.every((r) => r === 'bytes=999-999'), 'checked at the last byte');
+  assert.deepEqual(rec.mergeSource.tracks.map((x) => x.url), [link('c'), link('c', 140)], 'saved for a resume');
+  assert.equal(await relink('https://cdn.example/a.mp4'), '', 'other sites are left alone');
+  net.open = async () => ({ status: 403, abort() {} });
+  assert.equal(await DownloadManager.prototype.relinker.call(m, rec)(link('a')), '');
+  assert.ok(lookups <= 8);
+});

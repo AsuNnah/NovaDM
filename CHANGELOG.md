@@ -6,6 +6,24 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.10.1] — 2026-12-20
+
+### Fixed
+- YouTube downloads that stopped with "HTTP 403" or stood still: some of the links YouTube gives only serve the start of
+  the file. NovaDM now notices, gets a new link by itself and goes on from the same place. This also helps when a link
+  expires while a download is paused. Needs the yt-dlp add-on, which finds these videos in the first place.
+- Videos with separate picture and sound download faster: neighbouring small pieces come in one request. A 480p YouTube
+  video went from 4.1 to 5.2 MB/s on the test line.
+- The speed shown falls to 0 when nothing arrives, instead of keeping the last speed, and the number of connections
+  shown for these videos is the number really in use.
+- **A page no longer freezes after a full-screen video.** In 1.10.0, NovaDM's empty panel layer stayed over the page when
+  full screen ended, so clicks and scrolling never reached it.
+
+### Removed
+- The Download button that appeared over videos: it covered the site's own controls. Use "Videos on this page" in the
+  toolbar.
+- A little code and styling nothing used any more.
+
 ## [1.10.0] — 2026-12-20
 
 ### Changed

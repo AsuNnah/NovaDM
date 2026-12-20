@@ -253,3 +253,30 @@ test('AU-14: the WebM join never replaces an existing .mkv, and a failed join ke
   assert.equal(fs.readFileSync(mine, 'utf8'), 'my own video');
   assert.equal(path.basename(dl2.savePath), path.basename(save, '.mp4') + ' (1).mkv');
 });
+
+test('1.10.1: neighbouring pieces come in one request, and a link that only serves the start of the file is replaced', async (t) => {
+  const files = { '/v.mp4': indexedFile('video', 12), '/a.m4a': indexedFile('audio', 12) };
+  const whole = tmp(); const limited = tmp();
+  const hits = []; const asked = [];
+  const server = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x'); const body = files[u.pathname]; const m = /bytes=(\d+)-(\d+)/.exec(req.headers.range);
+    hits.push(req.url);
+    if (u.search === '?limited' && Number(m[2]) >= body.length - 1 && Number(m[1]) > 0) { res.writeHead(403); return res.end(); }
+    const part = body.subarray(Number(m[1]), Number(m[2]) + 1);
+    res.writeHead(206, { 'Content-Range': `bytes ${m[1]}-${Number(m[1]) + part.length - 1}/${body.length}`, 'Content-Length': part.length }); res.end(part);
+  });
+  t.after(() => server.close());
+  const base = await listen(server);
+  const make = (savePath, q) => new MergeDownload({
+    id: 'g', savePath, openConn: nodeOpen, retryDelayMs: 5, source: { type: 'direct', tracks: [{ kind: 'video', url: base + '/v.mp4' + q }, { kind: 'audio', url: base + '/a.m4a' + q }] },
+    relink: async (url) => { asked.push(url); return url.replace('?limited', ''); },
+  });
+  await run(make(whole, ''));
+  assert.ok(hits.length < 16, `${hits.length} requests for 24 pieces`);
+  assert.equal(asked.length, 0);
+  const dl = make(limited, '?limited');
+  await run(dl);
+  assert.ok(asked.length >= 1);
+  assert.ok(dl.tracks.every((x) => x.segments.every((s) => !s.url.includes('limited'))), 'the next pieces use the new link');
+  assert.deepEqual(fs.readFileSync(limited), fs.readFileSync(whole), 'the same file, byte for byte');
+});

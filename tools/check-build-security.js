@@ -56,15 +56,17 @@ async function uiLoads(exe) {
 
 async function cookieOnDisk(exe, args) {
   const SECRET = 'secret-session-' + Date.now();
-  const server = require('http').createServer((req, res) => { res.setHeader('set-cookie', `session=${SECRET}; Max-Age=3600; Path=/`); res.end('<title>ok</title>ok'); });
+  let asked = false;
+  const server = require('http').createServer((req, res) => { asked = true; res.setHeader('set-cookie', `session=${SECRET}; Max-Age=3600; Path=/`); res.end('<title>ok</title>ok'); });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const profile = fs.mkdtempSync(path.join(work, 'c-'));
   const p = run(exe, args, { env: { ...process.env, NOVADM_USERDATA: profile, NOVADM_OPEN: `http://127.0.0.1:${server.address().port}/` }, stdio: 'ignore' });
   let exited = false;
   p.on('exit', () => { exited = true; });
-  await sleep(8000);
+  for (let i = 0; i < 240 && !asked && !exited; i++) await sleep(250); // a slow build machine needs longer to start
+  await sleep(3000);
   stop(p, false); // a normal close: cookies are flushed
-  for (let i = 0; i < 40 && !exited; i++) await sleep(250);
+  for (let i = 0; i < 120 && !exited; i++) await sleep(250);
   if (!exited) stop(p);
   server.close();
   // Windows keeps it in Network/, Linux in the partition folder itself.

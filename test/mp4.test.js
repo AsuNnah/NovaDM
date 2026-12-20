@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const muxjs = require('mux.js');
-const { Mp4Merger, readBoxes, makeBox, parseInit, isFragmented } = require('../src/main/media/mp4');
+const { Mp4Merger, readBoxes, makeBox, parseInit } = require('../src/main/media/mp4');
 
 const SEG = fs.readFileSync(path.join(__dirname, '..', 'node_modules', 'mux.js', 'test', 'segments', 'test-segment.ts'));
 
@@ -53,7 +53,7 @@ test('video and audio from separate streams become one MP4 with two tracks', () 
     const at = top[k].start + trun.dataOffset;
     assert.ok(at >= mdat.start + 8 && at < mdat.end, `data offset points into the mdat (${at} in ${mdat.start}-${mdat.end})`);
   }
-  assert.ok(isFragmented(file));
+  assert.ok(readBoxes(file).some((b) => b.type === 'moof'));
   assert.ok(Math.abs(v.startTime - a.startTime) < 1, 'start times in seconds are comparable');
 });
 

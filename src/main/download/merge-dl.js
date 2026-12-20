@@ -25,6 +25,10 @@ const { HttpError } = net;
 const CHECKPOINT_MS = 10000;
 const CHECKPOINT_BYTES = 32 * 1024 * 1024;
 const BROWSER_H1_CAP = 6;
+// Neighbouring pieces of one file come in one request of up to this much (yt-dlp's size for YouTube): a request for
+// every few seconds of video costs a round trip each.
+const RUN_BYTES = 10 * 1024 * 1024;
+const AHEAD_BYTES = 64 * 1024 * 1024; // fetched but not yet written, per track
 const LIVE_START_SECONDS = 3; // a recording starts about this many segments' worth before the live edge
 
 class MergeDownload extends EventEmitter {
@@ -56,6 +60,7 @@ class MergeDownload extends EventEmitter {
     this._fetchText = opts.fetchText || null;
     this.reresolve = !!opts.reresolve; // after Refresh link: read the new manifest, keep progress if it matches
     this.ffmpeg = opts.ffmpeg || null;
+    this.relink = opts.relink || null; // a fresh link for a refused YouTube one (manager.js)
     this.mode = 'merge'; // 'merge' (our own MP4 merger) | 'files' (separate files, FFmpeg joins them)
     this.files = []; // files mode: one { path, fd, written } per track
     this.checkpointMs = opts.checkpointMs || CHECKPOINT_MS;
@@ -74,7 +79,7 @@ class MergeDownload extends EventEmitter {
     this._speed = [];
     this._lastEmit = 0;
     this._stopping = false;
-    this._workers = 0;
+    this._open = 0; // requests running now
     this._lastCheckpoint = 0;
     this._checkpointWritten = 0;
     this._wake = null;
@@ -125,7 +130,12 @@ class MergeDownload extends EventEmitter {
     defs = defs.filter((d) => d.segments.length);
     if (!defs.length) throw new Error('Nothing to download in this stream');
     this.tracks = defs.map((d) => ({ ...d, init: null, nextFetch: 0, nextWrite: 0, ready: new Map(), tx: null }));
-    try { fs.writeFileSync(this.tracksPath, JSON.stringify(defs)); } catch {}
+    this._defs = defs; // the tracks share their segments
+    this.saveTracks();
+  }
+
+  saveTracks() {
+    try { fs.writeFileSync(this.tracksPath, JSON.stringify(this._defs)); } catch {}
   }
 
   // Refresh link: the new manifest replaces the saved track list if it has the same segments
@@ -203,7 +213,6 @@ class MergeDownload extends EventEmitter {
       const i = d.segments.findIndex((x) => x.time + x.duration > from);
       if (i > 0) d.segments = d.segments.slice(i);
     }
-    this.liveStartedAt = Date.now();
     return defs;
   }
 
@@ -426,6 +435,7 @@ class MergeDownload extends EventEmitter {
       defs = JSON.parse(fs.readFileSync(this.tracksPath, 'utf8'));
     } catch { return false; }
     if (!m || m.v !== 1 || m.kind !== 'merge' || !Array.isArray(defs) || defs.length !== m.next.length) return false;
+    this._defs = defs;
     if (m.mode === 'files') return this.resumeFiles(m, defs);
     let fd;
     try { fd = fs.openSync(this.partPath, 'r+'); } catch { return false; }
@@ -473,11 +483,12 @@ class MergeDownload extends EventEmitter {
 
   async run() {
     const done = new Promise((resolve) => { this._allDone = resolve; });
+    const tick = setInterval(() => this.emitUpdate(), 500); // the speed shown falls too when nothing arrives
     const workers = [];
     for (let i = 0; i < this.concurrency; i++) workers.push(this.worker(i));
     this.writer().then(() => this._allDone(), (err) => { this.error = err; this.stop(); this._allDone(); });
     await done;
-    this._stopping = this._stopping || false;
+    clearInterval(tick);
     await Promise.allSettled(workers);
     if (this.error) throw this.error;
   }
@@ -487,10 +498,27 @@ class MergeDownload extends EventEmitter {
     let best = null;
     for (const t of this.tracks) {
       if (t.nextFetch >= t.segments.length) continue;
-      if (t.nextFetch - t.nextWrite >= Math.max(6, this.concurrency * 2)) continue;
+      const first = t.segments[t.nextWrite].range; const last = t.nextFetch > t.nextWrite && t.segments[t.nextFetch - 1];
+      if (first && last && last.range && last.url === t.segments[t.nextWrite].url) {
+        if (last.range.offset + last.range.length - first.offset >= AHEAD_BYTES) continue;
+      } else if (t.nextFetch - t.nextWrite >= Math.max(6, this.concurrency * 2)) continue;
       if (!best || t.segments[t.nextFetch].time < best.segments[best.nextFetch].time) best = t;
     }
     return best;
+  }
+
+  /** The end (exclusive) of the run that starts at `from`: pieces next to each other in one file, about 2 s of work. */
+  runEnd(t, from) {
+    const max = Math.min(RUN_BYTES, Math.max(1024 * 1024, this.speed() * 2));
+    const start = t.segments[from];
+    let to = from + 1;
+    for (let prev = start; to < t.segments.length; to++) {
+      const s = t.segments[to];
+      if (!prev.range || !s.range || prev.key || s.key || s.url !== start.url || s.range.offset !== prev.range.offset + prev.range.length) break;
+      if (s.range.offset + s.range.length - start.range.offset > max) break;
+      prev = s;
+    }
+    return to;
   }
 
   async worker(i = 0) {
@@ -503,12 +531,10 @@ class MergeDownload extends EventEmitter {
         await sleep(this.isRecording() ? 200 : 30);
         continue;
       }
-      const idx = t.nextFetch++;
+      const from = t.nextFetch;
+      t.nextFetch = this.runEnd(t, from);
       try {
-        const buf = await this.fetchSegment(t, idx);
-        if (this._stopping) return;
-        t.ready.set(idx, buf);
-        if (this._wake) this._wake();
+        await this.fetchRun(t, from, t.nextFetch);
       } catch (err) {
         if (this._stopping) return;
         this.error = err;
@@ -575,25 +601,55 @@ class MergeDownload extends EventEmitter {
   }
 
   async fetchSegment(t, idx) {
-    const seg = t.segments[idx];
-    let lastErr;
-    for (let attempt = 0; attempt <= this.retries; attempt++) {
-      if (this._stopping) throw new Error('stopped');
-      try {
+    await this.fetchRun(t, idx, idx + 1);
+    const data = t.ready.get(idx);
+    t.ready.delete(idx);
+    return data;
+  }
+
+  /** Segments from..to (exclusive) in one request; each is ready as soon as its bytes are in, so a cut loses only one. */
+  async fetchRun(t, from, to) {
+    const ready = (idx, data) => {
+      const clean = hls.stripImageDisguise(data);
+      if (clean !== data && !this._disguised) { this._disguised = true; diagnostics.add('note', [`video download ${this.id}: separate audio/video, segments disguised as pictures, header removed`]); }
+      t.ready.set(idx, clean);
+      if (this._wake) this._wake();
+    };
+    let idx = from;
+    await this.retrying(async (restart) => {
+      const seg = t.segments[idx];
+      if (to - idx === 1) {
         let data = await this.getBytes(seg.url, seg.range, true, t.headers);
         if (seg.key && seg.key.method === 'AES-128') data = await this.decrypt(seg, data);
         else if (seg.key && seg.key.method !== 'NONE') { const e = new Error('This stream is DRM-protected and cannot be downloaded'); e.code = 'DRM'; throw e; }
-        const clean = hls.stripImageDisguise(data);
-        if (clean !== data && !this._disguised) { this._disguised = true; diagnostics.add('note', [`video download ${this.id}: separate audio/video, segments disguised as pictures, header removed`]); }
-        return clean;
+        return ready(idx, data);
+      }
+      const last = t.segments[to - 1].range;
+      let parts = []; let have = 0;
+      await this.getBytes(seg.url, { offset: seg.range.offset, length: last.offset + last.length - seg.range.offset }, true, t.headers, undefined, (chunk) => {
+        parts.push(chunk); have += chunk.length;
+        while (idx < to && have >= t.segments[idx].range.length) {
+          const all = Buffer.concat(parts); const n = t.segments[idx].range.length;
+          ready(idx++, all.subarray(0, n));
+          parts = [all.subarray(n)]; have -= n;
+          restart();
+        }
+      });
+      if (idx < to) throw new Error('Connection closed early');
+    });
+  }
+
+  /** Run `fn` until it works. `fn` gets a function that starts the count of tries again (some of the work is done). */
+  async retrying(fn) {
+    for (let attempt = 0; ; attempt++) {
+      if (this._stopping) throw new Error('stopped');
+      try {
+        return await fn(() => { attempt = 0; });
       } catch (err) {
-        lastErr = err;
-        if (err.code === 'DRM') throw err;
-        if (err instanceof HttpError && err.fatal) throw err;
+        if (this._stopping || err.code === 'DRM' || (err instanceof HttpError && err.fatal) || attempt >= this.retries) throw err;
         await sleep(Math.min(this.retryDelayMs * Math.pow(1.6, attempt), 30000));
       }
     }
-    throw lastErr;
   }
 
   async decrypt(seg, data) {
@@ -623,7 +679,12 @@ class MergeDownload extends EventEmitter {
     return t.open(url, { ...opts, direct });
   }
 
-  async getBytes(url, range, count = false, headers = null, maxBytes) {
+  async getBytes(...args) {
+    this._open++;
+    try { return await this._getBytes(...args); } finally { this._open--; }
+  }
+
+  async _getBytes(url, range, count = false, headers = null, maxBytes, onChunk) {
     const r = range ? `bytes=${range.offset}-${range.offset + range.length - 1}` : undefined;
     const conn = await this.open(url, { session: this.session, headers: { ...this.headers, ...(headers || {}) }, range: r, timeoutMs: this.timeoutMs });
     const cr = /\/(\d+)\s*$/.exec((conn.headers && conn.headers['content-range']) || '');
@@ -632,20 +693,28 @@ class MergeDownload extends EventEmitter {
       const v = conn.res && (conn.res.httpVersionMajor || Number(String(conn.res.httpVersion || conn.httpVersion || '1').split('.')[0]));
       this.httpMajor = v || 1;
     }
+    const fresh = conn.status === 403 && this.relink ? await this.relink(url) : '';
+    if (fresh && !this._stopping) {
+      conn.abort();
+      const swap = (x) => { if (x && x.url === url) x.url = fresh; };
+      for (const t of this.tracks) { swap(t.initSpec); t.segments.forEach(swap); }
+      if (this._defs) this.saveTracks();
+      return this._getBytes(fresh, range, count, headers, maxBytes, onChunk);
+    }
     if (conn.status >= 400 && conn.status < 500 && conn.status !== 429 && conn.transport === 'direct' && !this._browserOnly) {
     // Refused on NovaDM's own connection (4xx) but maybe not on the browser's: some CDNs check the connection
     // itself (owner 1.9.2: an HLS stream stopped at part 8 with 404 every time). Browser connections from here on.
       conn.abort(); this._browserOnly = true;
-      return this.getBytes(url, range, count, headers, maxBytes);
+      return this._getBytes(url, range, count, headers, maxBytes, onChunk);
     }
     if (conn.status >= 400) { conn.abort(); throw new HttpError(conn.status); }
     // Asked for a part but got the whole (big) file: don't read it all into memory.
-    if (range && conn.status === 200 && Number(conn.headers['content-length'] || 0) > range.length * 2) {
+    if (range && conn.status === 200 && (Number(conn.headers['content-length'] || 0) > range.length * 2 || (onChunk && range.offset > 0))) {
       conn.abort();
       throw new Error('The server does not send parts of files, so this stream can’t be downloaded in pieces');
     }
     return readAll(conn, {
-      limiter: this.limiter, taskLimiter: this.taskLimiter, timeoutMs: this.timeoutMs, stopping: () => this._stopping, maxBytes,
+      limiter: this.limiter, taskLimiter: this.taskLimiter, timeoutMs: this.timeoutMs, stopping: () => this._stopping, maxBytes, onChunk,
       onBytes: count ? (n) => { this.receivedBytes += n; this.sample(n); this.emitUpdate(); } : null,
     });
   }
@@ -789,11 +858,7 @@ class MergeDownload extends EventEmitter {
     while (this._speed.length && this._speed[0][0] < now - 3000) this._speed.shift();
   }
 
-  speed() {
-    if (this._speed.length < 2) return 0;
-    const span = (Date.now() - this._speed[0][0]) / 1000;
-    return span > 0 ? Math.round(this._speed.reduce((s, x) => s + x[1], 0) / span) : 0;
-  }
+  speed() { return util.speedOf(this._speed); }
 
   emitUpdate(force = false) {
     const now = Date.now();
@@ -805,11 +870,13 @@ class MergeDownload extends EventEmitter {
   progress() {
     const total = this.totalSegments;
     const done = this.doneSegments;
-    const frac = total ? done / total : 0;
+    // One big file per track: its pieces' sizes are known, so the size and the time left are too.
+    if (this._sized !== this.tracks) { this._sized = this.tracks; this._bytes = this.tracks.reduce((s, t) => s + t.segments.reduce((a, x) => a + (x.range ? x.range.length : NaN), 0), 0); }
+    const frac = this._bytes > 0 ? Math.min(1, this.writtenBytes / this._bytes) : total ? done / total : 0;
     const p = {
-      id: this.id, state: this.state, size: done > 4 && frac > 0 ? Math.round(this.writtenBytes / frac) : -1, sizeIsEstimate: done < total,
+      id: this.id, state: this.state, size: this._bytes > 0 ? Math.max(this._bytes, this.writtenBytes) : done > 4 && frac > 0 ? Math.round(this.writtenBytes / frac) : -1, sizeIsEstimate: done < total,
       received: this.writtenBytes, percent: frac * 100, resumable: true, segments: total, doneSegments: done,
-      speed: this.state === 'downloading' ? this.speed() : 0, connections: this.state === 'downloading' ? this.concurrency : 0,
+      speed: this.state === 'downloading' ? this.speed() : 0, connections: this.state === 'downloading' ? this._open : 0,
       error: this.error ? String(this.error.message || this.error) : null, errorCode: this.error && this.error.code ? this.error.code : null,
     };
     // A live recording has no known end: its size is what's written so far.
@@ -878,7 +945,7 @@ function firstDecodeTime(frags, track) {
 
 /** Read a whole response; chunks in order (speed limits may make them wait), end handled after them. */
 // maxBytes: a segment or key that never ends (or is huge) would otherwise fill memory and crash the app.
-function readAll(conn, { limiter, taskLimiter, timeoutMs = 30000, stopping = () => false, onBytes = null, maxBytes = 512 * 1024 * 1024 } = {}) {
+function readAll(conn, { limiter, taskLimiter, timeoutMs = 30000, stopping = () => false, onBytes = null, onChunk = null, maxBytes = 512 * 1024 * 1024 } = {}) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
@@ -890,7 +957,7 @@ function readAll(conn, { limiter, taskLimiter, timeoutMs = 30000, stopping = () 
     const limited = !!(limiter || taskLimiter);
     const keep = (chunk) => {
       clearTimeout(idle); idle = setTimeout(stall, timeoutMs);
-      chunks.push(chunk);
+      if (onChunk) onChunk(chunk); else chunks.push(chunk);
       if (onBytes) onBytes(chunk.length);
     };
     conn.res.on('data', (chunk) => {
@@ -919,4 +986,4 @@ function readAll(conn, { limiter, taskLimiter, timeoutMs = 30000, stopping = () 
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-module.exports = { MergeDownload, TrackTransmuxer, readAll };
+module.exports = { MergeDownload, readAll };

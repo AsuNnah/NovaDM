@@ -9,7 +9,7 @@ const path = require('path');
 const OUT = path.join(os.tmpdir(), 'novadm-selftest-barclick.json');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-module.exports = async ({ app, browser, browsing, ipc, chromeView }) => {
+module.exports = async ({ app, browsing, ipc, chromeView }) => {
   const result = {};
   try {
     const bm = browsing.bookmarks;

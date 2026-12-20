@@ -58,6 +58,7 @@ class HttpDownload extends EventEmitter {
     this.minPart = opts.minSplitBytes || MIN_PART;
     this.checkpointMs = opts.checkpointMs || CHECKPOINT_MS;
     this.checkpointBytes = opts.checkpointBytes || CHECKPOINT_BYTES;
+    this.relink = opts.relink || null; // a fresh link for a refused YouTube one (manager.js)
 
     this.size = opts.size ?? -1;
     this.resumable = false;
@@ -179,7 +180,6 @@ class HttpDownload extends EventEmitter {
       return null;
     }
     this.openPart();
-    this.resumedFrom = this.received;
     return { conn, seg: first };
   }
 
@@ -207,8 +207,17 @@ class HttpDownload extends EventEmitter {
     return u;
   }
 
+  async request(url, opts) {
+    const conn = await this.requestOnce(url, opts);
+    const fresh = conn.status === 403 && this.relink ? await this.relink(url) : '';
+    if (!fresh || this._stopping) return conn;
+    conn.abort();
+    this.sources = this.sources.map((u) => (u === url ? fresh : u));
+    return this.requestOnce(fresh, opts);
+  }
+
   /** Open one request, choosing the transport. */
-  async request(url, { range, first = false, extraHeaders = {}, direct = null }) {
+  async requestOnce(url, { range, first = false, extraHeaders = {}, direct = null }) {
     const headers = { ...this.headers, ...extraHeaders };
     const timeoutMs = this.connectMs ? Math.min(this.timeoutMs, Math.max(8000, this.connectMs * 5)) : this.timeoutMs;
     if (this.openConn) return this.openConn(url, { session: this.session, headers, range, timeoutMs });
@@ -729,12 +738,7 @@ class HttpDownload extends EventEmitter {
     return total / (ms / 1000);
   }
 
-  speed() {
-    if (this._speedSamples.length < 2) return 0;
-    const span = (Date.now() - this._speedSamples[0][0]) / 1000;
-    if (span <= 0) return 0;
-    return Math.round(this._speedSamples.reduce((s, x) => s + x[1], 0) / span);
-  }
+  speed() { return util.speedOf(this._speedSamples); }
 
   backoffMs(attempt) { return Math.min(this.retryDelayMs * Math.pow(1.6, attempt), 30000); }
 
@@ -777,4 +781,4 @@ function rangeMatches(headers, from, size) {
   return !!cr && Number(cr[1]) === from && (cr[3] === '*' || !(size > 0) || Number(cr[3]) === size);
 }
 
-module.exports = { HttpDownload, MIN_PART };
+module.exports = { HttpDownload };

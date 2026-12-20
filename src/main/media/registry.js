@@ -443,4 +443,4 @@ class MediaRegistry extends EventEmitter {
   }
 }
 
-module.exports = { MediaRegistry, dirPrefix };
+module.exports = { MediaRegistry };

@@ -47,4 +47,4 @@ async function serve(req, root = UI_DIR) {
 /** app://ui/X.html from NovaDM's top frame only. */
 function isUiUrl(url) { return /^app:\/\/ui\/[\w.-]+\.html(?:[?#]|$)/i.test(url || ''); }
 
-module.exports = { SCHEME, ORIGIN, UI_DIR, registerPrivileged, uiUrl, fileFor, serve, isUiUrl };
+module.exports = { SCHEME, UI_DIR, registerPrivileged, uiUrl, fileFor, serve, isUiUrl };

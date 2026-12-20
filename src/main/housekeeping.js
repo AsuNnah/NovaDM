@@ -41,4 +41,4 @@ function capSize(collection, max = 1000) {
   for (const k of collection.keys()) { if (collection.size <= max) break; collection.delete(k); }
 }
 
-module.exports = { underPressure, appMemoryBytes, cleanLeftovers, capSize, LOW_FREE, APP_SHARE };
+module.exports = { underPressure, appMemoryBytes, cleanLeftovers, capSize };

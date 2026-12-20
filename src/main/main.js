@@ -168,8 +168,8 @@ function setPageFs(tab, on) {
     if (!s.was) win.setFullScreen(false);
   }
   chromeView.setVisible(!on);
-  overlayView.setVisible(!on);
-  layout();
+  // Afterwards the panel view shows only with something in it: an empty one covers the page and takes every click.
+  if (on) { overlayView.setVisible(false); layout(); } else setPanel(panelOpen);
 }
 
 // F11 or Ctrl+L while a page is fullscreen: end the page's fullscreen first (the toolbar is hidden). True if one was.
@@ -502,7 +502,6 @@ function wireEvents() {
     setPanel(true);
     sendUI('permission-ask', info);
   });
-  on('download-video-request', (tabId) => downloadBestVideo(tabId));
   // After closeTab has finished: closing the window inside it would leave its window marker on the closed window.
   on('group-empty', (kind) => setImmediate(() => {
     const c = wins[kind];
@@ -862,12 +861,6 @@ function downloadItem(tabId, itemId, variantUrl) {
   return { ok: true };
 }
 
-function downloadBestVideo(tabId) {
-  const { items } = media.list(tabId);
-  const vid = items.find((i) => i.playing && (i.kind === 'hls' || i.kind === 'video')) || items.find((i) => i.kind === 'hls' || i.kind === 'video');
-  if (vid) { downloadItem(tabId, vid.id); setPanel(true); sendUI('open-panel', { name: 'media' }); sendMediaState(); }
-}
-
 // A copy run from source (npm start, the in-app tests) gets its own id: sharing the installed app's id made Windows
 // pick the development Electron's shortcut and show the Electron atom as NovaDM's taskbar icon.
 if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'app.novadm.browser' : 'app.novadm.browser.dev');
@@ -939,6 +932,7 @@ app.whenReady().then(async () => {
   downloads.aria2 = aria2;
   downloads.askTorrentFiles = (rec, files) => addFlow.askTorrentFiles(rec, files);
   ytdlp = new YtDlp({ settings, userDataDir: app.getPath('userData'), fetchText: toolText, download: toolDownload });
+  downloads.ytdlp = ytdlp;
   siteExt = new SiteExtensions({
     settings, userDataDir: app.getPath('userData'), createSandbox: createSiteExtSandbox,
     fetchText: async (url, { headers, session, guard }) => {

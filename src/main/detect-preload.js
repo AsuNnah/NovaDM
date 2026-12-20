@@ -1,7 +1,6 @@
 'use strict';
 // Injected into every page (isolated world). Finds media the network sniffer can't see on its own
-// (<video>/<source>/<a> links), reports the page title and poster for thumbnails, detects DRM (EME),
-// and shows a Download button when the pointer is over a <video>.
+// (<video>/<source>/<a> links), reports the page title and poster for thumbnails and detects DRM (EME).
 const { ipcRenderer, contextBridge } = require('electron');
 
 const MEDIA_EXT = /\.(mp4|m4v|webm|mkv|mov|avi|wmv|flv|mpg|mpeg|3gp|ogv|mp3|m4a|aac|flac|wav|ogg|opus|wma|m3u8|mpd|ts)(\?|#|$)/i;
@@ -135,44 +134,6 @@ function checkReadable() {
   send('novadm:readable', { ok: score > 20, url: location.href });
 }
 
-// ---- on-video download button ----------------------------------------------------------------
-let btn = null;
-function ensureButton() {
-  if (btn) return btn;
-  btn = document.createElement('div');
-  btn.textContent = 'Download';
-  btn.setAttribute('aria-hidden', 'true');
-  Object.assign(btn.style, {
-    position: 'fixed', zIndex: 2147483647, padding: '6px 12px', borderRadius: '999px',
-    background: '#3b6ef5', color: '#fff', font: '500 13px/1 system-ui, sans-serif',
-    cursor: 'pointer', display: 'none', boxShadow: '0 2px 8px rgba(0,0,0,.35)', userSelect: 'none',
-  });
-  btn.addEventListener('click', (e) => {
-    e.preventDefault(); e.stopPropagation();
-    if (!e.isTrusted) return; // page script can reach this button and call click(): only a real click downloads
-    send('novadm:download-video', { pageUrl: location.href });
-  });
-  (document.body || document.documentElement).appendChild(btn);
-  return btn;
-}
-function positionFor(video) {
-  if (!video || video.readyState === 0 || (video.clientWidth < 160 && video.clientHeight < 120)) return hideButton();
-  const r = video.getBoundingClientRect();
-  if (r.width < 160 || r.height < 100 || r.bottom < 0 || r.top > innerHeight) return hideButton();
-  const b = ensureButton();
-  b.style.display = 'block';
-  b.style.top = Math.max(8, r.top + 10) + 'px';
-  b.style.left = Math.min(innerWidth - 110, r.right - 110) + 'px';
-}
-function hideButton() { if (btn) btn.style.display = 'none'; }
-
-function onPointerMove(e) {
-  if (!e.isTrusted) return; // a page's own pointermove events don't show the button
-  const el = document.elementFromPoint(e.clientX, e.clientY);
-  const video = el && (el.closest ? el.closest('video') : null);
-  if (video) positionFor(video); else if (btn && e.target !== btn) hideButton();
-}
-
 // Hook EME in the page's main world (best-effort; a strict CSP may block this inline script).
 function injectEmeHook() {
   if (INTERNAL) return;
@@ -219,8 +180,6 @@ function boot() {
     const obs = new MutationObserver(scheduleScan);
     obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'href'] });
   } catch {}
-  document.addEventListener('pointermove', onPointerMove, { passive: true, capture: true });
-  window.addEventListener('scroll', hideButton, { passive: true });
   // Title can change after load (SPAs).
   let lastTitle = document.title;
   setInterval(() => { if (document.title !== lastTitle) { lastTitle = document.title; send('novadm:page-meta', meta()); } }, 2000);

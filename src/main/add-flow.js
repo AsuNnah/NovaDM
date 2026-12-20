@@ -234,4 +234,4 @@ function specFromUrl(url, opts = {}) {
   };
 }
 
-module.exports = { AddFlow, specFromUrl, torrentCategory };
+module.exports = { AddFlow, specFromUrl };

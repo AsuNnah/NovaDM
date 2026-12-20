@@ -6,13 +6,6 @@ const fs = require('fs');
 const path = require('path');
 const src = (f) => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8');
 
-test('R01: the page\'s video Download button reacts only to real clicks and real pointer moves', () => {
-  const js = src('main/detect-preload.js');
-  const click = /btn\.addEventListener\('click', \(e\) => \{([\s\S]*?)send\('novadm:download-video'/.exec(js);
-  assert.ok(click && /if \(!e\.isTrusted\) return;/.test(click[1]), 'a scripted click() never downloads');
-  assert.match(js, /function onPointerMove\(e\) \{\n  if \(!e\.isTrusted\) return;/, 'a scripted pointermove never shows the button');
-});
-
 test('R02: a stream segment or key that never ends stops at its size limit instead of filling memory', async () => {
   const { PassThrough } = require('stream');
   const { readAll } = require('../src/main/download/merge-dl');

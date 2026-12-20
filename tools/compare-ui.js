@@ -6,7 +6,7 @@
 // NOVADM_COMPARE_ONLY=main,menu limits it to those screens.
 const fs = require('fs');
 const path = require('path');
-const { nativeImage, webContents, nativeTheme } = require('electron');
+const { nativeImage, nativeTheme } = require('electron');
 const { shootWindow } = require('./shoot-window');
 
 // The design shows Friday 18 December 2026, 13:26: start every clock there.
@@ -49,7 +49,7 @@ const VIDEOS = [
 const GRAB = [['harbour-morning.jpg', 1520, 800], ['eastern-wall.jpg', 1520, 800], ['nets-detail.jpg', 1200, 1200], ['ferry-1994.jpg', 900, 620], ['chart-small.png', 640, 480]].map(([name, w, h]) => ({ kind: 'image', name, w, h, alt: '', url: `${PAGE}/${name}`, pageUrl: `${PAGE}/morning` }));
 
 module.exports = async (t) => {
-  const { app, browser, browsing, downloads, media, settings, adblock, ipc, getWindow, chromeView, overlayView, setPanel, addFlow } = t;
+  const { app, browser, browsing, downloads, media, settings, adblock, ipc, getWindow, chromeView, overlayView, setPanel } = t;
   const result = [];
   try {
     globalThis.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(RealDate.now() + SHIFT); } static now() { return RealDate.now() + SHIFT; } };

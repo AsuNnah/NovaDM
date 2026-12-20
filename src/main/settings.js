@@ -210,4 +210,4 @@ class Settings extends EventEmitter {
   flush() { this.store.flush(); }
 }
 
-module.exports = { Settings, SEARCH_ENGINES };
+module.exports = { Settings };

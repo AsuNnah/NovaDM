@@ -35,4 +35,4 @@ function siteSettingsFor(list, url) {
   return (Array.isArray(list) ? list : []).find((s) => s && siteMatches(s.site, host)) || null;
 }
 
-module.exports = { categoryFor, siteSettingsFor, siteMatches, CATEGORIES };
+module.exports = { categoryFor, siteSettingsFor, CATEGORIES };

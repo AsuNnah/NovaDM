@@ -211,11 +211,6 @@ function firstTfdt(buf, boxes) {
   return null;
 }
 
-/** Is this buffer a fragmented MP4 (has moof) or a plain one (moov + mdat)? */
-function isFragmented(buf) {
-  return readBoxes(buf).some((b) => b.type === 'moof' || b.type === 'mvex');
-}
-
 /** Parse a sidx box: segment byte ranges (relative to the end of the sidx + first_offset) and durations. */
 function parseSidx(buf, box) {
   const p0 = box.start + box.header;
@@ -274,4 +269,4 @@ function writeDuration(fd, seconds) {
   return true;
 }
 
-module.exports = { readBoxes, children, child, makeBox, parseInit, Mp4Merger, isFragmented, parseSidx, writeDuration };
+module.exports = { readBoxes, children, child, makeBox, parseInit, Mp4Merger, parseSidx, writeDuration };

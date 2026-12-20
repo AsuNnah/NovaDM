@@ -111,6 +111,15 @@ function subtitleChoices(info, title) {
   return out;
 }
 
+/** Do two YouTube file links lead to the same file? False for links of any other site. */
+function sameYouTubeFile(a, b) {
+  try {
+    const [x, y] = [new URL(a), new URL(b)];
+    return [x, y].every((u) => /\.googlevideo\.com$/i.test(u.hostname) && u.searchParams.get('clen'))
+      && ['itag', 'clen', 'lmt', 'xtags'].every((k) => x.searchParams.get(k) === y.searchParams.get(k));
+  } catch { return false; }
+}
+
 class YtDlp {
   /** ctx: { settings, userDataDir, download(url, dest, onProgress), fetchText(url), run (tests) } */
   constructor(ctx) {
@@ -173,7 +182,12 @@ class YtDlp {
   uninstall() { fs.rmSync(this.dir, { recursive: true, force: true }); }
 
   /** What yt-dlp finds on a page. cookies: Electron cookie objects for the page (stay on this PC). */
-  async find(pageUrl, { cookies = [], referer = '' } = {}) {
+  async find(pageUrl, opts) { return choicesFrom(await this.info(pageUrl, opts)); }
+
+  /** The addresses of all files on a page, for relinker() in download/manager.js. */
+  async links(pageUrl, opts) { return ((await this.info(pageUrl, opts)).formats || []).map((f) => f.url).filter(Boolean); }
+
+  async info(pageUrl, { cookies = [], referer = '' } = {}) {
     if (!/^https?:\/\//i.test(pageUrl)) throw new Error('Not a web page');
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-ytdlp-'));
     const cookieFile = path.join(tmp, 'cookies.txt');
@@ -183,7 +197,7 @@ class YtDlp {
       if (/^https?:/i.test(referer)) args.push('--referer', referer);
       args.push('--', pageUrl);
       const out = await this.run(args);
-      return choicesFrom(JSON.parse(out));
+      return JSON.parse(out);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true }); // the cookies never stay on disk
     }
@@ -208,4 +222,4 @@ class YtDlp {
   }
 }
 
-module.exports = { YtDlp, choicesFrom, shaFromList, netscapeCookies, ASSET };
+module.exports = { YtDlp, choicesFrom, sameYouTubeFile, shaFromList, netscapeCookies, ASSET };

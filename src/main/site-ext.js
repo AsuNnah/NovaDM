@@ -168,4 +168,4 @@ class SiteExtensions {
   }
 }
 
-module.exports = { SiteExtensions, matchPattern, readManifest, cleanItems, MANIFEST };
+module.exports = { SiteExtensions, matchPattern, readManifest, cleanItems };

@@ -107,4 +107,4 @@ function mirrorKey(u) {
   }
 }
 
-module.exports = { classify, dedupeKey, mirrorKey, SEGMENT_NAME };
+module.exports = { classify, dedupeKey, mirrorKey };
