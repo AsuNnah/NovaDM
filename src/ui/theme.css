@@ -2,8 +2,8 @@
    Pages keep only their own layout and take every colour and font from here (test/quiet-frame.test.js checks it).
    Text is 12, 13, 14, 18 or 24 px; spacing 4, 8, 12, 16 or 24; controls are 30 high, file rows 50, other rows 32.
    --accent and --on follow Settings → Appearance: main.js adds them on top (accent.js). */
-@font-face { font-family: Selawik; font-weight: 400; src: url(fonts/selawik-latin-400-normal.woff2) format('woff2'); }
-@font-face { font-family: Selawik; font-weight: 600; src: url(fonts/selawik-latin-600-normal.woff2) format('woff2'); }
+@font-face { font-family: 'NovaDM UI'; font-weight: 400; src: url(fonts/novadm-ui-latin-400.woff2) format('woff2'); }
+@font-face { font-family: 'NovaDM UI'; font-weight: 600; src: url(fonts/novadm-ui-latin-600.woff2) format('woff2'); }
 :root {
   color-scheme: light;
   --bg: #F3F3F3; --surface: #FBFBFB; --raised: #FFFFFF; --ink: #1B1B1B; --muted: #5D5D5D; --line: #E0E0E0;
@@ -11,7 +11,7 @@
   --trackbg: color-mix(in srgb, var(--ink) 22%, transparent); --tint: color-mix(in srgb, var(--ink) 6%, transparent);
   --sel: linear-gradient(var(--accent), var(--accent)) 0 50% / 3px 16px no-repeat;
   --shadow: 0 8px 16px rgb(0 0 0 / .14); --dim: rgb(0 0 0 / .35);
-  --ui: 'Segoe UI Variable Text', 'Segoe UI', Selawik, system-ui, sans-serif;
+  --ui: 'Segoe UI Variable Text', 'Segoe UI', 'NovaDM UI', system-ui, sans-serif;
   --disp: 'Segoe UI Variable Display', var(--ui); --mono: 'Cascadia Mono', Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) {

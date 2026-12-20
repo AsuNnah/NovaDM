@@ -251,10 +251,12 @@ function sendUI(name, data) {
   if (OPENS.test(name) && wins[curKind]) { wins[curKind].place = PLACES[name === 'open-panel' ? data.name : name] || 'bar'; layout(); }
   if (TAKES_KEYS.test(name) && !/^(clipboard|page)$/.test(data.origin) && !overlayView.webContents.isDestroyed()) overlayView.webContents.focus();
   if (name === 'open-panel' && data && PANEL_BUTTONS[data.name] && !data.anchor && chromeView && !chromeView.webContents.isDestroyed()) {
-    const ids = JSON.stringify(PANEL_BUTTONS[data.name]);
-    // A fixed script: only the button ids, from the table above, are put into it.
-    const find = `(() => { for (const id of ${ids}) { const b = document.getElementById(id); if (b && b.offsetParent) return { fromRight: Math.round(window.innerWidth - b.getBoundingClientRect().right) }; } return null; })()`;
-    chromeView.webContents.executeJavaScript(find).catch(() => null).then((anchor) => sendNow(name, anchor ? { ...data, anchor } : data));
+    // A fixed script: where every visible toolbar button is. The choice of button is made here.
+    const places = `Object.fromEntries([...document.querySelectorAll('[id$="-btn"], [id$="-pill"]')].filter((b) => b.offsetParent).map((b) => [b.id, Math.round(window.innerWidth - b.getBoundingClientRect().right)]))`;
+    chromeView.webContents.executeJavaScript(places).catch(() => ({})).then((at) => {
+      const id = PANEL_BUTTONS[data.name].find((b) => b in at);
+      sendNow(name, id ? { ...data, anchor: { fromRight: at[id] } } : data);
+    });
     return;
   }
   sendNow(name, data);
