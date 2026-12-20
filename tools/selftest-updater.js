@@ -15,6 +15,7 @@ const until = async (fn, ms = 20000) => { const t0 = Date.now(); while (Date.now
 
 module.exports = async ({ app, ipc, chromeView, overlayView }) => {
   const result = {};
+  if (process.platform !== 'win32') { fs.writeFileSync(OUT, JSON.stringify({ skipped: 'Windows only: on Linux the package manager updates NovaDM' })); return app.exit(0); }
   const cacheDir = path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'novadm-test-updater');
   try {
     const { autoUpdater } = require('electron-updater');
@@ -68,6 +69,10 @@ module.exports = async ({ app, ipc, chromeView, overlayView }) => {
     result.fatal = String(e && e.stack || e);
   }
   try { fs.rmSync(cacheDir, { recursive: true, force: true }); } catch {}
+  const r = result;
+  r.checks = {
+    update: r.update?.phase === 'ready' && r.update.version === '9.9.9' && !!r.update.pill && r.update.installCalled, tampered: r.tampered?.downloadedAgain && r.tampered.phase !== 'ready',
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(0);
 };

@@ -132,7 +132,7 @@ module.exports = async ({ app, downloads, settings, scheduler, background, overl
     // 6. Starting NovaDM again (same profile) hands over to this one and exits.
     const env = { ...process.env };
     delete env.NOVADM_SELFTEST;
-    const child = spawn(process.execPath, [app.getAppPath()], { env, stdio: 'ignore' });
+    const child = spawn(process.execPath, [app.getAppPath(), ...(app.commandLine.hasSwitch('no-sandbox') ? ['--no-sandbox'] : [])], { env, stdio: 'ignore' });
     const code = await new Promise((r) => { const t = setTimeout(() => { try { child.kill(); } catch {} r('still running'); }, 15000); child.on('exit', (c) => { clearTimeout(t); r(c); }); });
     await sleep(500);
     result.secondInstance = { exitCode: code, broughtBack: getWindow() ? getWindow().isVisible() : false };
@@ -142,6 +142,13 @@ module.exports = async ({ app, downloads, settings, scheduler, background, overl
   } catch (e) {
     result.fatal = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    schedule: r.beforeWindow === 'scheduled' && r.inWindow === 'downloading' && r.afterWindow?.state === 'scheduled' && r.nextWindow?.sameBytes, queueLimit: r.queueLimit?.peak === 1 && r.queueLimit.allDone,
+    motw: process.platform !== 'win32' || r.motw?.length > 0, threat: r.threat?.scan === 'threat' && r.threat.event === 'setup.exe', cleanScan: r.cleanScan === 'clean',
+    afterDone: r.afterDone?.dialog && r.afterDone.action === 'shutdown' && r.afterDone.resetTo === 'nothing', afterDoneCancelled: r.afterDoneCancelled?.ran === false, keepAwake: r.keepAwake,
+    tray: r.tray?.windowAlive && r.tray.visible === false && r.tray.trayIcon, secondInstance: r.secondInstance?.broughtBack,
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(0);
 };

@@ -68,6 +68,10 @@ module.exports = async ({ app, browser, chromeView }) => {
   } catch (e) {
     result.error = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    ready: r.ready, installed: r.installed?.length === 1, runsInPages: r.page?.darkReaderActive, toolbar: r.toolbar?.buttons === 1, store: r.store?.addOrRemove && !r.store.switchToChrome,
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(0);
 };

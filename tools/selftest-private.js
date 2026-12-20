@@ -95,6 +95,11 @@ module.exports = async ({ app, browser, ipc, browsing }) => {
   } catch (e) {
     result.fatal = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    opened: r.opened?.windows === 2 && r.opened.normalTabsUnchanged, look: r.look?.privateClass && r.look.tabsShown === 1, incognito: r.tabs?.incognito, cookiesApart: r.cookies?.privateHasIt === 1 && r.cookies.normalHasIt === 0,
+    closed: r.closed?.windows === 1 && r.closed.privateCookiesLeft === 0, closedByWindow: r.closedByWindow?.privateTabs === 0 && r.closedByWindow.normalStillWorks, mainClosed: r.mainClosed?.privateStillOpen && r.mainClosed.savedTabsKept, normalBack: r.normalBack?.windows === 2,
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(0);
 };

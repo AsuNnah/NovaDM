@@ -105,6 +105,10 @@ module.exports = async ({ app, browser, downloads, settings }) => {
   } catch (e) {
     result.fatal = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    auto: r.auto?.state === 'done' && r.auto.sha256ok && r.auto.serverPeak > 6 && r.auto.cookies.join() === 'sid=nova123', browser: r.browser?.state === 'done' && r.browser.sha256ok && r.browser.engineMaxConnections <= 6, directTls: r.directTls?.transport === 'direct',
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.quit();
 };

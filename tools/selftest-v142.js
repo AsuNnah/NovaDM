@@ -63,6 +63,10 @@ module.exports = async ({ app, browser }) => {
   } catch (e) {
     result.fatal = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    links: r.cases?.length === 6 && r.cases.every((c) => c.ok),
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(0);
 };

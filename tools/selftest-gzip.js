@@ -53,6 +53,10 @@ module.exports = async ({ app, downloads, settings }) => {
   } catch (e) {
     result.error = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    auto: r.auto?.state === 'done' && r.auto.whole === 'stored gzip bytes', direct: r.direct?.state === 'done' && r.direct.whole === 'stored gzip bytes',
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(0);
 };

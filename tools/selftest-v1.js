@@ -29,6 +29,7 @@ module.exports = async ({ app, browser, settings, ipc, chromeView, browsing }) =
       // Clicking a restored tab loads it.
       const other = tabs.find((t) => t.discarded);
       if (other) { browser.selectTab(other.id); await loaded(other); result.loadsOnSelect = !other.discarded && !!other.wc && !!other.wc.getURL(); } // (the test server is gone now: an error page)
+      result.checks = { restored: result.restored.length === 2 && result.activeIndex === 1 && result.restored[1].loaded && !result.restored[0].loaded, historyCleared: result.historyAfterClear <= 1, bookmarksKept: result.bookmarksKept === 1, loadsOnSelect: result.loadsOnSelect };
       fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
       app.exit(0);
       return;
@@ -85,7 +86,7 @@ module.exports = async ({ app, browser, settings, ipc, chromeView, browsing }) =
     browser.openInternal('history');
     const ht = browser.activeTab();
     await loaded(ht); await sleep(800);
-    result.historyPage = await ht.wc.executeJavaScript("document.querySelectorAll('.row').length");
+    result.historyPage = await ht.wc.executeJavaScript("document.querySelectorAll('.hr').length");
 
     // 6. Size of NovaDM's screens.
     settings.set({ uiScale: '125' });
@@ -129,6 +130,12 @@ module.exports = async ({ app, browser, settings, ipc, chromeView, browsing }) =
   } catch (e) {
     result.fatal = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    history: r.history?.titles.join() === 'Beta page,Alpha page' && !r.history.privateRecorded, historySearch: r.historySearch?.join() === 'Beta page', suggestions: r.suggestions?.length === 2, bookmark: r.bookmark?.bar.shown && r.bookmark.bar.chips === 1 && r.bookmark.bar.star,
+    find: r.find?.count === '1 of 3' && r.find.afterNext === '2 of 3', historyPage: r.historyPage === 2, uiScale: r.uiScale?.zoom === 1.25,
+    thirdPartyCookies: typeof r.thirdPartyCookies === 'string' || r.thirdPartyCookies?.stored.length === 0, sessionFile: r.sessionFile?.tabs.length === 2 && r.sessionFile.active === 1,
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.quit(); // a normal quit: runs "clear when NovaDM closes" and saves the tabs
 };

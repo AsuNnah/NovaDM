@@ -25,6 +25,7 @@ module.exports = async ({ app, browser, settings, ipc, chromeView, downloads }) 
       result.jitless = app.commandLine.getSwitchValue('js-flags');
       result.level = settings.get('securityLevel');
       settings.set({ securityLevel: 'standard' });
+      result.checks = { jitless: /jitless/.test(result.jitless), level: result.level === 'safer' };
       fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
       app.exit(0);
       return;
@@ -125,6 +126,12 @@ module.exports = async ({ app, browser, settings, ipc, chromeView, downloads }) 
   } catch (e) {
     result.fatal = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    noise: r.fingerprinting?.sameSiteSameNoise && r.fingerprinting.otherSiteOtherNoise && r.fingerprinting.noiseDiffersFromReal, strict: r.fingerprinting?.strict.blankCanvas && r.fingerprinting.strict.cpu === 4,
+    safer: r.safer && !r.safer.scriptRan && r.safer.fontRequests === 0 && !r.safer.autoplay, safest: r.safest?.scriptRan === false, standard: r.standard?.scriptRan && r.standard.fontRequests === 1,
+    shortcuts: r.shortcuts && Object.values(r.shortcuts).every(Boolean), altClick: r.altClick?.downloaded && r.altClick.pageStayed,
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.quit();
 };

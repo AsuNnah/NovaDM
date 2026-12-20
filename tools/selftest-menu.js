@@ -51,6 +51,11 @@ module.exports = async ({ app, browser, downloads, settings, chromeView }) => {
   } catch (e) {
     result.error = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    link: r.link?.includes('Download link') && r.link.includes('Open link in private window'), image: r.image?.includes('Download image'), video: r.video?.includes('Download video'),
+    editable: r.editable?.includes('Paste'), selection: r.selection?.some((t) => /^Search for/.test(t)), page: r.page?.includes('Reload'), downloadLink: r.downloadLink?.added,
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(0);
 };

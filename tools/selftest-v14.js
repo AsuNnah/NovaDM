@@ -180,6 +180,12 @@ module.exports = async ({ app, browser, settings, ipc, chromeView, overlayView, 
   } catch (e) {
     result.fatal = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    newTabFocus: r.newTabFocus?.toolbarFocused && r.newTabFocus.activeElement === 'url', siteSearch: r.searchOk, tabSearch: r.tabSearch?.rows === 1 && r.tabSearch.after === 'Beta page', addonsDismiss: r.addons?.badgeAfterDismiss === false,
+    reportPrivate: r.report?.leaks.length === 0, uiChannel: /refused/.test(r.uiChannel?.fromWebPage) && /refused/.test(r.uiChannel?.fromNovaDmPage), devtools: r.devtools?.opened, phishing: r.phishing?.warned && r.phishing.continued && r.phishing.offNoWarning,
+    update: r.update?.badge && /9\.9\.9/.test(r.update.menu[0]), webrtc: r.webrtc?.withProxy === 'disable_non_proxied_udp' && r.webrtc.newTabWithProxy === 'disable_non_proxied_udp' && r.webrtc.after === r.webrtc.policy,
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(0);
 };

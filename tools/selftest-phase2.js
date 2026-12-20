@@ -219,7 +219,9 @@ module.exports = async ({ app, browser, downloads, settings, overlayView, ipc, a
     const pstats = { proxied: 0, challenges: 0 };
     const proxy = await startProxy(pstats);
     step('proxy started');
-    settings.set({ proxyUser: 'nova', proxyPassEnc: require('../src/main/proxy').encryptPassword('secret') });
+    const px = require('../src/main/proxy');
+    settings.set({ proxyUser: 'nova', proxyPassEnc: await px.encryptPassword('secret') });
+    await px.primeCredentials(settings); // encrypting and decrypting are asynchronous since 1.7.10
     step('password saved');
     settings.set({ proxyMode: 'manual', proxyType: 'http', proxyServer: '127.0.0.1:' + proxy.port, proxyBypass: '<-loopback>' });
     step('proxy set');
@@ -241,6 +243,12 @@ module.exports = async ({ app, browser, downloads, settings, overlayView, ipc, a
   } catch (e) {
     result.fatal = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    capture: r.captureDialog?.shown && r.captureDialog.hasName && r.capture?.sameBytes, duplicateNotice: r.duplicateNotice, blob: r.blob?.text === 'hello from a blob', post: r.post?.state === 'done',
+    pattern: r.patternList && r.pattern, clipboard: r.clipboardDialog && r.clipboard === 'done', speedLimit: r.speedLimit?.state === 'done' && r.speedLimit.avgKBps < 350, checksum: r.checksum?.good === 'ok' && r.checksum.bad === 'mismatch',
+    refresh: r.refreshBefore?.errorCode === 'LINK_EXPIRED' && r.refresh?.sameBytes, autoResume: r.autoResume?.state === 'done', proxy: r.proxy?.state === 'done' && r.proxy.proxied > 0,
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(0);
 };

@@ -10,6 +10,7 @@ const http = require('http');
 const { execFileSync } = require('child_process');
 const { nativeTheme } = require('electron');
 
+const TAR = process.platform === 'win32' ? path.join(process.env.SystemRoot, 'System32', 'tar.exe') : '/usr/bin/bsdtar';
 const OUT = path.join(os.tmpdir(), 'novadm-selftest-phase7.json');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 15000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = await fn(); if (v) return v; await sleep(120); } return null; };
@@ -21,7 +22,7 @@ module.exports = async ({ app, browser, downloads, settings, ipc, chromeView, ap
     // A zip to serve.
     fs.mkdirSync(path.join(tmp, 'pack'));
     fs.writeFileSync(path.join(tmp, 'pack', 'inside.txt'), 'unpacked!');
-    execFileSync(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-a', '-c', '-f', path.join(tmp, 'pack.zip'), '-C', path.join(tmp, 'pack'), 'inside.txt']);
+    execFileSync(TAR, ['-a', '-c', '-f', path.join(tmp, 'pack.zip'), '-C', path.join(tmp, 'pack'), 'inside.txt']);
     const seen = { ua: new Set(), curl: null, hook: null, active: 0, peak: 0 };
     const big = Buffer.alloc(3 * 1024 * 1024, 9);
     const server = http.createServer((req, res) => {
@@ -104,11 +105,9 @@ module.exports = async ({ app, browser, downloads, settings, ipc, chromeView, ap
     settings.set({ siteSettings: [], categoryRules: [] });
 
     // 6. Unpack archives + 7. program and webhook
-    const nodeExe = execFileSync('where.exe', ['node']).toString().split(/\r?\n/)[0].trim();
-    const script = path.join(tmp, 'hook.js');
-    const evidence = path.join(tmp, 'program-got.txt');
-    fs.writeFileSync(script, `require('fs').writeFileSync(${JSON.stringify(evidence)}, process.argv.slice(2).join('|'));`);
-    settings.set({ extractArchives: true, afterProgram: nodeExe, afterArgs: `"${script}" "{file}" {name}`, webhookUrl: base + '/hook' });
+    // The program: tar, packing the download into a new file (NovaDM refuses shells and script hosts such as node).
+    const evidence = path.join(tmp, 'program-made.tar');
+    settings.set({ extractArchives: true, afterProgram: TAR, afterArgs: `-c -f "${evidence}" "{file}"`, webhookUrl: base + '/hook' });
     downloads.add({ kind: 'http', url: base + '/files/pack.zip', name: 'pack.zip' });
     const zd = await doneByName('pack.zip');
     const unpacked = await until(() => { const d = byName('pack.zip'); return d && d.extract === 'done' && d; }, 10000);
@@ -116,7 +115,7 @@ module.exports = async ({ app, browser, downloads, settings, ipc, chromeView, ap
     result.after = {
       zip: zd && zd.state,
       unpacked: unpacked ? fs.readFileSync(path.join(path.dirname(unpacked.savePath), 'pack', 'inside.txt'), 'utf8') : null,
-      program: fs.existsSync(evidence) ? fs.readFileSync(evidence, 'utf8') : null,
+      program: fs.existsSync(evidence),
       webhook: seen.hook && { event: seen.hook.event, name: seen.hook.name },
     };
     settings.set({ extractArchives: false, afterProgram: '', webhookUrl: '' });
@@ -145,6 +144,12 @@ module.exports = async ({ app, browser, downloads, settings, ipc, chromeView, ap
   } catch (e) {
     result.fatal = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    appearance: r.appearance?.themeSource === 'light' && r.appearance.accent === require('../src/main/accent').accentFor('#10b981').light[0], shortcuts: r.shortcuts?.zoomedTo > 0 && r.shortcuts.resetTo === 0 && r.shortcuts.newTab, curl: r.curl?.state === 'done' && r.curl.server?.cookie === 'session=xyz',
+    rule: r.rule?.folder && r.rule.category === 'images', password: r.passwordRoundTrip && r.site?.passwordHiddenFromPages, site: r.site?.state === 'done' && r.site.userAgents.join() === 'NovaDM-Test-Agent' && r.site.peakConnections === 1, signIn: r.site?.signInContent === 'secret',
+    unpacked: r.after?.unpacked === 'unpacked!', program: r.after?.program, webhook: r.after?.webhook?.name === 'pack.zip', backup: r.backup?.back && r.backup.curlBack, mcp: r.mcpTools?.length > 0,
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(0);
 };
