@@ -6,7 +6,18 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.10.3] — 2026-12-20
+
 ### Changed
+- **Faster downloads from far-away HTTP/2 servers.** NovaDM's own connections were meant to use HTTP/1.1, but servers could
+  pick HTTP/2, which allows little data on the way per connection. With 100 ms of delay, one connection went from 2 to
+  30 MB/s in our test.
+- After a server says it is busy, NovaDM opens one more connection at a time again once it has been stable for 30 seconds.
+  Before, a short "busy" at the start left a download with fewer connections until its end.
+- One failed connection no longer switches NovaDM's own connections off for that server until you restart the app. Two
+  failures at different moments or a refusal do, for 10 minutes.
+- Connections stay open for the next part of a download or stream, which saves setting up a new one for each part.
+- Less work per received piece of a download.
 - The font NovaDM brings along for Linux, a Latin subset of Microsoft's Selawik, is now called "NovaDM UI", as its
   license asks of changed versions. It looks the same.
 

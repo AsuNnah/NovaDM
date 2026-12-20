@@ -29,6 +29,8 @@ const TICK_MS = 250;
 const SHED_AFTER_MS = 2000; // a crawling connection is judged after this long
 const SAMPLE = 64 * 1024; // bytes compared to see whether a mirror has the same file
 const RAMP_MS = 1000; // time to measure each slow-start step
+const SAMPLE_MS = 50; // received bytes are counted in steps of this long
+const RAISE_MS = 30000; // after "server busy": wait this long before trying one more connection
 const BROWSER_H1_CAP = 6; // Chromium's per-server limit for HTTP/1.1
 
 class HttpDownload extends EventEmitter {
@@ -59,6 +61,8 @@ class HttpDownload extends EventEmitter {
     this.minPart = opts.minSplitBytes || MIN_PART;
     this.checkpointMs = opts.checkpointMs || CHECKPOINT_MS;
     this.checkpointBytes = opts.checkpointBytes || CHECKPOINT_BYTES;
+    this.raiseFirstMs = opts.raiseMs || RAISE_MS;
+    this.raiseMs = this.raiseFirstMs;
     this.relink = opts.relink || null; // a fresh link for a refused YouTube one (manager.js)
 
     this.home = this.sources[0]; // the server the headers were given for
@@ -79,6 +83,8 @@ class HttpDownload extends EventEmitter {
     this.lastStepSpeed = 0;
     this.stepStartedAt = 0;
     this.holdUntil = 0; // after 429/503: don't open new connections before this time
+    this.raisedAt = 0;
+    this.refusedAt = 0; // the server said "busy" and the target went down (see raiseAgain)
     this.connectMs = 0;
     this._srcIdx = 0;
     this._stopping = false;
@@ -337,9 +343,31 @@ class HttpDownload extends EventEmitter {
         this.cap = Math.max(1, active);
       }
     }
+    this.raiseAgain(now, limit);
     this.shedSlow(now);
     if (now - this._lastCheckpoint >= this.checkpointMs || this._sinceCheckpoint >= this.checkpointBytes) this.checkpoint().catch((err) => { if (!this._stopping) this.fail(err); });
     this.emitUpdate();
+  }
+
+  // "Server busy" (429/503) can last a moment: after a stable while, try one more connection, and the next one sooner.
+  // Refused again (lowerCap): wait twice as long.
+  raiseAgain(now, limit) {
+    if (!this.refusedAt || now < this.holdUntil || now - this.refusedAt < this.raiseMs) return;
+    if (this.cap >= limit) { this.refusedAt = 0; return; }
+    if (this.activeConns() < this.cap) return; // not even the current number is in use
+    if (this.raisedAt) this.raiseMs = Math.max(this.raiseMs / 2, 500); // the last one held
+    this.cap++;
+    this.raisedAt = this.refusedAt = now;
+    this.fillConnections();
+  }
+
+  lowerCap(cap, busy) {
+    this.cap = Math.max(1, Math.min(this.cap, cap));
+    this.steady = true;
+    if (!busy) { this.refusedAt = 0; return; } // 403: a fixed limit, asking again won't help
+    this.raiseMs = Math.max(this.raiseFirstMs, this.raisedAt ? Math.min(this.raiseMs * 2, 300000) : 0);
+    this.raisedAt = 0;
+    this.refusedAt = Date.now();
   }
 
   // A connection that crawls next to fast ones (a slow server behind a load balancer, a bad route) reconnects for the
@@ -412,7 +440,7 @@ class HttpDownload extends EventEmitter {
       if (this._stopping || this._finishing) return;
       const fatal = (err instanceof HttpError && err.fatal) || ['LINK_EXPIRED', 'NO_SPACE', 'ENOSPC', 'WRONG_PART'].includes(err && err.code); // WRONG_PART: after its retries
       if (fatal || this.activeConns() <= 1) this.fail(err);
-      else if (!c.total) this.cap = Math.max(1, this.activeConns() - 1); // never got a byte: the server takes no more connections
+      else if (!c.total) this.lowerCap(this.activeConns() - 1, true); // never got a byte: the server takes no more connections
     }).finally(() => {
       c.closed = true;
       this.conns.delete(c);
@@ -483,8 +511,7 @@ class HttpDownload extends EventEmitter {
         const others = this.activeConns() - 1;
         if ((status === 403 || status === 429 || status === 503) && others > 0) {
           // Too many connections for this server: hold at the current count and let others take this part.
-          this.cap = Math.max(1, others);
-          this.steady = true;
+          this.lowerCap(others, status !== 403);
           if (status !== 403) this.holdUntil = Date.now() + (err.retryAfter || 5000);
           return;
         }
@@ -770,8 +797,10 @@ class HttpDownload extends EventEmitter {
 
   sample(c, bytes) {
     const now = Date.now();
-    this._speedSamples.push([now, bytes]);
-    c.samples.push([now, bytes]);
+    for (const list of [this._speedSamples, c.samples]) {
+      const last = list[list.length - 1];
+      if (last && now - last[0] < SAMPLE_MS) last[1] += bytes; else list.push([now, bytes]);
+    }
     const cut = now - 3000;
     while (this._speedSamples.length && this._speedSamples[0][0] < cut) this._speedSamples.shift();
     while (c.samples.length && c.samples[0][0] < cut) c.samples.shift();
