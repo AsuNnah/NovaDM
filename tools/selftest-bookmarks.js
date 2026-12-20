@@ -61,6 +61,7 @@ module.exports = async ({ app, browser, browsing, chromeView }) => {
     const headings = await page.executeJavaScript("[...document.querySelectorAll('#folders .si > span:first-of-type')].map((e) => e.textContent).filter((t) => /bookmarks/i.test(t)).join('|')");
     await page.executeJavaScript("document.getElementById('newFolder').click()");
     await until(() => bm.nodes.some((n) => n.type === 'folder' && n.title === 'New folder'));
+    await until(async () => (await rows()).includes('New folder')); // the page draws it a moment later
     // Drag "O" (in Other) onto the "New folder" row's middle: it goes inside.
     const nf = bm.nodes.find((n) => n.type === 'folder' && n.title === 'New folder');
     await page.executeJavaScript(`(async () => {
