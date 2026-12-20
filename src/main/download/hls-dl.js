@@ -15,7 +15,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const net = require('../net');
-const { retryAfterMs } = require('../util');
+const { retryAfterMs, speedOf } = require('../util');
 const { readAll } = require('./merge-dl'); // the same reader, speed limits included
 const hls = require('../media/hls');
 const diagnostics = require('../diagnostics');
@@ -380,6 +380,7 @@ class HlsDownload extends EventEmitter {
   // Slow start for segments: double the parallel fetches while the total speed still rises.
   tune() {
     if (this._stopping) return;
+    this.emitUpdate(); // the speed shown falls too when nothing arrives
     const now = Date.now();
     const limit = this.maxTarget();
     if (this.target > limit) this.target = limit;
@@ -733,12 +734,7 @@ class HlsDownload extends EventEmitter {
     return total / (ms / 1000);
   }
 
-  speed() {
-    if (this._speed.length < 2) return 0;
-    const span = (Date.now() - this._speed[0][0]) / 1000;
-    if (span <= 0) return 0;
-    return Math.round(this._speed.reduce((s, x) => s + x[1], 0) / span);
-  }
+  speed() { return speedOf(this._speed); }
 
   backoffMs(attempt) { return Math.min(this.retryDelayMs * Math.pow(1.6, attempt), 30000); }
 

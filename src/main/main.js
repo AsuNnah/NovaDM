@@ -932,6 +932,7 @@ app.whenReady().then(async () => {
   downloads.aria2 = aria2;
   downloads.askTorrentFiles = (rec, files) => addFlow.askTorrentFiles(rec, files);
   ytdlp = new YtDlp({ settings, userDataDir: app.getPath('userData'), fetchText: toolText, download: toolDownload });
+  downloads.ytdlp = ytdlp;
   siteExt = new SiteExtensions({
     settings, userDataDir: app.getPath('userData'), createSandbox: createSiteExtSandbox,
     fetchText: async (url, { headers, session, guard }) => {

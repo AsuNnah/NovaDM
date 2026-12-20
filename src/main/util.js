@@ -257,9 +257,15 @@ function dropMimeDefault(file, mime, desktop) {
   return changed;
 }
 
+/** Bytes per second over the last 3 seconds, from [time, bytes] samples. Nothing lately is 0, not the last known speed. */
+function speedOf(samples, now = Date.now()) {
+  const recent = samples.filter(([t]) => t >= now - 3000);
+  return recent.length ? Math.round((recent.reduce((s, x) => s + x[1], 0) * 1000) / Math.max(1000, now - recent[0][0])) : 0;
+}
+
 module.exports = {
   tarPath, exeName, dropMimeDefault,
   CATEGORIES, CATEGORY_LABELS, extOf, categoryOf, sanitizeFilename, filenameFromDisposition,
   filenameFromUrl, ensureExt, uniquePath, hostOf, retryAfterMs, siteOf, menuText, delay, uid,
-  extractLinks, expandPattern, hashKind, keepPrevious, previousVersion, restorePrevious
+  extractLinks, expandPattern, hashKind, keepPrevious, previousVersion, restorePrevious, speedOf,
 };

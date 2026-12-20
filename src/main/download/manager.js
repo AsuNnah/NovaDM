@@ -12,6 +12,8 @@ const { TorrentDownload, insideDir } = require('./torrent-dl');
 const { RateLimiter } = require('./limiter');
 const { JsonStore } = require('../store');
 const util = require('../util');
+const net = require('../net');
+const { sameYouTubeFile } = require('../ytdlp');
 const post = require('./postprocess');
 const diagnostics = require('../diagnostics');
 const { normalizeQueues } = require('../scheduler');
@@ -34,6 +36,7 @@ class DownloadManager extends EventEmitter {
     this.scanFile = opts.scanFile || post.scanFile;
     this.scheduler = null; // set by main: decides whether a queue waits for its time window
     this.ffmpeg = null; // set by main (ffmpeg.js): joins WebM/plain MP4 tracks, conversions
+    this.ytdlp = null; // set by main (ytdlp.js): fresh links for YouTube files (see relinker)
     this.aria2 = null; // set by main (torrent/aria2.js): torrents and magnet links
     this.askTorrentFiles = null; // set by main: (rec, files) => Promise<'1,3' | null>
     this.seeders = new Map(); // id -> TorrentDownload still seeding after it finished
@@ -307,7 +310,7 @@ class DownloadManager extends EventEmitter {
     };
     if (rec.kind === 'merge') {
       // Separate picture and sound files given directly (yt-dlp).
-      return new MergeDownload({ ...common, concurrency: Math.min(16, connections), ffmpeg: this.ffmpeg, source: rec.mergeSource });
+      return new MergeDownload({ ...common, concurrency: Math.min(16, connections), ffmpeg: this.ffmpeg, source: rec.mergeSource, relink: this.relinker(rec) });
     }
     if (rec.kind === 'dash' || (rec.kind === 'hls' && rec.separateAudio)) {
       // Separate picture and sound (DASH, or HLS with an audio rendition): one merged MP4.
@@ -329,9 +332,43 @@ class DownloadManager extends EventEmitter {
     return new HttpDownload({
       ...common, sources: rec.sources.concat(rec.mirrors), size: rec.size,
       connections,
-      minSplitBytes: (this.settings.get('minSplitKB') || 512) * 1024,
+      minSplitBytes: (this.settings.get('minSplitKB') || 512) * 1024, relink: this.relinker(rec),
       allowRename: !!rec.allowRename && rec.received === 0,
     });
+  }
+
+  /**
+   * About a third of the links YouTube gives serve only the start of the file and answer 403 for the rest, for good; links also
+   * expire. relink(url): another link to the same file, checked at its last byte, or '' when there is none.
+   */
+  relinker(rec) {
+    if (!this.ytdlp || !rec.pageUrl) return null;
+    const session = rec.incognito ? this.privateSession : this.session;
+    const dead = new Set();
+    let links = []; let lookups = 0; let queue = Promise.resolve('');
+    const works = async (url) => {
+      const last = Number(new URL(url).searchParams.get('clen')) - 1;
+      const c = await net.open(url, { session, headers: {}, range: `bytes=${last}-${last}`, timeoutMs: 15000 });
+      c.abort();
+      return c.status === 206;
+    };
+    const find = async (url) => {
+      dead.add(url);
+      for (;;) {
+        const hit = links.find((u) => !dead.has(u) && sameYouTubeFile(u, url));
+        if (hit && await works(hit)) {
+          rec.sources = (rec.sources || []).map((u) => (u === url ? hit : u));
+          if (rec.mergeSource) rec.mergeSource.tracks = rec.mergeSource.tracks.map((t) => (t.url === url ? { ...t, url: hit } : t));
+          this.persist();
+          return hit;
+        }
+        if (hit) { dead.add(hit); continue; }
+        if (lookups++ >= 6) return '';
+        links = await this.ytdlp.links(rec.pageUrl, { cookies: await session.cookies.get({ url: rec.pageUrl }), referer: rec.pageUrl });
+      }
+    };
+    // One at a time: all connections are refused together, and the first one's answer serves the others.
+    return (url) => { if (!sameYouTubeFile(url, url)) return Promise.resolve(''); queue = queue.then(() => find(url)).catch(() => ''); return queue; };
   }
 
   async run(rec) {
@@ -747,7 +784,6 @@ class DownloadManager extends EventEmitter {
       let size = info.size;
       if (!(size > 0)) {
         try {
-          const net = require('../net');
           const p = await net.probe(newUrl, { session: rec.incognito ? this.privateSession : this.session, headers: info.headers || rec.headers, timeoutMs: 15000 });
           size = p.size; newUrl = p.finalUrl || newUrl;
         } catch (e) {
