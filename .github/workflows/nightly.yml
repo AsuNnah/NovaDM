@@ -35,9 +35,10 @@ jobs:
       - run: npm ci
       - name: Install Electron
         run: node node_modules/electron/install.js
+      # One at a time: the tests share one screen, and Windows pauses a covered window and focuses only one.
       - name: In-app self-tests (Windows)
         if: runner.os == 'Windows'
-        run: node tools/run-selftests.js --jobs 2 --out selftest-report
+        run: node tools/run-selftests.js --jobs 1 --out selftest-report
       # With an unlocked keyring, as on a user's PC: saved passwords and sign-ins are encrypted with its key.
       - name: In-app self-tests (Linux)
         if: runner.os == 'Linux'
