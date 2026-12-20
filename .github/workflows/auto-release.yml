@@ -2,7 +2,7 @@
 # is merged into main and every check passes, this builds the installer and the portable version,
 # verifies them, tags the version and publishes the GitHub release as the latest one.
 # Nothing is released when the version is already released (tag or release exists), is not newer than the
-# latest tag, or CHANGELOG.md has no section for it. The free security scanners and Strix are not part of
+# latest tag, or CHANGELOG.md has no section for it. The free security scanners are not part of
 # this gate: only the required checks are (tests, dependency audit, privacy check, CodeQL, build checks).
 # Run by hand (Actions → Auto release → Run workflow) it does a dry run by default: everything except
 # the tag and the release. The tag-triggered release.yml still makes a draft for a hand-made tag.
