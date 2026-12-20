@@ -228,6 +228,6 @@ with no warranty.
 
 Libraries keep their own licenses: electron-chrome-extensions (GPL-3.0, the reason NovaDM is
 GPL), Ghostery adblocker (MPL-2.0), mux.js and Mozilla Readability (Apache-2.0), undici,
-electron-chrome-web-store and tldts (MIT). The Selawik font, used where Segoe UI isn't there (Linux), is Microsoft's, under the
-SIL Open Font License (`src/ui/fonts/LICENSE-selawik.txt`). Electron and Chromium's licenses ship with the app
+electron-chrome-web-store and tldts (MIT). The font used where Segoe UI isn't there (Linux) is a renamed Latin
+subset of Microsoft's Selawik, under the SIL Open Font License (`src/ui/fonts/LICENSE-selawik.txt`). Electron and Chromium's licenses ship with the app
 (`LICENSES.chromium.html`). The add-ons are separate programs under their own licenses.

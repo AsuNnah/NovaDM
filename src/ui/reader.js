@@ -54,7 +54,7 @@ try { size = Number(localStorage.getItem('readerSize')) || 19; serif = localStor
 function frameDoc(article) {
   // The frame can't reach theme.css: hand it the colours in use.
   const own = getComputedStyle(document.documentElement); const c = (name) => own.getPropertyValue(`--${name}`).trim();
-  const ui = "'Segoe UI Variable Text','Segoe UI',Selawik,system-ui,sans-serif";
+  const ui = "'Segoe UI Variable Text','Segoe UI','NovaDM UI',system-ui,sans-serif";
   const css = `
     html{color-scheme:light dark;background:${c('surface')};color:${c('ink')};}
     body{max-width:720px;margin:0 auto;padding:32px 24px 80px;font:${size}px/1.65 ${serif ? "Georgia,'Times New Roman',serif" : ui};}

@@ -6,6 +6,13 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+### Changed
+- The font NovaDM brings along for Linux, a Latin subset of Microsoft's Selawik, is now called "NovaDM UI", as its
+  license asks of changed versions. It looks the same.
+
+### Security
+- The tools that build the installers use a fixed version of glob (CVE-2026-144291). NovaDM itself never contained it.
+
 ## [1.10.2] — 2026-12-20
 
 ### Fixed
