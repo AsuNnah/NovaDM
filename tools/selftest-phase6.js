@@ -160,6 +160,11 @@ module.exports = async ({ app, browser, media, downloads, settings, ipc, overlay
   } catch (e) {
     result.fatal = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    api: r.api?.offByDefault && r.api.startedOk && r.api.askedPending && r.api.dialog && r.api.apiDownload === 'done', webPageRefused: r.api?.webPageStatus === 403, cookieKept: r.api?.cookieKept === 'from=chrome',
+    deepLink: r.deepLinkDialog, commandLine: r.cliStart === 'done', siteExtension: r.siteExtension?.installed && r.siteExtension.found.length === 2 && r.siteExtension.downloaded === 'done', ytdlp: r.ytdlp?.state === 'done',
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(0);
 };

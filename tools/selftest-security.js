@@ -92,6 +92,10 @@ module.exports = async ({ app, browser, settings, overlayView }) => {
   } catch (e) {
     result.fatal = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    leaked: r.leaked?.warned && r.leaked.count && r.leaked.onlyPrefixSent, insecure: r.insecure?.warned && r.insecure.names, embedded: r.embedded?.warned && r.embedded.namesFrameSite && r.embedded.submitted === 'sent', off: r.off?.lookups === 0 && !r.off.warned,
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(0);
 };

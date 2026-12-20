@@ -155,6 +155,11 @@ module.exports = async ({ app, browser, media, downloads, settings, ipc }) => {
   } catch (e) {
     result.fatal = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    dash: r.dash?.state === 'done' && r.dash.audioSeparate && r.dash.playback?.time > 0 && !r.dash.playback.error, hls: r.hlsSeparateAudio?.state === 'done' && r.hlsSeparateAudio.playback?.time > 0 && !r.hlsSeparateAudio.playback.error,
+    live: r.live?.state === 'done' && r.live.wasRecording && r.live.bytes > 0, ffmpegMissing: r.ffmpeg?.installed || r.convertWithoutFfmpeg?.code === 'NEEDS_FFMPEG',
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(0);
 };

@@ -122,6 +122,11 @@ module.exports = async ({ app, browser, media, ipc }) => {
   } catch (e) {
     result.fatal = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    debounce: r.debounce === '/target', stripped: r.stripped === '/page?a=1' && r.serverSaw?.join() === '/page?a=1', deAmp: r.deAmpPage === '/real', httpsUpgrade: typeof r.httpsUpgrade === 'string' || (/^http:/.test(r.httpsUpgrade?.noHttpsSite) && /^https:/.test(r.httpsUpgrade.httpsSite) && r.httpsUpgrade.localStaysHttp),
+    unload: r.unload?.unloaded && r.unload.noPage && r.unload.back?.scrollY === 2000, reader: r.readable && r.reader?.ok && r.reader.hasText && !r.reader.scripts && !r.reader.onerror && !r.reader.jsLink, mediaScan: r.mediaScan,
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(0);
 };

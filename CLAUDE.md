@@ -13,6 +13,7 @@ kept for reference.
   their size, and let the user choose. Don't release one small feature alone unless the user says so.
 - Report the result of every test and security stage with the numbers, including what failed and
   what was not run.
+- **Every bug fix adds a test that fails without the fix.** Run it on the unfixed code first and say so in the report.
 - Never publish personal data: run `node tools/check-private.js` before every push and release.
 - **Ideas are held.** A new idea goes into `docs/plan.md` with a proposed version and size; build it only
   when the user says to. Update `docs/plan.md` when a feature ships or an idea is decided against.
@@ -25,7 +26,7 @@ kept for reference.
 
 - The maintainer develops on Linux (Ubuntu 24.04). NovaDM is still a Windows app: the Windows installer
   is built by `.github/workflows/auto-release.yml` on `windows-latest`. Locally, `npm test` and the in-app self-tests
-  (`NOVADM_SELFTEST=tools/selftest-<name>.js NOVADM_USERDATA=<empty dir> xvfb-run npx electron .`) are the checks.
+  (`node tools/run-selftests.js [name ...]`) are the checks.
 - Tests that call Windows tools (`tar.exe`, `where.exe`, Defender, PowerShell) can fail on Linux for that reason
   alone; say so in the test report rather than changing them.
 - Replies to the owner are in English. Coding follows the ponytail skill: the smallest complete change, one test for

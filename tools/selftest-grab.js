@@ -68,6 +68,11 @@ module.exports = async ({ app, browser, downloads, settings, ipc, overlayView })
   } catch (e) {
     result.error = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    plain: r.plain?.count === 15 && Object.values(r.plain).every((v) => v !== false), scrolled: r.scrolled?.scrollImages === 12,
+    downloads: r.downloads?.length === 6 && r.downloads.every((d) => d.state === 'done' && (!/\.png$/.test(d.name) || d.pngHeader)),
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(0);
 };

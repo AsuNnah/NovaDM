@@ -113,6 +113,10 @@ module.exports = async ({ app, browser, media, downloads, settings, ipc }) => {
   } catch (e) {
     result.fatal = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    detected: r.detected?.live, stopped: r.stopped?.state === 'done' && r.stopped.gaps === 0, playback: r.playback?.time > 0 && !r.playback.error, endsByItself: r.endsByItself?.state === 'done',
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(0);
 };

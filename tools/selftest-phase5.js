@@ -63,7 +63,8 @@ module.exports = async ({ app, browser, downloads, settings, overlayView, ipc })
     const dlDir = path.join(app.getPath('userData'), 'dl-phase5');
     settings.set({ downloadDir: dlDir, categoryFolders: false, skipEditor: false, notifyOnComplete: false, torrentAskFiles: true });
 
-    // aria2 not installed: a clear error on the download.
+    // aria2 not installed (also on a PC that has it): a clear error on the download.
+    downloads.aria2.exe = () => '';
     downloads.add({ kind: 'torrent', magnet: 'magnet:?xt=urn:btih:c12fe1c06bba254a9dc9f519b335aa7c1367a88a&dn=No+aria2', name: 'No aria2' });
     const missing = await until(() => downloads.list().find((d) => d.name === 'No aria2' && d.state === 'error'), 5000);
     result.withoutAria2 = missing ? { error: missing.error, code: missing.errorCode } : null;
@@ -109,6 +110,11 @@ module.exports = async ({ app, browser, downloads, settings, overlayView, ipc })
   } catch (e) {
     result.fatal = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    withoutAria2: !!r.withoutAria2, magnetDialog: r.magnetDialog?.shown && r.magnetDialog.explainsFiles, fileChooser: r.fileChooser?.shown && r.fileChooser.lists, magnet: r.magnet?.size === 2500 && r.magnet.seeding,
+    stopSeeding: r.stopSeeding?.seeding === false && r.stopSeeding.removed, torrentDialog: r.torrentDialog?.shown && r.torrentDialog.files, torrentAdded: r.torrentAdded?.selectFile === '2', torrentDone: r.torrentDone,
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(0);
 };

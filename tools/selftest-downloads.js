@@ -107,6 +107,11 @@ module.exports = async ({ app, browser, downloads, settings }) => {
   } catch (e) {
     result.error = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    pause: r.pause?.state === 'paused' && r.pause.metaSaved, page: r.page?.rows === 4 && r.page.statuses.some((s) => /HTTP 404/.test(s)), checksum: r.checksum?.match,
+    resume: r.resume?.state === 'done' && r.resume.ordered && r.resume.refetchedEarlierSegments === 0, streamProps: r.streamProps?.resumable && r.streamProps.segments === 30,
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(0);
 };

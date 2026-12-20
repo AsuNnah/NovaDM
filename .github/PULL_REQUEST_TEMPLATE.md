@@ -3,6 +3,7 @@
 ## Checklist
 
 - [ ] `npm test` passes, and the feature's in-app self-test passes (numbers in the description)
+- [ ] A bug fix? It adds a test that fails without the fix
 - [ ] `node tools/check-private.js` is clean
 - [ ] The security questions are answered: does anything new leave the PC, is anything new stored, can a web page reach the new code, does it download or run anything?
 - [ ] README updated if a feature or a network connection changed (the privacy list)

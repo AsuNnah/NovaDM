@@ -96,6 +96,11 @@ module.exports = async ({ app, browser, adblock, ipc, chromeView }) => {
   } catch (e) {
     result.error = String(e && e.stack || e);
   }
+  const r = result;
+  r.checks = {
+    sameSite: r.cases?.sameSiteLink.openedTabs.length === 1, asksFirst: ['crossSiteLink', 'scriptedPopup', 'fakeLinkClick'].every((k) => r.cases?.[k].events[0]?.type === 'ask' && !r.cases[k].openedTabs.length),
+    blocked: ['blankWindow', 'adPopup'].every((k) => r.cases?.[k].events[0]?.type === 'blocked' && !r.cases[k].openedTabs.length), middleClick: r.cases?.middleClick.openedTabs.length === 1, closeButton: r.closeButton?.closedTabGone && r.closeButton.after === r.closeButton.before - 1, dragSpace: r.dragSpace?.width > 0 && r.dragSpace.region === 'drag',
+  };
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(0);
 };
