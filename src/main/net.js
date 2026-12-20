@@ -63,6 +63,9 @@ function normHeaders(raw) {
 // Headers that carry a sign-in; they stay with the host they were given for.
 const SECRET_HEADER = /^(cookie|authorization|proxy-authorization|x-.*|.*(token|key|auth|secret).*)$/i;
 
+/** May the sign-in headers given for `from` also go to `to`? Only to the same host, and never from https down to http. */
+const keepsSecrets = (from, to) => hostOfUrl(from) === hostOfUrl(to) && !(/^https:/i.test(from) && /^http:/i.test(to));
+
 /**
  * Open a GET request and resolve when the response headers arrive.
  * Redirects are followed manually so the final URL is known.
@@ -109,9 +112,9 @@ function open(url, { session, headers = {}, range, timeoutMs = 30000, method = '
       settled = true;
       clearTimeout(timer);
       try { req.abort(); } catch {}
-      const crossHost = hostOfUrl(redirectUrl) !== hostOfUrl(url);
+      const keep = keepsSecrets(url, redirectUrl);
       const next = {};
-      for (const [k, v] of Object.entries(headers)) if (!crossHost || !SECRET_HEADER.test(k)) next[k] = v;
+      for (const [k, v] of Object.entries(headers)) if (keep || !SECRET_HEADER.test(k)) next[k] = v;
       Promise.resolve()
         .then(() => (guard ? guard(redirectUrl) : undefined)) // may refuse the address (throws)
         .then(() => open(redirectUrl, { session, headers: next, range, timeoutMs, method, hops: redirects + hops, guard }))
@@ -190,4 +193,4 @@ async function probe(url, opts = {}) {
   };
 }
 
-module.exports = { SECRET_HEADER, open, fetchBuffer, fetchText, probe, replayableHeaders, installRefererHook, HttpError, setProxyCredentials, setSiteCredentials };
+module.exports = { SECRET_HEADER, keepsSecrets, open, readBody, fetchBuffer, fetchText, probe, replayableHeaders, installRefererHook, HttpError, setProxyCredentials, setSiteCredentials };

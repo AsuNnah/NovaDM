@@ -257,6 +257,21 @@ function dropMimeDefault(file, mime, desktop) {
   return changed;
 }
 
+/**
+ * Put a download's written data on the disk, before its progress is saved. A disk that lost the data says so only once, so
+ * the error stays on the engine (`owner.syncError`) and every later sync fails too: the last good progress stays.
+ * Other errors (a network drive that can't sync) don't count.
+ */
+function syncFile(owner, fd) {
+  // One at a time: of two syncs running together, only one may be told about the error.
+  const p = (owner.syncing || Promise.resolve()).then(async () => {
+    const err = owner.syncError || await new Promise((r) => fs.fdatasync(fd, r));
+    if (err && ['EIO', 'ENOSPC', 'EDQUOT'].includes(err.code)) { owner.syncError = err; throw err; }
+  });
+  owner.syncing = p.catch(() => {});
+  return p;
+}
+
 /** Bytes per second over the last 3 seconds, from [time, bytes] samples. Nothing lately is 0, not the last known speed. */
 function speedOf(samples, now = Date.now()) {
   const recent = samples.filter(([t]) => t >= now - 3000);
@@ -267,5 +282,5 @@ module.exports = {
   tarPath, exeName, dropMimeDefault,
   CATEGORIES, CATEGORY_LABELS, extOf, categoryOf, sanitizeFilename, filenameFromDisposition,
   filenameFromUrl, ensureExt, uniquePath, hostOf, retryAfterMs, siteOf, menuText, delay, uid,
-  extractLinks, expandPattern, hashKind, keepPrevious, previousVersion, restorePrevious, speedOf,
+  extractLinks, expandPattern, hashKind, keepPrevious, previousVersion, restorePrevious, speedOf, syncFile,
 };

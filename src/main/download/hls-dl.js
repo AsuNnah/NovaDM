@@ -15,7 +15,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const net = require('../net');
-const { retryAfterMs, speedOf } = require('../util');
+const { retryAfterMs, speedOf, syncFile } = require('../util');
 const { readAll } = require('./merge-dl'); // the same reader, speed limits included
 const hls = require('../media/hls');
 const diagnostics = require('../diagnostics');
@@ -318,7 +318,7 @@ class HlsDownload extends EventEmitter {
   // Sync written data to disk, then record it as progress.
   async checkpoint() {
     if (this._out === null || this.live) return;
-    await new Promise((r) => fs.fdatasync(this._out, () => r()));
+    await syncFile(this, this._out);
     this.saveMeta();
     this._lastCheckpoint = Date.now();
     this._checkpointWritten = this.writtenBytes;
@@ -499,10 +499,11 @@ class HlsDownload extends EventEmitter {
   /** The parts of every copy that is this same video: same number of parts, same lengths, and one equal part. */
   async loadCopies() {
     const out = [];
-    const { isPrivateUrl, isLocalPage } = require('../netguard');
+    const { isPrivateUrl, isLocalPage, sessionLookup } = require('../netguard');
+    const look = this.session ? { lookup: sessionLookup(this.session) } : undefined; // Secure DNS, not the system's
     for (const url of this.copyUrls) {
       // The page names these addresses: only the web, never this PC or the home network unless the page itself is there (SEC-104).
-      if (!/^https?:\/\//i.test(url) || (!isLocalPage(this.pageUrl) && await isPrivateUrl(url))) continue;
+      if (!/^https?:\/\//i.test(url) || (!isLocalPage(this.pageUrl) && await isPrivateUrl(url, look))) continue;
       try {
         let r = await this.fetchText(url);
         let p = hls.parse(r.text, r.finalUrl || url);

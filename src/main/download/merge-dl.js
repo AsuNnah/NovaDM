@@ -733,14 +733,14 @@ class MergeDownload extends EventEmitter {
 
   async checkpoint() {
     if (this.mode === 'files') {
-      for (const f of this.files) if (f.fd !== null) await new Promise((r) => fs.fdatasync(f.fd, () => r()));
+      for (const f of this.files) if (f.fd !== null) await util.syncFile(this, f.fd);
       this.saveMeta();
       this._lastCheckpoint = Date.now();
       this._checkpointWritten = this.writtenBytes;
       return;
     }
     if (this.out === null || !this.merger) return;
-    await new Promise((r) => fs.fdatasync(this.out, () => r()));
+    await util.syncFile(this, this.out);
     this.saveMeta();
     this._lastCheckpoint = Date.now();
     this._checkpointWritten = this.writtenBytes;
@@ -767,7 +767,7 @@ class MergeDownload extends EventEmitter {
 
   async finish() {
     if (this.mode === 'files') return this.finishFiles();
-    await new Promise((r) => fs.fdatasync(this.out, () => r()));
+    await util.syncFile(this, this.out);
     this.closeOut();
     fs.renameSync(this.partPath, this.savePath);
     for (const f of [this.metaPath, this.tracksPath]) { try { fs.rmSync(f, { force: true }); } catch {} }
