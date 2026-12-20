@@ -177,23 +177,22 @@ class Transport {
     let current = url;
     // Cookies handed over with the download go only to the host they came for (see net.open).
     const explicitCookie = headers.cookie || headers.Cookie || '';
-    const host = (u) => { try { return new URL(u).host.toLowerCase(); } catch { return ''; } };
     for (let hop = 0; hop < 15; hop++) {
       // A literal address (also after a redirect) never reaches the lookup above: check it here.
       if (this.refuse) { const hn = new URL(current).hostname.replace(/^\[|\]$/g, ''); if (require('net').isIP(hn) && this.refuse(hn)) throw refused(); }
       const h = {};
-      const sameHost = host(current) === host(url);
+      const keep = net.keepsSecrets(url, current);
       for (const [k, v] of Object.entries(headers)) {
         const key = k.toLowerCase();
         if (v == null || v === '' || HOP_HEADERS.has(key) || key === 'x-novadm-referer') continue;
-        if (!sameHost && net.SECRET_HEADER.test(key)) continue; // Authorization, API keys, tokens stay with the host they were given for
+        if (!keep && net.SECRET_HEADER.test(key)) continue; // Authorization, API keys, tokens stay with the host they were given for
         h[key] = String(v);
       }
       if (!h['user-agent']) h['user-agent'] = ses.getUserAgent();
       if (range) h.range = range;
       if (!h['accept-encoding']) h['accept-encoding'] = 'identity'; // ranges must be byte-exact
       delete h.cookie;
-      const cookie = explicitCookie && host(current) === host(url) ? explicitCookie : await this.cookieHeader(current, ses);
+      const cookie = explicitCookie && keep ? explicitCookie : await this.cookieHeader(current, ses);
       if (cookie) h.cookie = cookie;
       // Our own deadline as well as undici's: a proxy that drops a CONNECT tunnel can leave undici's
       // request pending even after its signal is aborted.

@@ -6,6 +6,24 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.10.2] — 2026-12-20
+
+### Fixed
+- **A finished download could be damaged after a disk error.** When one write failed and the server then refused the next
+  connection, the missing part was counted as written. A failed write now stops the download with an error; trying again
+  continues from what is really in the file.
+- Copies of a file on other servers are used only when their content matches. Before, the same size was enough, so two
+  different files could be mixed. A file that changes on the server during a download now gives an error instead of a mix.
+- Progress saved for a resume claims only what the disk confirmed, so a power cut can't leave a gap.
+- A slow disk slows the download down; before, the rest of the file could pile up in memory.
+- Resuming starts over when the file changed, also on servers that ignore the question whether it did.
+
+### Security
+- Cookies and sign-in headers of a download no longer follow a redirect from https to unencrypted http.
+- Sign-in headers of a download stay with the server they were given for; copies on other servers no longer get them.
+- Other copies of a video stream are looked up with Secure DNS, not the system's DNS.
+- One more way to write a private network address (hexadecimal NAT64) is recognised as private.
+
 ## [1.10.1] — 2026-12-20
 
 ### Fixed

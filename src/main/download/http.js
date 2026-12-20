@@ -27,6 +27,7 @@ const GROW_STEAL_SECONDS = 1.5; // a new connection may take work from parts wit
 const STEAL_COOLDOWN_MS = 5000;
 const TICK_MS = 250;
 const SHED_AFTER_MS = 2000; // a crawling connection is judged after this long
+const SAMPLE = 64 * 1024; // bytes compared to see whether a mirror has the same file
 const RAMP_MS = 1000; // time to measure each slow-start step
 const BROWSER_H1_CAP = 6; // Chromium's per-server limit for HTTP/1.1
 
@@ -59,6 +60,9 @@ class HttpDownload extends EventEmitter {
     this.checkpointMs = opts.checkpointMs || CHECKPOINT_MS;
     this.checkpointBytes = opts.checkpointBytes || CHECKPOINT_BYTES;
     this.relink = opts.relink || null; // a fresh link for a refused YouTube one (manager.js)
+
+    this.home = this.sources[0]; // the server the headers were given for
+    this.mirrors = this.sources.splice(1); // used once they prove to be the same file (checkMirrors)
 
     this.size = opts.size ?? -1;
     this.resumable = false;
@@ -145,6 +149,8 @@ class HttpDownload extends EventEmitter {
     }
     if (conn.status === 206 && cr && Number(cr[1]) !== 0) { conn.abort(); throw new Error('Server sent the wrong part of the file'); }
     this.validator = { etag: h.etag || '', lastModified: h['last-modified'] || '' };
+    // Stamped with the time of the answer: the date says nothing about the file (see isNewVersion).
+    this.validator.stamped = Math.abs(Date.parse(h['last-modified']) - Date.parse(h.date)) < 5000;
     this.applyServerName({ mime: (h['content-type'] || '').split(';')[0].trim().toLowerCase(), disposition: h['content-disposition'] || '' });
     this.checkFreeSpace();
     this.fd = fs.openSync(this.partPath, 'w');
@@ -173,7 +179,7 @@ class HttpDownload extends EventEmitter {
     const from = first.start + first.done;
     const conn = await this.requestWithRetry(this.sources[0], { range: `bytes=${from}-${first.end - 1}`, first: true, extraHeaders: headers });
     this.stopIfStopped(conn);
-    if (conn.status === 200 || !rangeMatches(conn.headers, from, meta.size)) {
+    if (conn.status === 200 || !rangeMatches(conn.headers, from, meta.size) || this.isNewVersion(conn.headers)) {
       // File changed on the server (or ranges dropped, or another part or file came back): start over.
       conn.abort();
       try { fs.rmSync(this.partPath, { force: true }); } catch {}
@@ -218,7 +224,8 @@ class HttpDownload extends EventEmitter {
 
   /** Open one request, choosing the transport. */
   async requestOnce(url, { range, first = false, extraHeaders = {}, direct = null }) {
-    const headers = { ...this.headers, ...extraHeaders };
+    const keep = net.keepsSecrets(this.home, url) || url === this.sources[0];
+    const headers = { ...Object.fromEntries(Object.entries(this.headers).filter(([k]) => keep || !net.SECRET_HEADER.test(k))), ...extraHeaders };
     const timeoutMs = this.connectMs ? Math.min(this.timeoutMs, Math.max(8000, this.connectMs * 5)) : this.timeoutMs;
     if (this.openConn) return this.openConn(url, { session: this.session, headers, range, timeoutMs });
     const useDirect = direct != null ? direct
@@ -255,6 +262,24 @@ class HttpDownload extends EventEmitter {
     throw lastErr;
   }
 
+  /**
+   * Mirrors join the sources when the middle and the end of their file equal the first source's (the same size
+   * alone let two files be mixed). shortcut: two versions that differ only elsewhere still pass, compare more places if that is seen.
+   */
+  async checkMirrors() {
+    const at = [Math.floor(this.size / 2), Math.max(0, this.size - SAMPLE)];
+    const read = async (url, from) => {
+      const conn = await this.request(url, { range: `bytes=${from}-${Math.min(this.size, from + SAMPLE) - 1}` });
+      if (conn.status !== 206 || !rangeMatches(conn.headers, from, this.size)) { conn.abort(); throw new Error('no such part'); }
+      return net.readBody(conn, SAMPLE);
+    };
+    const own = await Promise.all(at.map((from) => read(this.sources[0], from)));
+    await Promise.all(this.mirrors.map(async (url) => {
+      const theirs = await Promise.all(at.map((from) => read(url, from)));
+      if (theirs.every((b, i) => b.equals(own[i]))) this.sources.push(url);
+    }).map((p) => p.catch(() => {}))); // a mirror that doesn't answer isn't used
+  }
+
   activeConns() { return [...this.conns].filter((c) => !c.closed).length; }
 
   capLimit() {
@@ -274,7 +299,13 @@ class HttpDownload extends EventEmitter {
     // On resume, other unfinished parts are picked up as the slow start opens connections.
     // All connections at once, each on its own part (as Mister Download Manager does): a slow start lost seconds
     // on servers that cap each connection or answer slowly. A server that refuses extra connections still lowers it.
-    this.cap = Math.max(1, this.capLimit());
+    const cap = Math.max(1, this.capLimit());
+    // A slow mirror doesn't hold the others up: it joins when it has answered.
+    if (this.resumable && this.size > 0 && this.mirrors.length) {
+      const check = this.checkMirrors().catch(() => {});
+      if (cap > 1) await Promise.race([check, finished, this.sleep(3000)]);
+    }
+    this.cap = cap;
     this.steady = true;
     this.fillConnections();
     this.checkDone();
@@ -307,7 +338,7 @@ class HttpDownload extends EventEmitter {
       }
     }
     this.shedSlow(now);
-    if (now - this._lastCheckpoint >= this.checkpointMs || this._sinceCheckpoint >= this.checkpointBytes) this.checkpoint().catch(() => {});
+    if (now - this._lastCheckpoint >= this.checkpointMs || this._sinceCheckpoint >= this.checkpointBytes) this.checkpoint().catch((err) => { if (!this._stopping) this.fail(err); });
     this.emitUpdate();
   }
 
@@ -408,7 +439,8 @@ class HttpDownload extends EventEmitter {
         if (!conn) {
           const from = seg.start + seg.got;
           const range = this.resumable && seg.end !== Infinity ? `bytes=${from}-${seg.end - 1}` : (from > 0 ? `bytes=${from}-` : undefined);
-          conn = await this.request(this.nextSource(), { range });
+          const url = this.nextSource();
+          conn = await this.request(url, { range });
           c.skip = 0;
           c.direct = conn.transport === 'direct';
           if (conn.status >= 400) {
@@ -434,6 +466,9 @@ class HttpDownload extends EventEmitter {
           } else if (range && !rangeMatches(conn.headers, from, this.size)) {
             conn.abort();
             throw Object.assign(new Error('Server sent the wrong part of the file'), { code: 'WRONG_PART' });
+          } else if (range && url === this.sources[0] && this.isNewVersion(conn.headers)) {
+            conn.abort();
+            throw Object.assign(new Error('The file changed on the server during the download. Start it again to get the new one.'), { code: 'WRONG_PART' });
           }
         }
         await this.pump(c, conn);
@@ -460,12 +495,17 @@ class HttpDownload extends EventEmitter {
           seg.got = 0; seg.done = 0; c.bufLen = 0; c.buf = [];
         }
         // Cut after new data (a server or proxy that drops long connections): go on from the byte reached at once.
-        const diskError = ['ENOSPC', 'NO_SPACE'].includes(err && err.code) || (err && err.syscall === 'write');
-        if (this.resumable && !status && !diskError && seg.got - (seg.gotAtCut || 0) >= 256 * 1024) { seg.gotAtCut = seg.got; c.retries = 0; continue; }
+        if (this.resumable && !status && seg.got - (seg.gotAtCut || 0) >= 256 * 1024) { seg.gotAtCut = seg.got; c.retries = 0; continue; }
         if (++c.retries > this.retries) throw err;
         await this.sleep(err.retryAfter || this.backoffMs(c.retries));
       }
     }
+  }
+
+  // Another ETag alone can be the same file on another machine of the server: the date must differ too.
+  isNewVersion(h) {
+    const v = this.validator || {};
+    return !!(!v.stamped && v.etag && h.etag && v.etag !== h.etag && v.lastModified && h['last-modified'] && v.lastModified !== h['last-modified']);
   }
 
   // Stream one response into its part, honouring the part's (possibly shrinking) end.
@@ -507,7 +547,7 @@ class HttpDownload extends EventEmitter {
           seg.got += piece.length;
           this._sinceCheckpoint += piece.length;
           this.sample(c, piece.length);
-          if (c.bufLen >= WRITE_CHUNK) this.flushConn(c);
+          if (c.bufLen >= WRITE_CHUNK) { await c.writeChain; if (settled) return; this.flushConn(c); } // a slow disk slows the network, not the memory
           if (seg.end !== Infinity && seg.start + seg.got >= seg.end) { conn.abort(); return done(); }
         }
         this.emitUpdate();
@@ -515,6 +555,7 @@ class HttpDownload extends EventEmitter {
       res.on('data', (chunk) => {
         if (settled) return;
         if (this._stopping) { conn.abort(); return done(); }
+        clearTimeout(idle); // waiting for the disk or a speed limit isn't a stalled connection
         res.pause();
         chain = chain.then(() => handle(chunk)).then(() => {
           if (settled) return;
@@ -544,6 +585,8 @@ class HttpDownload extends EventEmitter {
       // Only bytes that reached the file count as done (used for checkpoints/resume).
       seg.done = Math.max(seg.done, pos + buf.length - seg.start);
     });
+    // The bytes after a failed write count as received: going on would leave a hole in the finished file.
+    c.writeChain.catch((err) => { if (!this._stopping) this.fail(err); });
     return c.writeChain;
   }
 
@@ -565,8 +608,10 @@ class HttpDownload extends EventEmitter {
     this._checkpointing = true;
     try {
       await Promise.all([...this.conns].map((c) => this.flushConn(c)));
-      await new Promise((r) => fs.fdatasync(this.fd, () => r()));
-      this.saveMeta();
+      if (this.fd === null) return; // paused meanwhile
+      const parts = this.partsDone(); // what is written while the disk syncs isn't covered by this sync
+      await util.syncFile(this, this.fd);
+      if (this.fd !== null) this.saveMeta(parts);
       this._sinceCheckpoint = 0;
       this._lastCheckpoint = Date.now();
     } finally {
@@ -596,7 +641,7 @@ class HttpDownload extends EventEmitter {
   async finish() {
     if (this.error) throw this.error;
     await Promise.all([...this.conns].map((c) => this.flushConn(c)));
-    if (this.fd !== null) await new Promise((r) => fs.fdatasync(this.fd, () => r()));
+    if (this.fd !== null) await util.syncFile(this, this.fd);
     this.closeFd();
     const total = this.segments.reduce((s, x) => s + x.done, 0);
     if (this.size > 0 && total < this.size) throw new Error('Incomplete download');
@@ -611,6 +656,7 @@ class HttpDownload extends EventEmitter {
 
   /** Stop and keep progress. Resolves after caches are written and progress saved. */
   async pause() {
+    if (this.state === 'error') return this._failing;
     if (this.state !== 'downloading' && this.state !== 'connecting') return;
     this.state = 'paused';
     await this.stopAll();
@@ -624,7 +670,7 @@ class HttpDownload extends EventEmitter {
     if (this._doneResolve) this._doneResolve();
     await Promise.all([...this.conns].map((c) => this.flushConn(c).catch(() => {})));
     if (this.fd !== null) {
-      await new Promise((r) => fs.fdatasync(this.fd, () => r()));
+      await util.syncFile(this, this.fd).catch(() => {});
       if (this.resumable) this.saveMeta();
       this.closeFd();
     }
@@ -637,17 +683,21 @@ class HttpDownload extends EventEmitter {
   }
 
   fail(err) {
+    if (this.state === 'error') return; // several connections can meet the same full disk
     this.error = err;
     this.state = 'error';
     this._stopping = true;
     if (this._tick) { clearInterval(this._tick); this._tick = null; }
     for (const c of this.conns) if (c.abort) try { c.abort(); } catch {}
-    Promise.all([...this.conns].map((c) => this.flushConn(c).catch(() => {}))).then(() => {
+    // Told only when the progress is saved: a retry, a new link or a removal then finds the files as they will stay.
+    this._failing = Promise.all([...this.conns].map((c) => this.flushConn(c).catch(() => {}))).then(async () => {
+      if (this.fd !== null) await util.syncFile(this, this.fd).catch(() => {});
       if (this.fd !== null && this.resumable) this.saveMeta();
       this.closeFd();
+      if (this.state !== 'error') return; // removed meanwhile
+      this.emit('error', err);
+      this.emitUpdate(true);
     });
-    this.emit('error', err);
-    this.emitUpdate(true);
   }
 
   closeFd() {
@@ -685,12 +735,15 @@ class HttpDownload extends EventEmitter {
     }
   }
 
-  saveMeta() {
+  partsDone() { return this.segments.map((s) => ({ start: s.start, end: s.end === Infinity ? -1 : s.end, done: s.done })); }
+
+  saveMeta(segments = this.partsDone()) {
+    if (this.syncError) return; // the last good progress stays
     try {
       const tmp = this.metaPath + '.tmp';
       fs.writeFileSync(tmp, JSON.stringify({
         v: 2, sources: this.sources, size: this.size, resumable: this.resumable, validator: this.validator,
-        segments: this.segments.map((s) => ({ start: s.start, end: s.end === Infinity ? -1 : s.end, done: s.done })),
+        segments,
       }));
       fs.renameSync(tmp, this.metaPath);
     } catch {}

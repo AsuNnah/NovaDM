@@ -30,7 +30,7 @@ function isPrivateIp(ip) {
   if (!net.isIPv6(ip)) return false;
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(ip) || /^64:ff9b::(\d+\.\d+\.\d+\.\d+)$/.exec(ip);
   if (mapped) return isPrivateIp(mapped[1]);
-  const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(ip); // ::ffff:7f00:1 written in hex
+  const hex = /^(?:::ffff|64:ff9b:):([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(ip); // ::ffff:7f00:1 or 64:ff9b::7f00:1 written in hex
   if (hex) { const n = (parseInt(hex[1], 16) << 16) | parseInt(hex[2], 16); return isPrivateIp(`${(n >>> 24) & 255}.${(n >>> 16) & 255}.${(n >>> 8) & 255}.${n & 255}`); }
   return ip === '::' || ip === '::1' || /^f[cd]/.test(ip) || /^fe[89ab]/.test(ip) || /^ff/.test(ip);
 }
