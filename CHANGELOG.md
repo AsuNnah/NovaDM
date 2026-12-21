@@ -6,6 +6,13 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.10.4] — 2026-12-21
+
+### Security
+- **An ad-block list rule could run its own code in web pages.** The ad-block engine put rule arguments into a script
+  without escaping one character (the backtick), so whoever controls a downloaded filter list, or a rule in My filters,
+  could end the argument and add code. NovaDM now escapes it. Normal rules work as before.
+
 ## [1.10.3] — 2026-12-20
 
 ### Changed

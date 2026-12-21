@@ -17,6 +17,19 @@ function fetchOnce() {
   };
 }
 const { ElectronBlocker, fromElectronDetails, adsAndTrackingLists, fetchWithRetry, parseFilter } = require('@ghostery/adblocker-electron');
+// Scriptlet arguments go into backtick strings, and the engine (2.20.3) escapes regex characters but not the backtick:
+// a list rule could end the string and run its own code in pages. Same as the engine's getScript, with the backtick,
+// and the replacement given as a function: as a string, replace() reads $' in it as the rest of the script.
+// shortcut: replaces a method of the engine, drop it when the engine escapes the backtick itself.
+const { CosmeticFilter } = require('@ghostery/adblocker-electron');
+CosmeticFilter.prototype.getScript = function getScript(getScriptlet) {
+  const parsed = this.parseScript();
+  if (parsed === undefined) return undefined;
+  let script = getScriptlet(parsed.name);
+  if (script === undefined) return undefined;
+  parsed.args.forEach((arg, i) => { script = script.replace(`{{${i + 1}}}`, () => arg.replace(/[.*+?^${}()|[\]\\`]/g, '\\$&')); });
+  return script;
+};
 const { siteOf } = require('./util');
 const { parse: parseUrl } = require('tldts-experimental');
 const privateSites = require('./private-sites');
