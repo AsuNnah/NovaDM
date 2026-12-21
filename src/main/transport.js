@@ -25,6 +25,8 @@ function caCertificates() {
   return caBundle;
 }
 
+const BLOCK_MS = 10 * 60000; // a server refused NovaDM's own client: how long the browser stack is used for it
+
 const HOP_HEADERS = new Set(['host', 'connection', 'keep-alive', 'transfer-encoding', 'upgrade', 'proxy-connection', 'te', 'trailer']);
 
 class Transport {
@@ -38,7 +40,8 @@ class Transport {
     this.settings = settings;
     this.browserOpen = browserOpen || net.open;
     this.agents = new Map(); // proxy key -> undici dispatcher
-    this.directBlocked = new Map(); // host -> reason (direct refused; use the browser stack)
+    this.directBlocked = new Map(); // host -> { reason, until } (direct refused; use the browser stack)
+    this.directFailed = new Map(); // host -> when its last request failed, if none worked since
   }
 
   // ---- policy ----------------------------------------------------------------------------------
@@ -51,18 +54,31 @@ class Transport {
     if (m === 'browser') return false;
     let host = '';
     try { host = new URL(url).hostname; } catch { return false; }
-    if (this.directBlocked.has(host)) return false;
+    const b = this.directBlocked.get(host);
+    if (b && Date.now() < b.until) return false;
     return m === 'direct' || m === 'auto';
   }
 
   blockDirect(url, reason) {
-    try { this.directBlocked.set(new URL(url).hostname, reason); capSize(this.directBlocked); } catch {}
+    try { this.directBlocked.set(new URL(url).hostname, { reason, until: Date.now() + BLOCK_MS }); capSize(this.directBlocked); } catch {}
+  }
+
+  /** One failure can be a hiccup; a second one with no success in between blocks. A proxy that can't work blocks at once. */
+  directFailure(url, err) {
+    const host = new URL(url).hostname; const ago = Date.now() - this.directFailed.get(host);
+    const never = /^NOVADM_(SOCKS|PROXY_HTTP|CERT)$/.test(err.code);
+    if (!never && ago < 2000) return; // connections that fail together are one failure
+    if (never || ago < BLOCK_MS) {
+      this.directFailed.delete(host);
+      return this.blockDirect(url, err.code || err.message);
+    }
+    this.directFailed.set(host, Date.now()); capSize(this.directFailed);
   }
 
   /**
    * Open a request. opts: { headers, range, timeoutMs, direct (bool), session }
-   * Direct requests that fail with a refusal (TLS, 403 before data, connection reset) block direct
-   * mode for that host so later connections use the browser stack.
+   * A direct request that is refused (403 before data), or fails twice, blocks direct mode for that host for a
+   * while, so later connections use the browser stack.
    */
   async open(url, opts = {}) {
     const ses = opts.session || this.session;
@@ -85,11 +101,12 @@ class Transport {
         this.blockDirect(url, String(conn.status));
         return this.browserOpen(url, { ...opts, session: ses });
       }
+      this.directFailed.delete(new URL(url).hostname);
       return conn;
     } catch (err) {
       // Whatever went wrong with NovaDM's own client (TLS refusal, a proxy that won't tunnel, a
-      // timeout...), the browser's connection is the safe answer: use it for this server from now on.
-      this.blockDirect(url, err.code || err.message);
+      // timeout...), the browser's connection is the safe answer.
+      this.directFailure(url, err);
       return this.browserOpen(url, { ...opts, session: ses });
     }
   }
@@ -111,6 +128,7 @@ class Transport {
     let d = this.agents.get(key);
     if (d) return d;
     const connect = {
+      allowH2: false, // also needed here: the agent's own option doesn't reach acceptedCertConnector, and HTTP/2 is slow on far servers
       ca: caCertificates(),
       timeout: 15000,
       // Secure DNS: resolve through the browser session (DNS-over-HTTPS when enabled).
@@ -133,10 +151,13 @@ class Transport {
       const scheme = /^HTTPS/i.test(first) ? 'https' : 'http';
       const creds = this.proxyCredentials ? this.proxyCredentials() : null;
       const token = creds ? 'Basic ' + Buffer.from(`${creds.user}:${creds.pass}`).toString('base64') : undefined;
-      d = new ProxyAgent({ uri: `${scheme}://${m[1]}`, token, connections: 64, requestTls: { ca: caCertificates() } });
+      d = new ProxyAgent({ uri: `${scheme}://${m[1]}`, token, connections: 64, requestTls: { ca: caCertificates(), allowH2: false } });
     } else {
       // Many sockets per origin: the whole point of direct mode. HTTP/1.1 so each range is its own TCP stream.
-      d = new Agent({ connections: 64, pipelining: 0, connect: this.certFor && ses === this.session ? this.acceptedCertConnector(connect) : connect, allowH2: false, keepAliveTimeout: 20000 });
+      // pipelining 1 = one request at a time on a socket, which then stays open for the next part (0 closes it). It is
+      // dropped after 4 s without work: a server may close it any moment, and the next request on it would fail.
+      // Guarded reads (refuse) keep 0: they have no browser stack to fall back on.
+      d = new Agent({ connections: 64, pipelining: this.refuse ? 0 : 1, connect: this.certFor && ses === this.session ? this.acceptedCertConnector(connect) : connect, allowH2: false, keepAliveTimeout: 4000 });
     }
     this.agents.set(key, d);
     return d;

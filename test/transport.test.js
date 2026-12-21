@@ -119,6 +119,9 @@ test('behind a proxy: http links use the browser stack; a proxy that drops the t
   assert.equal(tls.transport, 'browser');
   assert.ok(Date.now() - t0 < 5000, 'no hang: ' + (Date.now() - t0) + ' ms');
   assert.deepEqual(calls, ['http://files.example.com/a.zip', 'https://cdn.example.com/b.zip']);
+  assert.equal(tr.useDirect('https://cdn.example.com/c.zip'), true, 'one failure can be a hiccup');
+  tr.directFailed.set('cdn.example.com', Date.now() - 3000); // as if it was a while ago
+  await tr.open('https://cdn.example.com/b.zip', { direct: true, timeoutMs: 1500 });
   assert.equal(tr.useDirect('https://cdn.example.com/c.zip'), false);
 });
 
