@@ -152,7 +152,7 @@ test('timeline: a continuous stream is converted as before', () => {
 });
 
 test('length: the header of a finished MP4 says how long it is (mux.js leaves it unknown)', () => {
-  const { readBoxes, child, children, writeDuration } = require('../src/main/media/mp4');
+  const { writeDuration } = require('../src/main/media/mp4');
   const seg = fs.readFileSync(SEG);
   const chunks = [];
   const tx = new TsToMp4((b) => chunks.push(Buffer.from(b)));

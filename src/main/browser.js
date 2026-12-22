@@ -498,7 +498,7 @@ class Browser extends EventEmitter {
       this.inGroup(this.kindOf(this.tabs.get(id)), () => { // back at its old place (the end if fewer tabs are open now); pinned first, groups together
         this.order.splice(this.order.indexOf(id), 1);
         let at = Math.min(last.index, this.order.length);
-        const mates = groupId == null ? [] : this.order.map((x, i) => (this.tabs.get(x).groupId === groupId ? i : -1)).filter((i) => i >= 0);
+        const mates = groupId == null ? [] : this.order.map((x, pos) => (this.tabs.get(x).groupId === groupId ? pos : -1)).filter((pos) => pos >= 0);
         if (mates.length) at = Math.max(mates[0], Math.min(at, mates[mates.length - 1] + 1)); // inside its group: no other tab moves
         this.order.splice(at, 0, id);
         this.tidyOrder();
@@ -1115,4 +1115,4 @@ function internalUrl(u) {
 
 function displayUrl(u) { return (u || '').startsWith(NEWTAB) ? '' : (u || ''); }
 
-module.exports = { Browser, NEWTAB, onePerWindow, internalUrl };
+module.exports = { Browser, onePerWindow, internalUrl };

@@ -98,7 +98,6 @@ test('copiesOf gives the other addresses of the same script, for the master or a
 });
 
 test('review: copies a public page lists on this PC or the home network are never fetched', async () => {
-  const { HlsDownload } = require('../src/main/download/hls-dl');
   const asked = [];
   const dl = Object.assign(Object.create(HlsDownload.prototype), {
     copyUrls: ['http://127.0.0.1:631/a.m3u8', 'http://192.168.1.1/b.m3u8', 'file:///etc/c.m3u8'], pageUrl: 'https://videos.example/watch',
@@ -110,7 +109,6 @@ test('review: copies a public page lists on this PC or the home network are neve
 });
 
 test('review: a copy that answers a part with nothing is not the same video', async () => {
-  const { HlsDownload } = require('../src/main/download/hls-dl');
   const dl = Object.assign(Object.create(HlsDownload.prototype), {
     segments: [{ url: 'mine' }], _stopping: false,
     getBytes: async () => Buffer.alloc(9000, 7), copyPiece: async () => ({ data: Buffer.alloc(0), total: 0 }),

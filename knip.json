@@ -11,6 +11,6 @@
   ],
   "project": ["src/main/**/*.js", "src/ui/preload-*.js", "tools/**/*.js", "test/**/*.js", "browser-extension/**/*.js"],
   "ignore": ["src/ui/preload-toolbar.gen.js"],
-  "ignoreDependencies": ["electron"],
+  "ignoreDependencies": ["electron", "@electron/fuses", "@ghostery/adblocker-electron-preload"],
   "ignoreBinaries": ["electron-builder", "xvfb-run"]
 }

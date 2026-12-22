@@ -133,7 +133,7 @@ test('the local API key is kept encrypted, an old plain key moves over, and the 
     assert.strictEqual(again.authorized({ headers: { authorization: 'Bearer ' + k } }), true);
     assert.strictEqual(new LocalApi({ settings }).authorized({ headers: {} }), false); // empty key, empty answer
     const unreadable = { apiKeyEnc: 'xx' }; // decrypts to '' (another Windows account): kept, and nothing accepted
-    const locked = new LocalApi({ settings: { get: (k) => unreadable[k], set: (p) => Object.assign(unreadable, p) } });
+    const locked = new LocalApi({ settings: { get: (name) => unreadable[name], set: (p) => Object.assign(unreadable, p) } });
     assert.strictEqual(await locked.loadKey(), '');
     assert.deepStrictEqual(unreadable, { apiKeyEnc: 'xx' });
   } finally { if (savedProxy) require.cache[proxyId] = savedProxy; else delete require.cache[proxyId]; delete require.cache[apiId]; }

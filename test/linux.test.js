@@ -169,7 +169,7 @@ test('L09: every Windows-only text in Settings has Linux words (data-linux) or i
   }
   assert.deepStrictEqual(missing, []);
   for (const m of html.matchAll(/data-linux="([^"]*)"/g)) assert.doesNotMatch(m[1], /Windows|Defender|\.exe\b/, m[1]);
-  assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'settings.js'), 'utf8'), /async function init\(\) \{\n  forThisSystem\(\);/, 'swapped before anything renders');
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'settings.js'), 'utf8'), /async function init\(\) \{\n {2}forThisSystem\(\);/, 'swapped before anything renders');
 });
 
 test('L10: the release builds, installs and checks the .deb, and publishes it with the Windows files', () => {

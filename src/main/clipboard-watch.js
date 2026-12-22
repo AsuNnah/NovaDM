@@ -25,7 +25,7 @@ function extensionList(setting) {
 function downloadLinks(text, exts) {
   return extractLinks(text, 200).filter((u) => {
     if (/^magnet:\?/i.test(u)) return true;
-    let p = '';
+    let p;
     try { p = decodeURIComponent(new URL(u).pathname); } catch { return false; }
     const ext = extOf(p);
     return ext === 'm3u8' || exts.has(ext);

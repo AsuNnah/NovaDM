@@ -51,4 +51,4 @@ function signInFor(list, url, host) {
   return secure || (net.isIP(ip) ? isPrivateIp(ip) : isLocalHost(host)) || /^\s*http:\/\//i.test(s.site) ? s : null;
 }
 
-module.exports = { signInFor, categoryFor, siteSettingsFor, CATEGORIES };
+module.exports = { signInFor, categoryFor, siteSettingsFor };

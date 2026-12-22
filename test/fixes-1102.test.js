@@ -153,9 +153,9 @@ test('review 1: a resume starts over when the file changed, also on a server tha
 });
 
 test('review 2: a sync that fails while the download finishes is an error, never "done"', async (t) => {
-  const body = crypto.randomBytes(4 * MB); let syncs = 0; let dl = null;
+  const body = crypto.randomBytes(4 * MB); let syncs = 0;
   stubFs(t, 'fdatasync', () => (fd, cb) => { if (syncs++) return setImmediate(() => cb(null)); setTimeout(() => cb(Object.assign(new Error('EIO'), { code: 'EIO' })), 1500); });
-  dl = make([await serve(t, body, () => ({ rate: 4 * MB })) + '/f'], { connections: 1 });
+  const dl = make([await serve(t, body, () => ({ rate: 4 * MB })) + '/f'], { connections: 1 });
   const seen = []; dl.on('done', () => seen.push('done')); dl.on('error', (e) => seen.push(e.code)); dl.start();
   while (dl.received < 2 * MB) await sleep(10);
   dl.checkpointMs = 0; await sleep(2500);

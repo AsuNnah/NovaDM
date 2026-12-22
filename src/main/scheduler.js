@@ -102,4 +102,4 @@ class Scheduler extends EventEmitter {
   }
 }
 
-module.exports = { Scheduler, isInWindow, nextStart, normalizeQueues, minutesOf };
+module.exports = { Scheduler, isInWindow, nextStart, normalizeQueues };

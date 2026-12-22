@@ -18,7 +18,7 @@ module.exports = async ({ app, browser, ipc, downloads }) => {
   const seen = {}; // path -> cookie headers the server got
   let server;
   try {
-    const png = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000' + '1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex');
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex');
     server = http.createServer((req, res) => {
       const p = req.url.split('?')[0];
       (seen[p] = seen[p] || []).push(req.headers.cookie || '');

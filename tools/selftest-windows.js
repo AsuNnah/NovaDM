@@ -114,7 +114,7 @@ module.exports = async ({ app, browser, ipc }) => {
     await sleep(500);
 
     // For phase 2: close every window but the first two, give them known tabs and places.
-    for (const k of normalWins().filter((k) => k !== 'normal' && k !== w2)) bwOf(k).close();
+    for (const k of normalWins().filter((x) => x !== 'normal' && x !== w2)) bwOf(k).close();
     await sleep(600);
     const keepFirst = browser.groups.normal.order.map((id) => browser.tabs.get(id));
     const P1 = browser.createTab({ url: base + 'P', win: 'normal' });

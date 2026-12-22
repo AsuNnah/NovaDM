@@ -34,7 +34,7 @@ function req(port, method, path, { body, headers = {} } = {}) {
 
 test('the API is off unless enabled, then answers on 127.0.0.1 with a key', async (t) => {
   const off = setup(t, { apiEnabled: false });
-  assert.deepEqual(await off.api.update(), { running: false, port: undefined || 0 });
+  assert.deepEqual(await off.api.update(), { running: false, port: 0 });
   const { api } = setup(t);
   const st = await api.update();
   assert.equal(st.running, true);

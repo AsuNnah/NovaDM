@@ -30,7 +30,7 @@ module.exports = async ({ app, browser }) => {
     const { webContents } = require('electron');
     const who = () => {
       const names = {};
-      for (const w of webContents.getAllWebContents()) { try { names[w.getOSProcessId()] = (names[w.getOSProcessId()] || '') + ' ' + w.getURL().replace(/^.*[\/]/, '').slice(0, 24); } catch {} }
+      for (const w of webContents.getAllWebContents()) { try { names[w.getOSProcessId()] = (names[w.getOSProcessId()] || '') + ' ' + w.getURL().replace(/^.*[/]/, '').slice(0, 24); } catch {} }
       return app.getAppMetrics().map((m) => `${m.type} ${Math.round(m.memory.workingSetSize / 1024)}MB private ${Math.round((m.memory.privateBytes || 0) / 1024)}MB${names[m.pid] || ''}`);
     };
     await snap('start');

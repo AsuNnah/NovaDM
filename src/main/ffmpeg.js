@@ -23,12 +23,12 @@ const TESTED_MAJOR = 9;
  * version up to maxMajor (the newest one when there is none; master as the last fallback).
  */
 function pickBuild(sums, maxMajor = Infinity, platform = process.platform) {
-  const [os, ext] = platform === 'win32' ? ['win64', 'zip'] : ['linux64', 'tar\\.xz'];
+  const [target, ext] = platform === 'win32' ? ['win64', 'zip'] : ['linux64', 'tar\\.xz'];
   const rows = String(sums || '').split(/\r?\n/).map((l) => /^([0-9a-f]{64})\s+\*?(\S+)$/i.exec(l.trim())).filter(Boolean).map((m) => ({ sha256: m[1].toLowerCase(), name: m[2] }));
-  const stable = rows.filter((r) => new RegExp(`^ffmpeg-n(\\d+)\\.(\\d+)(?:\\.(\\d+))?-latest-${os}-lgpl-shared-[\\d.]+\\.${ext}$`).test(r.name));
+  const stable = rows.filter((r) => new RegExp(`^ffmpeg-n(\\d+)\\.(\\d+)(?:\\.(\\d+))?-latest-${target}-lgpl-shared-[\\d.]+\\.${ext}$`).test(r.name));
   const ver = (n) => (/^ffmpeg-n(\d+)\.(\d+)(?:\.(\d+))?/.exec(n) || []).slice(1).map((x) => Number(x) || 0);
   stable.sort((a, b) => { const va = ver(a.name); const vb = ver(b.name); for (let i = 0; i < 3; i++) if (va[i] !== vb[i]) return vb[i] - va[i]; return 0; });
-  return stable.find((r) => ver(r.name)[0] <= maxMajor) || stable[0] || rows.find((r) => new RegExp(`^ffmpeg-master-latest-${os}-lgpl-shared\\.${ext}$`).test(r.name)) || null;
+  return stable.find((r) => ver(r.name)[0] <= maxMajor) || stable[0] || rows.find((r) => new RegExp(`^ffmpeg-master-latest-${target}-lgpl-shared\\.${ext}$`).test(r.name)) || null;
 }
 
 /** "time=00:01:02.50" in FFmpeg's progress output, in seconds. */

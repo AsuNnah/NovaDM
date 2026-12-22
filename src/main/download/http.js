@@ -335,7 +335,6 @@ class HttpDownload extends EventEmitter {
     const now = Date.now();
     const limit = this.capLimit();
     this.fillConnections();
-    const active = this.activeConns();
     this.raiseAgain(now, limit);
     this.shedSlow(now);
     if (now - this._lastCheckpoint >= this.checkpointMs || this._sinceCheckpoint >= this.checkpointBytes) this.checkpoint().catch((err) => { if (!this._stopping) this.fail(err); });

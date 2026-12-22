@@ -28,7 +28,14 @@ async function lint(files) {
   }));
 }
 
+/** An export used as a member (`const net = require('./net'); net.probe(…)`), which Knip doesn't count for CommonJS. */
+function usedAsMember(file, name, texts) {
+  const base = path.basename(file, '.js');
+  return Object.entries(texts).some(([f, t]) => f !== file && new RegExp(`require\\([^)]*[/'"]${base}(\\.js)?['"]\\)`).test(t) && new RegExp(`\\.${name}\\b`).test(t));
+}
+
 function knip() {
+  const texts = Object.fromEntries(git('ls-files', '--', 'src/*.js', 'src/**/*.js', 'test/*.js', 'tools/*.js').split('\n').filter(Boolean).map((f) => [f, fs.readFileSync(path.join(root, f), 'utf8')]));
   const r = spawnSync(process.execPath, [path.join(root, 'node_modules', 'knip', 'bin', 'knip.js'), '--reporter', 'json', '--no-progress'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
   if (!r.stdout.trim().startsWith('{')) throw new Error(`knip did not run: ${(r.stderr || r.stdout).slice(0, 500)}`);
   const out = [];
@@ -39,6 +46,7 @@ function knip() {
     for (const [kind, label] of Object.entries(what)) {
       for (const x of Object.values(issue[kind] || {})) {
         const name = x.name || (Array.isArray(x) ? x.map((y) => y.name).join(', ') : String(x));
+        if (kind === 'exports' && usedAsMember(issue.file, name, texts)) continue;
         out.push(finding('unused', kind === 'exports' || kind === 'types' ? 'export' : kind, issue.file, x.line, `${label}: \`${name}\``, { name }));
       }
     }
@@ -50,9 +58,9 @@ function duplicates(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-cpd-'));
   const r = spawnSync(process.execPath, [require.resolve('jscpd/run-jscpd.js'), '--min-lines', '10', '--min-tokens', '70',
     '-r', 'json,silent', '-o', dir, ...files], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
-  const report = path.join(dir, 'jscpd-report.json');
-  if (!fs.existsSync(report)) throw new Error(`jscpd did not run: ${(r.stderr || r.stdout).slice(0, 500)}`);
-  const dups = JSON.parse(fs.readFileSync(report, 'utf8')).duplicates || [];
+  const found = path.join(dir, 'jscpd-report.json');
+  if (!fs.existsSync(found)) throw new Error(`jscpd did not run: ${(r.stderr || r.stdout).slice(0, 500)}`);
+  const dups = JSON.parse(fs.readFileSync(found, 'utf8')).duplicates || [];
   fs.rmSync(dir, { recursive: true, force: true });
   return dups.map((d) => finding('duplicate', 'copy', d.firstFile.name, d.firstFile.start,
     `${d.lines} lines copied: same as \`${d.secondFile.name}:${d.secondFile.start}-${d.secondFile.end}\``,
@@ -374,7 +382,7 @@ function wording(files) {
   return out;
 }
 
-function text() {
+function wordingNow() {
   const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
   const files = git('ls-files', '--', 'src/ui/*.html', 'src/ui/*.js', 'src/main/*.js').split('\n').filter(Boolean).map((f) => [f, read(f)]);
   // The changelog up to the second released version: older entries stay as they were published.
@@ -427,7 +435,7 @@ async function main() {
     report(r.findings, 'New and changed tests, run ten times', r.text);
   } else if (cmd === 'ui') {
     const r = ui(base, path.resolve(arg('--pictures') || path.join(os.tmpdir(), 'novadm-screens')));
-    const words = text().filter((f) => !base || touches(f, changed));
+    const words = wordingNow().filter((f) => !base || touches(f, changed));
     report([...r.findings, ...words], base ? 'Screens and wording this change alters' : 'Accessibility and wording of the UI', r.text, out, { group: 'ui', checks: [...(r.whole ? ['accessibility'] : []), 'screens', 'wording'] }); // a screen that didn't open hides its problems
   } else if (cmd === 'shards') {
     console.log(JSON.stringify(shards()));
@@ -449,4 +457,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e.message); process.exit(1); });
 
-module.exports = { git, arg, changedLines, touches, annotation, parseLcov, coverageFindings, ranges, failFirst, shards, readsSource, uiFindings, wording };
+module.exports = { git, arg, changedLines, touches, annotation, parseLcov, coverageFindings, ranges, failFirst, shards, readsSource, usedAsMember, uiFindings, wording };

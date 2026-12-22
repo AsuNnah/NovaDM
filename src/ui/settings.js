@@ -228,7 +228,7 @@ function initSearch() {
 const PHASES = { checking: 'Finding the newest', downloading: 'Downloading', verifying: 'Checking it', unpacking: 'Unpacking' };
 function initAddon(key, event, api, back) {
   const el = $(`${key}Status`); const bar = $(`${key}Bar`); const b = (name) => $(`${key}${name}`);
-  const render = (st) => {
+  const show = (st) => {
     const where = st.custom ? `, your own: ${st.path}` : st.system ? ', from the system' : '';
     if (st.installed) say(el, 'done', `Ready, ${st.version || ''}${where}`);
     else if (st.installing) return say(el, '', 'Installing…');
@@ -243,7 +243,7 @@ function initAddon(key, event, api, back) {
     b('Back').hidden = st.previous == null || !!st.custom;
     b('Back').textContent = st.previous ? `Go back to ${st.previous}` : 'Go back to the earlier copy';
   };
-  const refresh = async () => { try { render(await bridge.call(`${api}.status`)); } catch {} };
+  const refresh = async () => { try { show(await bridge.call(`${api}.status`)); } catch {} };
   bridge.on(event, (p) => {
     bar.hidden = !(p.phase === 'downloading' && p.size > 0);
     if (p.phase === 'error') return say(el, 'fail', p.error);
@@ -251,10 +251,10 @@ function initAddon(key, event, api, back) {
     say(el, '', `${PHASES[p.phase] || p.phase}…`);
     if (!bar.hidden) { bar.firstElementChild.style.setProperty('--p', `${Math.round((p.received / p.size) * 100)}%`); el.lastChild.textContent = `${Math.round(p.received / 1048576)} of ${Math.round(p.size / 1048576)} MB`; }
   });
-  b('Install').onclick = async () => { b('Install').disabled = true; const r = await bridge.call(`${api}.install`); b('Install').disabled = false; if (r && r.ok) render(r.status); };
-  b('Choose').onclick = async () => render(await bridge.call(`${api}.choose`));
-  b('Remove').onclick = async () => render(await bridge.call(`${api}.uninstall`));
-  if (back) b('Back').onclick = async () => { try { render(await bridge.call(`${api}.restore`)); } catch (e) { say(el, 'fail', `Could not go back: ${e.message}`); } };
+  b('Install').onclick = async () => { b('Install').disabled = true; const r = await bridge.call(`${api}.install`); b('Install').disabled = false; if (r && r.ok) show(r.status); };
+  b('Choose').onclick = async () => show(await bridge.call(`${api}.choose`));
+  b('Remove').onclick = async () => show(await bridge.call(`${api}.uninstall`));
+  if (back) b('Back').onclick = async () => { try { show(await bridge.call(`${api}.restore`)); } catch (e) { say(el, 'fail', `Could not go back: ${e.message}`); } };
   refresh();
 }
 
@@ -359,7 +359,7 @@ function initIntegration() {
 
 // ---- about ----
 async function initAbout() {
-  const render = (a, checked) => {
+  const show = (a, checked) => {
     $('aboutVersion').textContent = a.version;
     $('aboutBuild').textContent = `${a.install === 'installed' ? 'Installed' : a.install === 'portable' ? 'Portable' : 'Run from source'}. Electron ${a.electron}, Chromium ${a.chromium}`;
     const u = a.update;
@@ -437,11 +437,11 @@ async function initAbout() {
   };
   let info;
   try { info = await bridge.call('about.info'); } catch { return; }
-  render(info);
+  show(info);
   $('aboutCheck').onclick = async () => {
     $('aboutCheck').disabled = true;
     say($('aboutUpdate'), '', 'Checking…');
-    try { const r = await bridge.call('about.check'); render(r, r.checked); } finally { $('aboutCheck').disabled = false; }
+    try { const r = await bridge.call('about.check'); show(r, r.checked); } finally { $('aboutCheck').disabled = false; }
   };
   $('aboutInstall').onclick = () => bridge.call('update.install');
   $('aboutKeys').onclick = () => bridge.call('about.keys');

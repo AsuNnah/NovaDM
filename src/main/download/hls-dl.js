@@ -16,7 +16,7 @@ const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const net = require('../net');
 const { retryAfterMs, speedOf, syncFile, moveInPlace, keepRecording } = require('../util');
-const { readAll } = require('./merge-dl'); // the same reader, speed limits included
+const { readAll, openStream } = require('./merge-dl'); // the same reader, speed limits included
 const hls = require('../media/hls');
 const diagnostics = require('../diagnostics');
 const { TsToMp4 } = require('../media/transmux');
@@ -667,15 +667,7 @@ class HlsDownload extends EventEmitter {
     return cut(data, range);
   }
 
-  // Browser stack by default; the direct transport once more than 6 parallel fetches are wanted from
-  // an HTTP/1.1 server (or always, if the user chose that).
-  open(url, opts) {
-    if (this._openConn) return this._openConn(url, opts);
-    const t = this.transport;
-    if (!t) return net.open(url, opts);
-    const direct = !this._browserOnly && t.useDirect(url) && (t.mode() === 'direct' || (this.httpMajor === 1 && this.target > BROWSER_H1_CAP));
-    return t.open(url, { ...opts, direct });
-  }
+  open(url, opts) { return openStream(this, url, opts, this.target); }
 
   async decrypt(seg, data) {
     let key = this._keyCache.get(seg.key.url);
@@ -770,14 +762,14 @@ class HlsDownload extends EventEmitter {
   sample(bytes) {
     const now = Date.now();
     this._speed.push([now, bytes]);
-    const cut = now - Math.max(3000, TUNE_MS);
-    while (this._speed.length && this._speed[0][0] < cut) this._speed.shift();
+    const oldest = now - Math.max(3000, TUNE_MS);
+    while (this._speed.length && this._speed[0][0] < oldest) this._speed.shift();
   }
 
   recentSpeed(ms) {
-    const cut = Date.now() - ms;
+    const since = Date.now() - ms;
     let total = 0;
-    for (const [t, b] of this._speed) if (t >= cut) total += b;
+    for (const [t, b] of this._speed) if (t >= since) total += b;
     return total / (ms / 1000);
   }
 

@@ -6,6 +6,22 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.10.6] — 2026-12-22
+
+### Fixed: ad blocker
+- **Rules that work inside a page's code (`+js(…)`) now also run in embedded frames**, where many video players are. Until now
+  they only ran in the page itself, so a rule for such a player did nothing. A site exception in Guard covers the frames of
+  that site's pages too.
+
+### Fixed: easier to read and use
+- At 200% page size, Bookmarks, the new tab page and Queues fit the window instead of scrolling sideways, and Downloads shows
+  its title, buttons and file names, which were squeezed or cut off.
+- Screen readers now say how many downloads are running and how many videos were found, and name the list of open tabs.
+- The buttons in the address bar no longer overlap each other's edges.
+
+### Changed
+- Unused and copied code is gone. Nothing you see changes.
+
 ## [1.10.5] — 2026-12-22
 
 A version of fixes: everything found by a full check of 1.10.4.
