@@ -33,9 +33,10 @@ jobs:
       release: ${{ steps.v.outputs.release }}
       dry: ${{ steps.v.outputs.dry }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Is there a new version to release?
         id: v
         env:
@@ -76,13 +77,14 @@ jobs:
     env:
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
+          package-manager-cache: false # what is released is built without a cache another run could have written
       - run: npm ci
       - name: Build the .deb
         run: npm run dist:linux -- --publish never
@@ -128,18 +130,20 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write
+      id-token: write # signs the proof of where the files were built
+      attestations: write # stores it on GitHub
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.plan.outputs.version }}
       DRY: ${{ needs.plan.outputs.dry }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: # zizmor: ignore[artipacked] this job pushes the tag
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
+          package-manager-cache: false # what is released is built without a cache another run could have written
       - run: npm ci
       - name: Build installer and portable
         run: npm run dist -- --publish never
@@ -153,8 +157,9 @@ jobs:
       - name: CodeQL passed on this commit
         shell: bash
         run: |
+          # Asked for by name: a page holds 30 checks and a commit can have more.
           for i in $(seq 1 50); do
-            r="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" --jq '[.check_runs[] | select(.name=="analyze")] | last | "\(.status)/\(.conclusion)"')"
+            r="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=analyze" --jq '.check_runs | last | "\(.status)/\(.conclusion)"')"
             echo "analyze: $r"
             case "$r" in
               completed/success) exit 0 ;;
@@ -187,6 +192,22 @@ jobs:
             if (!fs.existsSync('dist/NovaDM-Setup-' + v + '.exe.blockmap')) fail('the blockmap is missing');
             console.log('latest.yml, installer and blockmap match for ' + v);
           "
+      # Extras: a failure here never stops a release. `gh attestation verify <file> --repo <this repository>` checks one.
+      - name: List of the npm packages inside (SBOM; Electron is named in the version's changelog and package.json)
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        run: npm sbom --omit dev --sbom-format cyclonedx > "dist/NovaDM-$VERSION-sbom.cdx.json"
+      - name: Signed proof that GitHub built these files from this commit
+        if: env.DRY != 'true'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/NovaDM-Setup-*.exe
+            dist/NovaDM-Portable-*.exe
+            dist/NovaDM-*-amd64.deb
       - name: Tag and publish the release
         if: env.DRY != 'true'
         shell: bash
@@ -197,6 +218,7 @@ jobs:
           gh release create "v$VERSION" "dist/NovaDM-Setup-$VERSION.exe" "dist/NovaDM-Setup-$VERSION.exe.blockmap" dist/latest.yml "dist/NovaDM-Portable-$VERSION.exe" \
             "dist/NovaDM-$VERSION-amd64.deb" dist/latest-linux.yml \
             --draft --target "$GITHUB_SHA" --title "NovaDM $VERSION" --notes-file notes.md
+          [ ! -s "dist/NovaDM-$VERSION-sbom.cdx.json" ] || gh release upload "v$VERSION" "dist/NovaDM-$VERSION-sbom.cdx.json" || echo "::warning::the package list was not uploaded"
           # Annotated tag with the notes, then publish as the latest release (installed copies update from it).
           git tag -a "v$VERSION" "$GITHUB_SHA" -F notes.md
           git push origin "v$VERSION"

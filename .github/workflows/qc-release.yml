@@ -1,0 +1,141 @@
+# Release checks. Report only: a finding is a warning (and an issue on main), never a stop.
+# On a pull request that changes the version, the packages or the packaging, weekly on main, and by hand: builds the
+# installers, then installs the last release, updates it to this build, checks that settings, downloads and sign-ins are
+# kept, and removes it (tools/check-install.js); and lists files the app doesn't need (tools/check-package.js).
+# The workflow files themselves: actionlint and zizmor. New packages: licences, known problems, signatures.
+name: Release checks
+
+on:
+  pull_request:
+    paths: ['package.json', 'package-lock.json', 'build/**', '.github/**', 'tools/check-install.js', 'tools/check-package.js']
+  schedule:
+    - cron: '47 5 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  workflows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: actionlint (mistakes in the workflow files)
+        env:
+          V: 1.7.12
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download "v$V" --repo rhysd/actionlint --pattern "actionlint_${V}_linux_amd64.tar.gz" --pattern "actionlint_${V}_checksums.txt"
+          grep "linux_amd64.tar.gz" "actionlint_${V}_checksums.txt" | sha256sum -c -
+          tar xzf "actionlint_${V}_linux_amd64.tar.gz" actionlint
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/actionlint" -format '{{range $e := .}}::warning file={{$e.Filepath}},line={{$e.Line}},title=QC actionlint::{{$e.Message}}\n{{end}}' || [ $? -eq 1 ] # 1: it found something
+      - name: zizmor (security of the workflow files)
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        continue-on-error: true
+        with:
+          advanced-security: false
+          annotations: true
+
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: New packages (licences, known problems)
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          warn-only: true
+          # Licences that fit GPL-3.0-or-later.
+          allow-licenses: MIT, ISC, Apache-2.0, BSD-2-Clause, BSD-3-Clause, 0BSD, BlueOak-1.0.0, CC0-1.0, CC-BY-3.0, CC-BY-4.0, Unlicense, MPL-2.0, Python-2.0, WTFPL, Zlib, GPL-3.0-or-later, GPL-3.0, LGPL-3.0-or-later
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Packages are signed by the npm registry
+        run: npm audit signatures || echo "::warning title=QC packages::A package's registry signature could not be verified (see the log)."
+
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, dist: dist, asar: dist/win-unpacked/resources/app.asar, setup: 'NovaDM-Setup-*.exe' }
+          - { os: ubuntu-24.04, dist: 'dist:linux', asar: dist/linux-unpacked/resources/app.asar, setup: 'NovaDM-*-amd64.deb' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build the installer
+        run: npm run "$DIST" -- --publish never
+        env:
+          DIST: ${{ matrix.dist }}
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+      - name: What the app carries
+        run: mkdir -p findings/package && node tools/check-package.js "$ASAR" --out findings/package/findings.json
+        env:
+          ASAR: ${{ matrix.asar }}
+      - name: Get the last release
+        run: gh release download --repo "$GITHUB_REPOSITORY" --pattern "$SETUP" --dir last && ls last dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SETUP: ${{ matrix.setup }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb gnome-keyring dbus-x11
+      - name: Install, update, remove (Windows)
+        if: runner.os == 'Windows'
+        run: mkdir -p findings/install && node tools/check-install.js --old last/NovaDM-Setup-*.exe --new dist/NovaDM-Setup-*.exe --asar dist/win-unpacked/resources/app.asar --portable dist/NovaDM-Portable-*.exe --out findings/install/findings.json
+      - name: Install, update, remove (Linux)
+        if: runner.os == 'Linux'
+        env:
+          XDG_CURRENT_DESKTOP: GNOME
+        run: |
+          mkdir -p findings/install
+          dbus-run-session -- bash -c 'printf ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null && xvfb-run -a node tools/check-install.js --old last/NovaDM-*.deb --new dist/NovaDM-*-amd64.deb --asar dist/linux-unpacked/resources/app.asar --out findings/install/findings.json'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ runner.os }}
+          path: findings
+          retention-days: 7
+
+  issues:
+    needs: install
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write # the qc:release issues
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          path: ${{ runner.temp }}/release
+      - name: File the findings as issues
+        run: node tools/qc-issues.js --merge "$RUNNER_TEMP/release" --expect 4
+        env:
+          GH_TOKEN: ${{ github.token }}
