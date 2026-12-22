@@ -3,13 +3,13 @@
 // Guard Extended: the protections that hardening.js chose for this page, inside the page's own JavaScript.
 const { ipcRenderer, contextBridge } = require('electron');
 
-let cfg = null;
-try { cfg = ipcRenderer.sendSync('novadm:shield-config'); } catch {}
+let config = null;
+try { config = ipcRenderer.sendSync('novadm:shield-config'); } catch {}
 // Bot checks (Cloudflare, hCaptcha, reCAPTCHA) inspect the browser itself: altered values make them loop.
 const CAPTCHA = /(^|\.)(challenges\.cloudflare\.com|hcaptcha\.com|recaptcha\.net)$|^www\.google\.com$/;
 const captchaFrame = CAPTCHA.test(location.hostname) && (location.hostname !== 'www.google.com' || location.pathname.startsWith('/recaptcha/'));
-if (cfg && !captchaFrame && (cfg.fingerprinting !== 'off' || cfg.clickToPlay)) {
-  try { contextBridge.executeInMainWorld({ func: protect, args: [cfg] }); } catch {}
+if (config && !captchaFrame && (config.fingerprinting !== 'off' || config.clickToPlay)) {
+  try { contextBridge.executeInMainWorld({ func: protect, args: [config] }); } catch {}
 }
 
 // Real Chrome gives every page window.chrome with app, csi() and loadTimes(); Electron doesn't. YouTube's player then

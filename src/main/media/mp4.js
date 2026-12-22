@@ -48,7 +48,7 @@ function mdhdTimescale(buf, box) { return buf.readUInt32BE(box.start + box.heade
 
 /** Cut or wrong sizes read past the end of the data: said as what it is. */
 const whole = (read) => (...args) => {
-  try { return read(...args); } catch (e) { if (e instanceof RangeError) throw new Error('The stream has a damaged MP4 header'); throw e; }
+  try { return read(...args); } catch (e) { if (e instanceof RangeError) throw new Error('The stream has a damaged MP4 header', { cause: e }); throw e; }
 };
 
 /** Read an init segment (ftyp + moov). */

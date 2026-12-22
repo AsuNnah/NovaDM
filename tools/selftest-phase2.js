@@ -15,7 +15,7 @@ const LOG = OUT + '.log';
 const step = (m, extra) => { try { fs.appendFileSync(LOG, `${new Date().toISOString().slice(11, 23)} ${m}${extra ? ' ' + JSON.stringify(extra) : ''}
 `); } catch {} };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const until = async (fn, ms = 15000, step = 100) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = await fn(); if (v) return v; await sleep(step); } return null; };
+const until = async (fn, ms = 15000, pause = 100) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = await fn(); if (v) return v; await sleep(pause); } return null; };
 
 function startServer(files, stats) {
   return new Promise((resolve) => {

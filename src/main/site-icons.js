@@ -66,4 +66,4 @@ class SiteIcons {
   flush() { this.store.flush(); }
 }
 
-module.exports = { SiteIcons, MAX_SITES, MAX_BYTES, siteOf };
+module.exports = { SiteIcons, MAX_SITES, MAX_BYTES };

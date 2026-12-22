@@ -816,7 +816,7 @@ class DownloadManager extends EventEmitter {
           const p = await net.probe(newUrl, { session: rec.incognito ? this.privateSession : this.session, headers: info.headers || rec.headers, timeoutMs: 15000 });
           size = p.size; newUrl = p.finalUrl || newUrl;
         } catch (e) {
-          throw new Error('The new link does not work: ' + (e.message || e));
+          throw new Error('The new link does not work: ' + (e.message || e), { cause: e });
         }
       }
       if (rec.size > 0 && size > 0 && size !== rec.size) throw new Error('The new link is a different file (size does not match)');

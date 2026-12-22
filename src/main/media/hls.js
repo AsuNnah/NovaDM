@@ -26,7 +26,7 @@ function parseResolution(s) {
 }
 
 function isPlaylist(text) {
-  return /^﻿?\s*#EXTM3U/.test(text || '');
+  return /^\uFEFF?\s*#EXTM3U/.test(text || '');
 }
 
 function parse(text, baseUrl) {

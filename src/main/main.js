@@ -240,7 +240,7 @@ function restack() {
 }
 
 // Downloads, add-ons and bookmarks show in every window; everything else in the current one.
-const TO_ALL = new Set(['dns-warning', 'downloads', 'addons', 'bookmarks', 'download-complete', 'adblock-ready']);
+const TO_ALL = new Set(['dns-warning', 'downloads', 'addons', 'bookmarks']);
 // Toolbar panels open under their button however they were opened: a click, a shortcut, the ☰ menu, "download the
 // video". The button's place is read from the toolbar here, the one way every opening goes (1.8.5 had it on clicks only).
 const PANEL_BUTTONS = { grabber: ['grab-btn'], history: ['history-btn'], media: ['media-btn'], downloads: ['dl-btn'], shields: ['shield-pill', 'route-pill'], menu: ['menu-btn'], zoom: ['zoom-pill'] };
@@ -486,8 +486,8 @@ function wireEvents() {
   on('tab-selected', (tab) => {
     keyboardSoon();
     if (panelOpen) sendUI('tab-switched'); // the open panel closes (owner, 1.8.6 and 1.9.1)
-    const fs = pageFs[curKind];
-    if (fs && fs.tabId !== tab.id && browser.tabs.has(fs.tabId)) endPageFs(browser.tabs.get(fs.tabId));
+    const full = pageFs[curKind];
+    if (full && full.tabId !== tab.id && browser.tabs.has(full.tabId)) endPageFs(browser.tabs.get(full.tabId));
     if (extensions.ready && !tab.incognito) extensions.selectTab(tab.wc);
     // A tab opened for the other window (a private link, the Downloads page): bring that window forward.
     const w = wins[browser.kindOf(tab)];
@@ -524,7 +524,6 @@ function wireEvents() {
   }));
   downloads.on('changed', () => sendUI('downloads', { list: downloads.list(), summary: downloads.activeSummary() }));
   downloads.on('completed', (rec) => {
-    sendUI('download-complete', { name: rec.name, id: rec.id });
     afterDownloadHooks('finished', rec);
     if (rec.scan === 'threat') {
       // Always shown, whatever the notification setting.
@@ -1133,7 +1132,6 @@ app.whenReady().then(async () => {
   adblock.init().then(() => {
     adblock.attach(browser.normalSession);
     adblock.attach(browser.incognitoSession);
-    sendUI('adblock-ready', {});
   }).catch((e) => console.error('adblock init failed', e));
 
   // Stats for the new-tab page; a private window's page counts its own tabs only.

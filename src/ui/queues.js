@@ -81,7 +81,7 @@ function drawQueues() {
   const files = inQueue(q.id).filter((d) => d.state !== 'done');
   const card = make('div', 'card', files.map((d) => `<div class="hr">${mark(dlState(d))}<span class="cut">${esc(d.name)}</span><span class="n r-end">${d.size > 0 ? fmtSize(d.size) : ''}</span></div>`).join(''));
   const acts = make('div', 'acts'); const end = make('span', 'r-end');
-  const save = button('Save', 'pri', '', async () => { const id = qAt; await api.call('downloads.saveQueues', { queues: draft.map(({ fresh, next, active, ...x }) => x) }); await loadQueues(); qAt = id; showQueues(); const b = document.getElementById('qSave'); b.textContent = 'Saved'; b.focus(); setTimeout(() => { b.textContent = 'Save'; }, 1200); });
+  const save = button('Save', 'pri', '', async () => { const id = qAt; await api.call('downloads.saveQueues', { queues: draft.map(({ fresh: _fresh, next: _next, active: _active, ...x }) => x) }); await loadQueues(); qAt = id; showQueues(); const b = document.getElementById('qSave'); b.textContent = 'Saved'; b.focus(); setTimeout(() => { b.textContent = 'Save'; }, 1200); });
   save.id = 'qSave';
   end.append(button('Cancel', '', '', () => goTo('')), save);
   const now = (method) => () => api.call(`downloads.${method}`, { queue: q.id });

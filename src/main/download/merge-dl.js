@@ -477,9 +477,7 @@ class MergeDownload extends EventEmitter {
     if (!this.ffmpeg || !this.ffmpeg.available()) return false;
     const files = defs.map((d, i) => ({ path: `${this.savePath}.${d.kind}.part`, fd: null, written: m.files[i] }));
     for (const f of files) {
-      let size = -1;
-      try { size = fs.statSync(f.path).size; } catch { return false; }
-      if (size < f.written) return false;
+      try { if (fs.statSync(f.path).size < f.written) return false; } catch { return false; }
     }
     for (const f of files) { fs.truncateSync(f.path, f.written); f.fd = fs.openSync(f.path, 'a'); }
     this.mode = 'files';
@@ -690,13 +688,7 @@ class MergeDownload extends EventEmitter {
     return { text: r.body.toString('utf8'), finalUrl: r.finalUrl };
   }
 
-  open(url, opts) {
-    if (this._openConn) return this._openConn(url, opts);
-    const t = this.transport;
-    if (!t) return net.open(url, opts);
-    const direct = !this._browserOnly && t.useDirect(url) && (t.mode() === 'direct' || (this.httpMajor === 1 && this.concurrency > BROWSER_H1_CAP));
-    return t.open(url, { ...opts, direct });
-  }
+  open(url, opts) { return openStream(this, url, opts, this.concurrency); }
 
   async getBytes(...args) {
     this._open++;
@@ -1010,4 +1002,14 @@ function readAll(conn, { limiter, taskLimiter, timeoutMs = 30000, stopping = () 
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-module.exports = { MergeDownload, readAll };
+/** Browser stack by default; the direct transport once more than 6 parallel fetches are wanted from an HTTP/1.1 server
+ *  (or always, if the user chose that). dl: this engine or the HLS one. */
+function openStream(dl, url, opts, parallel) {
+  if (dl._openConn) return dl._openConn(url, opts);
+  const t = dl.transport;
+  if (!t) return net.open(url, opts);
+  const direct = !dl._browserOnly && t.useDirect(url) && (t.mode() === 'direct' || (dl.httpMajor === 1 && parallel > BROWSER_H1_CAP));
+  return t.open(url, { ...opts, direct });
+}
+
+module.exports = { MergeDownload, readAll, openStream };

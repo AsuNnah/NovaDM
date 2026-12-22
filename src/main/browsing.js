@@ -557,7 +557,7 @@ function setupBrowsing({ settings, browser, net, userDataDir, sendUI, setPanel, 
     },
     'bookmarks.setBar': (a) => { settings.set({ showBookmarksBar: !!a.show }); relayout(); pushBookmarks(); return { ok: true }; },
     // The browsers found on this PC (name and profile only; the page asks by position, never by path).
-    'bookmarks.browsers': () => ({ list: bookmarkImport.detectBrowsers().map(({ browser, profile }) => ({ browser, profile })) }),
+    'bookmarks.browsers': () => ({ list: bookmarkImport.detectBrowsers().map((b) => ({ browser: b.browser, profile: b.profile })) }),
     'bookmarks.importFrom': (a) => {
       const entry = bookmarkImport.detectBrowsers()[Number(a.index)];
       if (!entry) return { ok: false, error: 'That browser is not there any more.' };

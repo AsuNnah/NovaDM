@@ -6,7 +6,7 @@ const { ipcRenderer, contextBridge } = require('electron');
 const MEDIA_EXT = /\.(mp4|m4v|webm|mkv|mov|avi|wmv|flv|mpg|mpeg|3gp|ogv|mp3|m4a|aac|flac|wav|ogg|opus|wma|m3u8|mpd|ts)(\?|#|$)/i;
 const DOC_EXT = /\.(pdf|zip|rar|7z|gz|exe|msi|apk|iso|docx?|xlsx?|pptx?|epub|torrent)(\?|#|$)/i;
 
-// Preloads also run in embedded frames (for shield-preload.js); this one works for the top page only.
+// Preloads also run in embedded frames (for shield-preload.js); most of this one works for the top page only.
 const TOP = window.top === window;
 const INTERNAL = TOP && location.protocol === 'app:' && location.host === 'ui' && /^\/\w+\.html$/.test(location.pathname);
 
@@ -32,7 +32,8 @@ if (process.platform === 'linux' && /^https?:$/.test(location.protocol)) {
 }
 // Ad-block scriptlets (for example YouTube's) run here, before any of the page's own scripts, as in uBlock Origin.
 // Each runs as a function compiled in the page's world, which the page's CSP and Trusted Types don't apply to.
-if (TOP && /^https?:$/.test(location.protocol)) {
+// Embedded frames too: many video players live in one.
+if (/^https?:$/.test(location.protocol)) {
   let scripts = [];
   try { scripts = ipcRenderer.sendSync('novadm:adblock-scripts', location.href) || []; } catch {}
   for (const code of scripts) { try { contextBridge.executeInMainWorld({ func: new Function(code) }); } catch {} }

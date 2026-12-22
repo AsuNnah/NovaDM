@@ -8,6 +8,8 @@ const { execFileSync } = require('child_process');
 
 // A name built at run time (`'is-' + state`) can't be found by search: each exception has its reason.
 const EXCEPTIONS = {
+  'ipc-method:settings.get': 'the page-permission tests and phase7 read the settings through it',
+  'ipc-method:update.check': 'the update self-tests start a check with it',
 };
 
 const lineOf = (text, index) => text.slice(0, index).split('\n').length;

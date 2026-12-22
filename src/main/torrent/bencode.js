@@ -25,10 +25,10 @@ function decode(buf) {
     }
     if (c === 0x6c) { // l...e
       p++;
-      const list = [];
-      while (buf[p] !== 0x65) { if (p >= end) fail('unterminated list'); list.push(next(depth + 1)); }
+      const items = [];
+      while (buf[p] !== 0x65) { if (p >= end) fail('unterminated list'); items.push(next(depth + 1)); }
       p++;
-      return list;
+      return items;
     }
     if (c === 0x64) { // d...e
       p++;

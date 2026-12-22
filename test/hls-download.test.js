@@ -313,7 +313,7 @@ test('resume works after the playlist and key links have expired', async (t) => 
   const dl = new HlsDownload({ id: 'k1', ...opts, fetchText: async () => ({ text: playlist, finalUrl: base + '/p.m3u8' }) });
   dl.start();
   // Watch the engine itself: progress events are throttled to one per 300 ms and can skip this moment.
-  await new Promise((r) => { const iv = setInterval(() => { if (dl.doneSegments >= 4 || dl.state === 'done' || dl.state === 'error') { clearInterval(iv); r(); } }, 5); });
+  await new Promise((r) => { const timer = setInterval(() => { if (dl.doneSegments >= 4 || dl.state === 'done' || dl.state === 'error') { clearInterval(timer); r(); } }, 5); });
   assert.equal(dl.state, 'downloading', 'still downloading when paused');
   await dl.pause();
   assert.ok(fs.existsSync(save + '.part.m3u8'), 'playlist copy kept while unfinished');

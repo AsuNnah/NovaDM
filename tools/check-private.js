@@ -33,7 +33,7 @@ if (require.main !== module) return; // tools/qc-issues.js checks issue texts wi
 
 const problems = [];
 // package-lock.json only lists third-party package authors.
-for (const f of git('ls-files').split('\n').filter((f) => f && f !== 'package-lock.json')) {
+for (const f of git('ls-files').split('\n').filter((name) => name && name !== 'package-lock.json')) {
   const buf = fs.readFileSync(path.join(root, f));
   if (buf.includes(0)) continue; // binary
   for (const hit of findings(buf.toString('utf8'))) problems.push(`${f}: ${hit}`);

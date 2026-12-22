@@ -30,7 +30,7 @@ function markOfTheWeb(file, { url = '', referrer = '', incognito = false } = {})
 /** Every file under dir gets the mark (files unpacked from a downloaded archive, as Windows Explorer does). */
 function markTree(dir, opts) {
   let n = 0;
-  let entries = [];
+  let entries;
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return 0; }
   for (const e of entries) {
     const p = path.join(dir, e.name);

@@ -27,7 +27,7 @@ module.exports = async ({ app, browser, media, ipc }) => {
       res.setHeader('content-type', 'text/html; charset=utf-8');
       const u = req.url.split('?')[0];
       if (u === '/amp') return res.end(`<!doctype html><html amp><head><title>AMP</title><link rel="canonical" href="http://127.0.0.1:${server.address().port}/real"></head><body>amp copy</body></html>`);
-      if (u === '/long') return res.end('<title>Long</title>' + '<div style="height:5000px">tall</div>');
+      if (u === '/long') return res.end('<title>Long</title><div style="height:5000px">tall</div>');
       if (u === '/article') return res.end(`<title>A story</title><article><h1>A story</h1>${para.repeat(8)}<p>Picture: <img src="x.png" onerror="window.bad=1"> <a href="javascript:void(window.bad=2)">bad link</a> <a href="http://example.org/more">more</a></p><script>window.ran=1</script></article>`);
       if (u === '/media') return res.end('<title>Media</title><a href="/files/clip.mp4">clip</a>');
       res.end(`<title>${u}</title><p>${u}</p>`);

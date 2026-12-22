@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 
 test('qc: changedLines lists added lines; touches matches them and copied blocks on either side', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-qc-'));
@@ -43,4 +43,20 @@ test('qc: a file name with commas or colons stays one property of the warning', 
   assert.strictEqual(line, '::warning file=x%2Ctitle=pwn.js,line=3,title=QC lint/r::a::b%0Ac');
   assert.strictEqual(annotation({ check: 'slop', rule: 'placeholder', file: 'a::b.js', line: 1, message: 'm' }),
     '::warning file=a%3A%3Ab.js,line=1,title=QC slop/placeholder::m');
+});
+
+test('qc: an export used as a member of its module is used', () => {
+  const { usedAsMember } = require('../tools/qc');
+  const texts = { 'src/net.js': 'module.exports = { probe, lost };', 'src/a.js': "const net = require('./net');\nnet.probe(1);", 'src/b.js': "const net = require('net');\nconst x = require('./net');\nnet.lost(); fetch('https://api.lost.dev');" };
+  assert.deepStrictEqual(['probe', 'lost'].map((n) => usedAsMember('src/net.js', n, texts)), [true, false]);
+});
+
+test('qc: a test that fails now and then is named, with its error', () => {
+  const { failedTests } = require('../tools/qc');
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-tap-')), 'x.test.js');
+  fs.writeFileSync(f, "const { test } = require('node:test');\ntest('fine', () => {});\ntest('late', () => { throw new Error('too slow'); });\n");
+  const { NODE_TEST_CONTEXT: _parent, ...env } = process.env;
+  const tap = spawnSync(process.execPath, ['--test', '--test-reporter=tap', f], { encoding: 'utf8', env }).stdout;
+  fs.rmSync(path.dirname(f), { recursive: true, force: true });
+  assert.deepStrictEqual(failedTests(tap), ["late, error: 'too slow'"]);
 });

@@ -28,7 +28,15 @@ async function lint(files) {
   }));
 }
 
+/** An export used as a member (`const net = require('./net'); net.probe(…)`), which Knip doesn't count for CommonJS. */
+function usedAsMember(file, name, texts) {
+  const load = `require\\(['"]\\.[^'"]*/${path.basename(file, '.js')}(?:\\.js)?['"]\\)`; // a relative path: 'net' alone is Node's own
+  return Object.entries(texts).some(([f, t]) => f !== file && (new RegExp(`${load}\\.${name}\\b`).test(t)
+    || [...t.matchAll(new RegExp(`(\\w+) = ${load}`, 'g'))].some((m) => new RegExp(`(?<![\\w.])${m[1]}\\.${name}\\b`).test(t))));
+}
+
 function knip() {
+  const texts = Object.fromEntries(git('ls-files', '--', 'src/*.js', 'src/**/*.js', 'test/*.js', 'tools/*.js').split('\n').filter(Boolean).map((f) => [f, fs.readFileSync(path.join(root, f), 'utf8')]));
   const r = spawnSync(process.execPath, [path.join(root, 'node_modules', 'knip', 'bin', 'knip.js'), '--reporter', 'json', '--no-progress'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
   if (!r.stdout.trim().startsWith('{')) throw new Error(`knip did not run: ${(r.stderr || r.stdout).slice(0, 500)}`);
   const out = [];
@@ -39,6 +47,7 @@ function knip() {
     for (const [kind, label] of Object.entries(what)) {
       for (const x of Object.values(issue[kind] || {})) {
         const name = x.name || (Array.isArray(x) ? x.map((y) => y.name).join(', ') : String(x));
+        if (kind === 'exports' && usedAsMember(issue.file, name, texts)) continue;
         out.push(finding('unused', kind === 'exports' || kind === 'types' ? 'export' : kind, issue.file, x.line, `${label}: \`${name}\``, { name }));
       }
     }
@@ -50,9 +59,9 @@ function duplicates(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-cpd-'));
   const r = spawnSync(process.execPath, [require.resolve('jscpd/run-jscpd.js'), '--min-lines', '10', '--min-tokens', '70',
     '-r', 'json,silent', '-o', dir, ...files], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
-  const report = path.join(dir, 'jscpd-report.json');
-  if (!fs.existsSync(report)) throw new Error(`jscpd did not run: ${(r.stderr || r.stdout).slice(0, 500)}`);
-  const dups = JSON.parse(fs.readFileSync(report, 'utf8')).duplicates || [];
+  const found = path.join(dir, 'jscpd-report.json');
+  if (!fs.existsSync(found)) throw new Error(`jscpd did not run: ${(r.stderr || r.stdout).slice(0, 500)}`);
+  const dups = JSON.parse(fs.readFileSync(found, 'utf8')).duplicates || [];
   fs.rmSync(dir, { recursive: true, force: true });
   return dups.map((d) => finding('duplicate', 'copy', d.firstFile.name, d.firstFile.start,
     `${d.lines} lines copied: same as \`${d.secondFile.name}:${d.secondFile.start}-${d.secondFile.end}\``,
@@ -177,9 +186,17 @@ function coverageFindings(cov, files, changed, text = readSrc) {
 // --no-renames: a test that is renamed and extended is a changed test.
 const changedTests = (base, pattern = /^test\/.*\.test\.js$/) => git('diff', '--name-only', '--no-renames', '--diff-filter=AM', `${base}...HEAD`).split('\n').filter((f) => pattern.test(f));
 /** Runs one test file and returns { ok, ran, log }. Force-exit: a test that fails before it closes its server would hang. */
+/** What failed in a TAP report: each test's name, error and compared values. */
+function failedTests(tap) {
+  return tap.split(/^ *not ok \d+ - /m).slice(1).map((part) => {
+    const [name, ...rest] = part.split(/^ *(?:stack: |\.\.\.)/m)[0].split('\n');
+    return [name, ...rest.map((l) => l.trim()).filter((l) => /^(error|expected|actual): /.test(l))].join(', ').slice(0, 300);
+  });
+}
+
 function runTest(file, cwd) {
   const r = spawnSync(process.execPath, ['--test', '--test-timeout=120000', '--test-force-exit', '--test-reporter=tap', file], { cwd, encoding: 'utf8', maxBuffer: 1 << 28, env: testEnv() });
-  return { ok: r.status === 0, ran: /^# tests [1-9]/m.test(r.stdout), log: (r.stderr || r.stdout).slice(0, 500) };
+  return { ok: r.status === 0, ran: /^# tests [1-9]/m.test(r.stdout), log: (r.stderr || r.stdout).slice(0, 500), failed: failedTests(r.stdout) };
 }
 
 function failFirst(base) {
@@ -217,10 +234,11 @@ function repeat(base, runs = 10) {
   const failed = new Map();
   for (let i = 0; i < runs && tests.length; i++) {
     for (const t of tests) {
-      if (!runTest(t, root).ok) failed.set(t, (failed.get(t) || 0) + 1);
+      const r = runTest(t, root);
+      if (!r.ok) failed.set(t, [...(failed.get(t) || []), r.failed.join('; ') || r.log]);
     }
   }
-  return { findings: [...failed].map(([t, n]) => finding('repeat', 'unstable', t, 1, `Failed ${n} of ${runs} runs in a row on the same code.`)),
+  return { findings: [...failed].map(([t, n]) => finding('repeat', 'unstable', t, 1, `Failed ${n.length} of ${runs} runs in a row on the same code. ${[...new Set(n)].join(' | ')}`)),
     text: tests.length ? `${tests.length} new or changed test file(s), ${runs} runs each.` : 'No new or changed test.' };
 }
 
@@ -374,7 +392,7 @@ function wording(files) {
   return out;
 }
 
-function text() {
+function wordingNow() {
   const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
   const files = git('ls-files', '--', 'src/ui/*.html', 'src/ui/*.js', 'src/main/*.js').split('\n').filter(Boolean).map((f) => [f, read(f)]);
   // The changelog up to the second released version: older entries stay as they were published.
@@ -427,7 +445,7 @@ async function main() {
     report(r.findings, 'New and changed tests, run ten times', r.text);
   } else if (cmd === 'ui') {
     const r = ui(base, path.resolve(arg('--pictures') || path.join(os.tmpdir(), 'novadm-screens')));
-    const words = text().filter((f) => !base || touches(f, changed));
+    const words = wordingNow().filter((f) => !base || touches(f, changed));
     report([...r.findings, ...words], base ? 'Screens and wording this change alters' : 'Accessibility and wording of the UI', r.text, out, { group: 'ui', checks: [...(r.whole ? ['accessibility'] : []), 'screens', 'wording'] }); // a screen that didn't open hides its problems
   } else if (cmd === 'shards') {
     console.log(JSON.stringify(shards()));
@@ -449,4 +467,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e.message); process.exit(1); });
 
-module.exports = { git, arg, changedLines, touches, annotation, parseLcov, coverageFindings, ranges, failFirst, shards, readsSource, uiFindings, wording };
+module.exports = { git, arg, changedLines, touches, annotation, parseLcov, coverageFindings, ranges, failFirst, shards, readsSource, usedAsMember, failedTests, uiFindings, wording };

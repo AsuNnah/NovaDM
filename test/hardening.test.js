@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const { shortcutFor } = require('../src/main/shortcuts');
 const { protectionFor, toggleSite } = require('../src/main/hardening');
 
-const key = (key, mods = {}) => ({ type: 'keyDown', key, control: !!mods.ctrl, shift: !!mods.shift, alt: !!mods.alt, meta: false });
+const key = (name, mods = {}) => ({ type: 'keyDown', key: name, control: !!mods.ctrl, shift: !!mods.shift, alt: !!mods.alt, meta: false });
 
 test('shortcuts: Brave / Chrome set', () => {
   const cases = [

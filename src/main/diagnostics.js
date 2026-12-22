@@ -24,7 +24,8 @@ function safeJson(v) { try { return JSON.stringify(v); } catch { return String(v
 /** Keep the last warnings, errors and crashes (in memory only; nothing is written until a report is saved). */
 function install(app) {
   for (const level of ['warn', 'error']) {
-    const orig = console[level];
+    const orig = console[level]; // eslint-disable-line no-console -- keeps every warning and error for the report
+    // eslint-disable-next-line no-console -- as above
     console[level] = (...a) => { add(level, a); orig.apply(console, a); };
   }
   // A private tab's address is never kept, not even in memory for a report (AU-17).
@@ -75,7 +76,7 @@ async function report({ app, settings, downloads, extensions, ffmpeg, ytdlp, ari
 
   section('Add-ons');
   for (const [name, m] of [['FFmpeg', ffmpeg], ['yt-dlp', ytdlp], ['aria2', aria2]]) {
-    let st = {};
+    let st;
     try { st = await m.status(); } catch (e) { st = { error: e.message }; }
     out.push(`${name}: ${st.installed ? `installed ${st.version || ''}` : 'not installed'}${st.error ? ` (${st.error})` : ''}`);
   }

@@ -58,8 +58,8 @@ document.addEventListener('dragover', (e) => {
   if (edge.timer) return;
   edge.timer = setInterval(() => {
     if (drag == null || performance.now() - edge.at > 800) return edgeStop();
-    const zone = 80; const h = window.innerHeight;
-    const d = edge.y < zone ? edge.y - zone : edge.y > h - zone ? edge.y - (h - zone) : 0; // pixels into the edge zone; negative = up
+    const near = 80; const h = window.innerHeight;
+    const d = edge.y < near ? edge.y - near : edge.y > h - near ? edge.y - (h - near) : 0; // pixels into the edge zone; negative = up
     if (d) window.scrollBy(0, Math.sign(d) * Math.max(2, Math.round(Math.abs(d) / 3)));
   }, 16);
 }, true);
@@ -165,10 +165,10 @@ function zone(el, e, isFolder) {
 function dropOn(n, z) {
   if (z === 'into') return { parent: n.id, index: 1e6 };
   const sibs = kids(n.parent).map((s) => s.id);
-  let at = sibs.indexOf(n.id) + (z === 'after' ? 1 : 0);
+  let index = sibs.indexOf(n.id) + (z === 'after' ? 1 : 0);
   const from = sibs.indexOf(drag);
-  if (from !== -1 && from < at) at--; // the node leaves its old place first
-  return { parent: n.parent, index: at };
+  if (from !== -1 && from < index) index--; // the node leaves its old place first
+  return { parent: n.parent, index };
 }
 
 function row(n, flat) {
@@ -232,7 +232,7 @@ function row(n, flat) {
 $('q').addEventListener('input', render);
 // Ctrl+Up and Ctrl+Down move a bookmark without dragging; the arrows alone go from one to the next.
 $('list').addEventListener('keydown', async (e) => {
-  const row = e.target.closest('.hr'); const n = row && byId(/^\d+$/.test(row.dataset.id) ? Number(row.dataset.id) : row.dataset.id);
+  const el = e.target.closest('.hr'); const n = el && byId(/^\d+$/.test(el.dataset.id) ? Number(el.dataset.id) : el.dataset.id);
   if (!n || editing != null || search() || !e.ctrlKey || !/^Arrow(Up|Down)$/.test(e.key)) return;
   e.preventDefault(); e.stopImmediatePropagation();
   const i = kids(n.parent).findIndex((s) => s.id === n.id) + (e.key === 'ArrowUp' ? -1 : 1);

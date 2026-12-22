@@ -101,4 +101,4 @@ async function addSecurity(items, fetchJson) {
   return items;
 }
 
-module.exports = { addSecurity, osv, nvd, unmatched, lookupFor, pypiVersion };
+module.exports = { addSecurity, unmatched, lookupFor, pypiVersion };

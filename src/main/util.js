@@ -57,6 +57,7 @@ const RESERVED = /^(con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²�
 // (Not U+200C / U+200D: Persian and emoji need them.)
 const INVISIBLE = /[\u200B\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
 function sanitizeFilename(name, fallback = 'download') {
+  // eslint-disable-next-line no-control-regex -- control characters are what it removes
   let n = String(name || '').replace(INVISIBLE, '').replace(/[\u0000-\u001f<>:"/\\|?*\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
   n = n.replace(/[. ]+$/, '');
   if (!n) n = fallback;
@@ -145,7 +146,6 @@ function siteOf(u) {
 /** Text for a native menu item: Windows reads "&" as a keyboard-shortcut mark, so a literal one is doubled. */
 function menuText(s) { return String(s == null ? '' : s).replace(/&/g, '&&'); }
 
-function delay(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
 function uid() {
   return Date.now().toString(36) + require('crypto').randomBytes(4).toString('hex').slice(0, 6);
@@ -316,6 +316,6 @@ function keepRecording(part, savePath) {
 module.exports = {
   tarPath, keepRecording, exeName, dropMimeDefault,
   CATEGORIES, CATEGORY_LABELS, extOf, categoryOf, sanitizeFilename, filenameFromDisposition,
-  filenameFromUrl, ensureExt, uniquePath, moveInPlace, hostOf, retryAfterMs, siteOf, menuText, delay, uid,
+  filenameFromUrl, ensureExt, uniquePath, moveInPlace, hostOf, retryAfterMs, siteOf, menuText, uid,
   extractLinks, expandPattern, hashKind, keepPrevious, previousVersion, restorePrevious, speedOf, syncFile,
 };

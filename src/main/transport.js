@@ -52,7 +52,7 @@ class Transport {
   useDirect(url) {
     const m = this.mode();
     if (m === 'browser') return false;
-    let host = '';
+    let host;
     try { host = new URL(url).hostname; } catch { return false; }
     const b = this.directBlocked.get(host);
     if (b && Date.now() < b.until) return false;

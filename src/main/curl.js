@@ -78,4 +78,4 @@ function parseCurl(cmd) {
   return { url, headers, method };
 }
 
-module.exports = { parseCurl, words };
+module.exports = { parseCurl };

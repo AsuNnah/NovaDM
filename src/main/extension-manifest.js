@@ -51,4 +51,4 @@ function askingUpdates(api, ask, holdDir, declined = new Set()) {
   };
 }
 
-module.exports = { newPermissions, askingUpdates, usesDnr, optionsPageOf };
+module.exports = { askingUpdates, usesDnr, optionsPageOf };
