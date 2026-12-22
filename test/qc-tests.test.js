@@ -78,4 +78,5 @@ test('qc failfirst: a test that passes on the old code is flagged, a real one is
 test('qc mutation: a test that reads the text of the mutated file is left out, one that runs it is not', () => {
   const texts = [['test/a.test.js', "require('../src/main/net');"], ['test/b.test.js', "match(fs.readFileSync(path.join('src', 'main', 'net.js'), 'utf8'), /x/)"], ['test/c.test.js', "fs.readFileSync('other.js')"], ['test/d.test.js', "assert.match(src('main/net.js'), /x/);"]];
   assert.deepStrictEqual(readsSource(['src/main/net.js:1-150'], texts), ['b', 'd']);
+  assert.deepStrictEqual(readsSource(['src/main/page.js'], [['test/p.test.js', "load('page.js', {});"], ['test/q.test.js', "require('../src/main/page.js');"]]), ['p'], 'a script loaded by its text');
 });

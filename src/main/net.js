@@ -128,7 +128,7 @@ function open(url, { session, headers = {}, range, timeoutMs = 30000, method = '
       for (const [k, v] of Object.entries(headers)) if (keep || !SECRET_HEADER.test(k)) next[k] = v;
       Promise.resolve()
         .then(() => (guard ? guard(redirectUrl) : undefined)) // may refuse the address (throws)
-        .then(() => open(redirectUrl, { session, headers: next, range, timeoutMs, method, hops: redirects + hops, guard }))
+        .then(() => open(redirectUrl, { session, headers: next, range, timeoutMs, method, hops: redirects + hops, guard, cookies }))
         .then(resolve, reject);
     });
     req.on('response', (res) => {

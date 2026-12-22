@@ -58,6 +58,32 @@ test('install: the download is checked against its published checksum, then unpa
   assert.equal(fs.existsSync(path.join(other, 'tools', 'ffmpeg')), false);
 });
 
+test('install on Linux: checked, unpacked with its libraries, and the copy it replaces is kept for "Go back"', { skip: process.platform !== 'linux' }, async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-ff-')); t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const NAME = 'ffmpeg-n9.0-latest-linux64-lgpl-shared-9.0';
+  let sums; let fails = false;
+  const build = (version) => {
+    const top = path.join(tmp, 'src', NAME);
+    for (const d of ['bin', 'lib']) fs.mkdirSync(path.join(top, d), { recursive: true });
+    fs.writeFileSync(path.join(top, 'bin', 'ffmpeg'), `#!/bin/sh\necho "ffmpeg version ${version} Copyright"\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(top, 'lib', 'libav.so.62'), 'lib'); fs.writeFileSync(path.join(top, 'LICENSE.txt'), 'LGPL');
+    execFileSync('tar', ['-cf', path.join(tmp, 'b.tar'), '-C', path.join(tmp, 'src'), NAME]);
+    sums = `${crypto.createHash('sha256').update(fs.readFileSync(path.join(tmp, 'b.tar'))).digest('hex')}  ${NAME}.tar.xz\n`;
+  };
+  const ff = new FFmpeg({ settings: settings(), userDataDir: path.join(tmp, 'p'), fetchText: async () => sums, download: async (_u, dest) => { if (fails) fs.writeFileSync(dest, 'cut off'); else fs.copyFileSync(path.join(tmp, 'b.tar'), dest); } });
+  assert.deepStrictEqual([ff.available(), (await ff.status()).installed], [false, false]);
+  await assert.rejects(ff.run([]), { code: 'NEEDS_FFMPEG' });
+  build('9.0'); const first = ff.install(); assert.equal(ff.install(), first, 'a second click joins the running install');
+  const st = await first; assert.deepStrictEqual([st.installed, st.version, st.custom], [true, '9.0', false]);
+  assert.ok(fs.existsSync(path.join(ff.dir, 'lib', 'libav.so.62')) && fs.existsSync(path.join(ff.dir, 'LICENSE.txt')));
+  build('9.1'); fails = true; await assert.rejects(ff.install(), /checksum/); assert.equal((await ff.status()).version, '9.0', 'a broken download leaves the working copy');
+  fails = false; assert.equal((await ff.install()).version, '9.1'); assert.equal(await ff.ownVersion(), '9.1');
+  fs.writeFileSync(path.join(ff.dir, 'bin', 'ffmpeg'), '#!/bin/sh\necho "time=00:00:02.50" >&2\ncase "$*" in *bad*) echo "bad: No such file" >&2; exit 1;; esac\n', { mode: 0o755 });
+  const seen = []; await ff.merge('v', 'a', 'out', { onProgress: (s) => seen.push(s) }); assert.deepStrictEqual(seen, [2.5]);
+  await assert.rejects(ff.repair('bad', 'out'), /No such file/);
+  ff.uninstall(); assert.equal(ff.available(), false);
+});
+
 // WebM DASH: picture and sound go to separate files and FFmpeg joins them.
 function webmServer(t) {
   const ebml = Buffer.from([0x1a, 0x45, 0xdf, 0xa3]);

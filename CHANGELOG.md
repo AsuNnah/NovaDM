@@ -6,6 +6,21 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.10.7] — 2026-12-23
+
+### Fixed: downloads
+- A download that started within a moment of answering another "New download" question showed its question, but the buttons
+  did nothing. It now works like any other.
+- When you paste several links, video streams in the list have a name and an address again.
+- Grabbing a page's content finds the largest version of a picture on more sites.
+
+### Fixed: other
+- **Site extensions sometimes found nothing** because their hidden page was cleaned up while they were still working.
+- Closing the window to the tray no longer says "still downloading" when nothing is.
+
+### Changed
+- Many more automatic tests, mostly for parts that had none.
+
 ## [1.10.6] — 2026-12-22
 
 ### Fixed: ad blocker
