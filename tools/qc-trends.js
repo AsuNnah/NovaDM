@@ -116,6 +116,7 @@ function measure() {
   history = [...history, { at: new Date().toISOString().slice(0, 16), commit: git('rev-parse', '--short', 'HEAD').trim(), old: tag, numbers }].slice(-90);
   if (file) fs.writeFileSync(file, JSON.stringify(history, null, 1));
   const rows = Object.entries(numbers).map(([k, [a, b]]) => `| ${NUMBERS[k][0]} | ${a} | ${b} | ${a ? `${b >= a ? '+' : ''}${Math.round((b / a - 1) * 100)} %` : ''}${worse(k, [a, b]) ? ' ⚠' : ''} |`);
+  if (!file) for (const [k, v] of Object.entries(numbers)) if (worse(k, v)) console.log(`::warning title=QC speed::${NUMBERS[k][0]}: ${v[0]} in ${tag}, ${v[1]} here. One look on a busy machine can be chance: look again if the change could do this.`);
   finish(trendFindings(history), `### main against ${tag}\n\n| | ${tag} | main | |\n|---|---|---|---|\n${rows.join('\n')}\n${missing.length ? `\nNot measured (a benchmark gave no answer): ${missing.join(', ')}\n` : ''}`, !missing.length && history.at(-2)?.old === tag && Object.keys(NUMBERS).every((k) => history.at(-2).numbers[k]) ? ['trend'] : []); // only a complete second look may close an issue
   if (!rows.length) process.exit(1); // nothing measured is a broken check, not a good result
 }

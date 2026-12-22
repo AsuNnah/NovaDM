@@ -1,7 +1,8 @@
-# Everything checked about a pull request, in one place, besides the two required checks (ci.yml "test", codeql.yml
-# "analyze") and the scanners that fill the Security tab (security-scans.yml). Report only: findings are warnings on the
-# lines, fixed in that version before the merge. Each job runs only when the change touches what it checks, all at the
-# same time; "result" lists them. What only time or chance can show runs on main (findings.yml).
+# QC 1 to 9 on every pull request, all of it, whatever the change touches: a small change can break something far away.
+# The jobs run at the same time and "Result" lists them. Report only: findings are warnings, fixed in that version before
+# the merge; only a check that can't run or a failed in-app test makes "Result" red. Besides these there are the two
+# required checks (ci.yml "test", codeql.yml "analyze") and the scanners of the Security tab (security-scans.yml).
+# Mutation testing takes the lines a change adds; the whole set (12 machine hours) runs weekly in findings.yml.
 name: Pull request
 
 on:
@@ -18,39 +19,8 @@ env:
   BASE: origin/${{ github.base_ref }}
 
 jobs:
-  # What the change touches, so the other jobs know whether they are needed.
-  plan:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      app: ${{ steps.p.outputs.app }}
-      main: ${{ steps.p.outputs.main }}
-      screens: ${{ steps.p.outputs.screens }}
-      downloads: ${{ steps.p.outputs.downloads }}
-      blocker: ${{ steps.p.outputs.blocker }}
-      packaging: ${{ steps.p.outputs.packaging }}
-      packages: ${{ steps.p.outputs.packages }}
-      workflows: ${{ steps.p.outputs.workflows }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: p
-        run: |
-          git diff --name-only --no-renames "$BASE...HEAD" > files
-          has() { if grep -qE "$2" files; then echo "$1=true"; else echo "$1=false"; fi | tee -a "$GITHUB_OUTPUT"; }
-          has app       '^(src/|assets/|package(-lock)?\.json|tools/(run-selftests|selftest-|hostile-watch))'
-          has main      '^(src/main/|tools/qc-fuzz)'
-          has screens   '^(src/|assets/|CHANGELOG\.md|tools/(compare-|shoot-window|ui-audit))'
-          has downloads '^(src/main/(download/|transport|net|util)|tools/qc-downloads)'
-          has blocker   '^(src/main/(adblock|net)\.js|package-lock\.json|tools/qc-blocker)'
-          has packaging '^(package(-lock)?\.json|build/|assets/|src/main/(main|background)\.js|tools/check-(install|package))'
-          has packages  '^package-lock\.json'
-          has workflows '^\.github/'
-
   change:
-    name: The change itself
+    name: QC 1 and 2, code and tests
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -79,9 +49,7 @@ jobs:
         run: node tools/qc.js failfirst --base "$BASE"
 
   mutation:
-    name: Small breaks its tests must notice
-    needs: plan
-    if: needs.plan.outputs.main == 'true'
+    name: QC 2, small breaks its tests must notice
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -96,9 +64,7 @@ jobs:
       - run: node tools/qc.js mutation --base "$BASE"
 
   app:
-    name: In-app tests (${{ matrix.os }})
-    needs: plan
-    if: needs.plan.outputs.app == 'true'
+    name: QC 6, 8 and 9, in the app (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -116,9 +82,7 @@ jobs:
       - uses: ./.github/actions/selftests
 
   screens:
-    name: Screens, accessibility, wording
-    needs: plan
-    if: needs.plan.outputs.screens == 'true'
+    name: QC 3, screens, accessibility, wording
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -139,9 +103,7 @@ jobs:
           retention-days: 14
 
   downloads:
-    name: Downloads that go wrong (${{ matrix.os }})
-    needs: plan
-    if: needs.plan.outputs.downloads == 'true'
+    name: QC 8, downloads that go wrong (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -156,9 +118,7 @@ jobs:
       - run: node tools/qc-downloads.js
 
   input:
-    name: Broken input, ad blocker
-    needs: plan
-    if: needs.plan.outputs.main == 'true' || needs.plan.outputs.blocker == 'true'
+    name: QC 6, 7 and 9, broken input, known problems, ad blocker
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -167,16 +127,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: Broken input for the parsers it changes
-        run: node tools/qc-fuzz.js --seconds 60 --base "$BASE"
+      - name: Broken input for every parser
+        run: node tools/qc-fuzz.js --seconds 60
+      - name: Known security problems in what it would release
+        if: ${{ !cancelled() }}
+        run: node tools/qc-cve.js --ref HEAD
       - name: The ad blocker with today's lists
-        if: ${{ !cancelled() && needs.plan.outputs.blocker == 'true' }}
+        if: ${{ !cancelled() }}
         run: node tools/qc-blocker.js
 
   install:
-    name: Install, update, remove (${{ matrix.os }})
-    needs: plan
-    if: needs.plan.outputs.packaging == 'true'
+    name: QC 4, install, update, remove (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -194,9 +155,7 @@ jobs:
       - uses: ./.github/actions/install-test
 
   supply:
-    name: Workflow files, new packages
-    needs: plan
-    if: needs.plan.outputs.workflows == 'true' || needs.plan.outputs.packages == 'true'
+    name: QC 4, workflow files and packages
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -204,7 +163,6 @@ jobs:
         with:
           persist-credentials: false
       - name: actionlint (mistakes in the workflow files)
-        if: needs.plan.outputs.workflows == 'true'
         env:
           V: 1.7.12
           GH_TOKEN: ${{ github.token }}
@@ -216,14 +174,14 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           "$RUNNER_TEMP/actionlint" -format '{{range $e := .}}::warning file={{$e.Filepath}},line={{$e.Line}},title=QC actionlint::{{$e.Message}}\n{{end}}' || [ $? -eq 1 ] # 1: it found something
       - name: zizmor (security of the workflow files)
-        if: ${{ !cancelled() && needs.plan.outputs.workflows == 'true' }}
+        if: ${{ !cancelled() }}
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         continue-on-error: true
         with:
           advanced-security: false
           annotations: true
       - name: Licences of new packages # known problems in packages: Dependabot, the audit in ci.yml, the daily watch
-        if: ${{ !cancelled() && needs.plan.outputs.packages == 'true' }}
+        if: ${{ !cancelled() }}
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           warn-only: true
@@ -231,12 +189,27 @@ jobs:
           # Licences that fit GPL-3.0-or-later.
           allow-licenses: MIT, ISC, Apache-2.0, BSD-2-Clause, BSD-3-Clause, 0BSD, BlueOak-1.0.0, CC0-1.0, CC-BY-3.0, CC-BY-4.0, Unlicense, MPL-2.0, Python-2.0, WTFPL, Zlib, GPL-3.0-or-later, GPL-3.0, LGPL-3.0-or-later
       - name: Packages are signed by the npm registry
-        if: ${{ !cancelled() && needs.plan.outputs.packages == 'true' }}
+        if: ${{ !cancelled() }}
         run: npm ci --ignore-scripts && { npm audit signatures || echo "::warning title=QC packages::A package's registry signature could not be verified (see the log)."; }
+
+  speed:
+    name: QC 5, speed and memory against the last release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the last release is checked out next to it
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          apt: libarchive-tools xvfb
+          electron: 'true'
+      - run: node tools/qc-trends.js measure --old "$(git tag --list 'v[0-9]*' | sort -V | tail -1)" --rounds 3
 
   result:
     name: Result
-    needs: [plan, change, mutation, app, screens, downloads, input, install, supply]
+    needs: [change, mutation, app, screens, downloads, input, install, supply, speed]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -247,8 +220,8 @@ jobs:
         run: |
           {
             echo "### Checks of this pull request"
-            echo "Findings are warnings on the changed lines and in each job's summary. Skipped: the change does not touch it."
+            echo "Findings are warnings on the lines and in each job's summary."
             echo; echo "| Check | Result |"; echo "|---|---|"
             jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' <<< "$NEEDS"
           } >> "$GITHUB_STEP_SUMMARY"
-          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$NEEDS" > /dev/null || { echo "::error::a check could not run or an in-app test failed (see the table)"; exit 1; }
+          jq -e 'all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null || { echo "::error::a check could not run or an in-app test failed (see the table)"; exit 1; }
