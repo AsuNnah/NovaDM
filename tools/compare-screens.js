@@ -1,5 +1,8 @@
 'use strict';
 // How to bring up each screen of the design in the real app, for compare-ui.js: [name, prepare, options].
+// The accessibility checks need the private window open a little longer.
+const LINGER = process.env.NOVADM_COMPARE_AUDIT ? 12000 : 1500;
+
 module.exports = ({ browser, closeAll, getWindow, downloads, pageOf, browsing, chromeView, overlayView, ids, openPanel, panelOf, open, internal, select, PAGE, MB, addFlow, panel, sleep }) => [
   ['main', async () => {}],
   ['menu', panelOf('menu-btn')],
@@ -38,7 +41,7 @@ module.exports = ({ browser, closeAll, getWindow, downloads, pageOf, browsing, c
   ['newtab', pageOf('newtab')],
   ['private', async () => {
     const id = browser.createTab({ url: 'novadm://newtab', incognito: true }); await sleep(1200);
-    const w = browser.tabs.get(id); const pw = getWindow('private'); pw.setContentSize(1188, 760); await sleep(300); setTimeout(() => browser.closeTab(id), 1500); return w && pw;
-  }, { after: 1600 }],
+    const w = browser.tabs.get(id); const pw = getWindow('private'); pw.setContentSize(1188, 760); await sleep(300); setTimeout(() => browser.closeTab(id), LINGER); return w && pw;
+  }, { after: LINGER + 100 }],
   ['error', async () => { const id = await open('https://harbournotes.example/pier'); const wc = browser.tabs.get(id).wc; await wc.loadURL('app://ui/error.html?u=https%3A%2F%2Fharbournotes.example%2Fpier&c=-102&d=ERR_CONNECTION_REFUSED'); closeAll([ids.home, ids.tides, ids.charts, id]); await select(id); wc.focus(); }],
 ];

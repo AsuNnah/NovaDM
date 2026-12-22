@@ -13,7 +13,7 @@ const { findings: privateHits } = require('./check-private');
 const MAX = 20;
 const ROWS = 150; // GitHub takes 65,536 characters in an issue
 const KIND = { lint: 'Lint findings', unused: 'Unused code', duplicate: 'Copied code', slop: 'Unfinished code',
-  coverage: 'Untested code', mutation: 'Tests that miss broken code' };
+  accessibility: 'Accessibility problems', screens: 'Broken screens', wording: 'Unclear wording', coverage: 'Untested code', mutation: 'Tests that miss broken code' };
 const FIX = {
   lint: 'Fix each line as its rule describes (https://eslint.org/docs/latest/rules/ followed by the rule name): rename a '
     + 'shadowing name, delete a value that is never used, use `console.warn`/`console.error` for logs that must stay.',
@@ -24,6 +24,11 @@ const FIX = {
     + 'one-line comment above one of them.',
   slop: 'Delete commented-out code (git keeps it), turn a TODO into an issue or do it, give an empty `catch` a one-line '
     + 'reason, and give each test an assert on the result the user sees.',
+  accessibility: 'Give the control the name, size, colours or keyboard access its rule asks for (rule names: '
+    + 'https://dequeuniversity.com/rules/axe/4.14/ followed by the name; the last ones are NovaDM\'s own, tools/ui-audit.js). '
+    + 'Check both themes, and that Windows screen readers and the mouse still work as before.',
+  screens: 'Open the screen the way `tools/compare-screens.js` does and fix the error, or that script if the screen moved.',
+  wording: 'Rewrite the sentence in plain words: what happened, and what the user can do.',
   coverage: 'Add a unit test in `test/` that runs these lines and checks their result. Code that only runs inside Electron '
     + 'needs a small seam (pass the Electron object in) or an in-app self-test in `tools/selftest-*.js`.',
   mutation: 'Each line names a small change to the code that every test still passes. Add or sharpen a test so it fails '
@@ -31,6 +36,7 @@ const FIX = {
 };
 // What each group of checks runs: its label and how to rerun it locally.
 const GROUP = {
+  ui: { label: 'qc:ui', name: 'UI checks', run: 'node tools/qc.js ui' },
   code: { label: 'qc:code', name: 'code checks', run: 'node tools/qc.js code' },
   tests: { label: 'qc:tests', name: 'test checks', run: 'node tools/qc.js tests (coverage) or node tools/qc.js mutation --files <file>' },
 };

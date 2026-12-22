@@ -4,6 +4,8 @@
 //   NOVADM_COMPARE_REF=<folder with light-main.png …> NOVADM_COMPARE_OUT=<folder> NOVADM_USERDATA=<empty folder>
 //   NOVADM_SELFTEST=tools/compare-ui.js xvfb-run -a -s "-screen 0 1400x1300x24" npx electron . --no-sandbox
 // NOVADM_COMPARE_ONLY=main,menu limits it to those screens.
+// tools/qc.js ui uses it without design pictures: NOVADM_COMPARE_REF is then an earlier run of this script (or nothing),
+// and NOVADM_COMPARE_AUDIT=1 also checks accessibility on every screen (ui-audit.js).
 const fs = require('fs');
 const path = require('path');
 const { nativeImage, nativeTheme } = require('electron');
@@ -16,6 +18,7 @@ const shim = `(() => { const R = Date; const s = ${SHIFT}; if (R.shifted) return
 
 const REF = process.env.NOVADM_COMPARE_REF;
 const OUT = process.env.NOVADM_COMPARE_OUT;
+const AUDIT = process.env.NOVADM_COMPARE_AUDIT;
 const ONLY = (process.env.NOVADM_COMPARE_ONLY || '').split(',').filter(Boolean);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 8000) => { const t0 = RealDate.now(); while (RealDate.now() - t0 < ms) { if (await fn()) return true; await sleep(50); } return false; };
@@ -113,19 +116,30 @@ for (const [host, icon] of [['harbournotes.example', BOAT], ['ferries.example', 
     const SCREENS = require('./compare-screens.js')({ ...t, openPanel: async (name) => { await ipc['panel.open']({ name }); await sleep(400); }, ids, ui, panel, sleep, select, open, internal, closeAll, panelOf, pageOf, PAGE, GB, MB, win, getWindow, setShown: (s) => { shown = s; }, emitAll: () => downloads.emit('changed') });
     for (const mode of ['light', 'dark']) {
       settings.set({ theme: mode }); nativeTheme.themeSource = mode;
-      await sleep(400);
+      await sleep(1500); // the colours fade over
       for (const [name, prepare, opts = {}] of SCREENS) {
         if (ONLY.length && !ONLY.includes(name)) continue;
-        const ref = nativeImage.createFromPath(path.join(REF, `${mode}-${name}.png`));
-        const { width, height } = ref.getSize();
-        win.setContentSize(width - 2, height - 2);
+        const ref = REF ? nativeImage.createFromPath(path.join(REF, `${mode}-${name}.png`)) : null;
+        const edge = ref && !fs.existsSync(path.join(REF, 'result.json')) ? 1 : 0; // the design's pictures have a 1 px edge
+        const { width, height } = ref && !ref.isEmpty() ? ref.getSize() : { width: 1188, height: 760 };
+        win.setContentSize(width - 2 * edge, height - 2 * edge);
         setPanel(false); closeAll([ids.home, ids.tides, ids.charts]); shown = 'harbour'; await select(ids.home);
         try {
           const target = (await prepare()) || win;
           await sleep(opts.wait || 200);
           const file = path.join(OUT, `${mode}-${name}.png`);
           await shootWindow(target, file);
-          result.push({ screen: `${mode}-${name}`, ...compare(ref, nativeImage.createFromPath(file), path.join(OUT, `${mode}-${name}-diff.png`)) });
+          const row = { screen: `${mode}-${name}` };
+          if (ref && !ref.isEmpty()) Object.assign(row, compare(ref, nativeImage.createFromPath(file), path.join(OUT, `${mode}-${name}-diff.png`), edge));
+          if (AUDIT) {
+            const views = target.contentView.children.filter((v) => v.webContents && v.getVisible && v.getVisible() && v.getBounds().width > 1);
+            row.problems = [];
+            for (const v of views) {
+              const own = v !== chromeView && v !== overlayView; // a tab, not the toolbar or a panel
+              row.problems.push(...await require('./ui-audit').audit(v.webContents, { keyboard: mode === 'light', zoom: own && mode === 'light' }));
+            }
+          }
+          result.push(row);
           if (opts.after) await sleep(opts.after);
         } catch (e) { result.push({ screen: `${mode}-${name}`, error: String((e && e.stack) || e).slice(0, 400) }); }
       }
@@ -136,12 +150,12 @@ for (const [host, icon] of [['harbournotes.example', BOAT], ['ferries.example', 
 };
 
 /** Writes reference | app | difference, and says how many of the design's pixels differ clearly. */
-function compare(ref, shot, file) {
-  const { width: rw, height: rh } = ref.getSize(); const w = rw - 2; const h = rh - 2; // the design's picture has a 1 px edge
+function compare(ref, shot, file, edge) {
+  const { width: rw, height: rh } = ref.getSize(); const w = rw - 2 * edge; const h = rh - 2 * edge;
   const s = shot.getSize(); const a = ref.toBitmap(); const b = shot.toBitmap();
   const out = Buffer.alloc((w * 3 + 20) * h * 4, 128); const W = w * 3 + 20; let diff = 0; const rows = new Array(h).fill(0);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = ((y + 1) * rw + x + 1) * 4; const j = (Math.min(y, s.height - 1) * s.width + Math.min(x, s.width - 1)) * 4;
+    const i = ((y + edge) * rw + x + edge) * 4; const j = (Math.min(y, s.height - 1) * s.width + Math.min(x, s.width - 1)) * 4;
     const d = y < s.height && x < s.width ? Math.max(Math.abs(a[i] - b[j]), Math.abs(a[i + 1] - b[j + 1]), Math.abs(a[i + 2] - b[j + 2])) : 255;
     if (d > 48) { diff++; rows[y]++; }
     for (const [at0, src, k] of [[0, a, i], [w + 10, b, j]]) { const o = (y * W + at0 + x) * 4; out[o] = src[k]; out[o + 1] = src[k + 1]; out[o + 2] = src[k + 2]; out[o + 3] = 255; }
