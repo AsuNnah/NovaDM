@@ -255,8 +255,9 @@ class Transport {
   }
 
   async close({ now = false } = {}) {
-    for (const d of this.agents.values()) { try { await (now ? d.destroy() : d.close()); } catch {} }
-    this.agents.clear();
+    const old = [...this.agents.values()];
+    this.agents.clear(); // first: a request made while the old ones finish needs a new one
+    for (const d of old) { try { await (now ? d.destroy() : d.close()); } catch {} }
   }
 }
 

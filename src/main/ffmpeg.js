@@ -159,7 +159,7 @@ class FFmpeg {
 
   /** The sound of a video: copied as it is (.m4a for AAC) or converted to MP3. */
   extractAudio(input, out, { mp3 = false, ...opts } = {}) {
-    return this.run(['-i', input, '-vn', ...(mp3 ? ['-c:a', 'libmp3lame', '-q:a', '2'] : ['-c:a', 'copy']), out], opts);
+    return this.run(['-i', input, '-vn', ...(mp3 ? ['-c:a', 'libmp3lame', '-q:a', '2'] : ['-c:a', 'copy', '-f', 'mp4']), out], opts); // mp4: .m4a's own format takes no Opus
   }
 
   /** Rewrite a video into a fresh MP4 (fixes broken indexes and timestamps) without re-encoding. */

@@ -24,7 +24,7 @@ const { Aria2 } = require('./torrent/aria2');
 const { LocalApi, parseLaunchArgs } = require('./api');
 const { YtDlp } = require('./ytdlp');
 const { SiteExtensions } = require('./site-ext');
-const { siteSettingsFor } = require('./rules');
+const { signInFor } = require('./rules');
 const hooks = require('./hooks');
 const { HttpDownload } = require('./download/http');
 const util = require('./util');
@@ -243,7 +243,7 @@ function restack() {
 const TO_ALL = new Set(['dns-warning', 'downloads', 'addons', 'bookmarks', 'download-complete', 'adblock-ready']);
 // Toolbar panels open under their button however they were opened: a click, a shortcut, the ☰ menu, "download the
 // video". The button's place is read from the toolbar here, the one way every opening goes (1.8.5 had it on clicks only).
-const PANEL_BUTTONS = { grabber: ['grab-btn'], history: ['history-btn'], media: ['media-btn'], downloads: ['dl-btn'], shields: ['shield-pill', 'route-pill'], menu: ['menu-btn'] };
+const PANEL_BUTTONS = { grabber: ['grab-btn'], history: ['history-btn'], media: ['media-btn'], downloads: ['dl-btn'], shields: ['shield-pill', 'route-pill'], menu: ['menu-btn'], zoom: ['zoom-pill'] };
 // What the user opened gets the keyboard. Anything that comes by itself doesn't: it would swallow what's being typed.
 const TAKES_KEYS = /^(open-panel|bookmark-popup|download-ask|links-ask)$/;
 const OPENS = /^(open-panel|omni-suggest|bookmark-popup|[a-z-]+-ask|torrent-files|password-warning)$/;
@@ -567,7 +567,7 @@ function onPageDownload(event, item, info) {
   if (http && settings.get('openTorrentFiles') !== false && (info.mime === 'application/x-bittorrent' || /\.torrent$/i.test(info.name || ''))) {
     event.preventDefault();
     const ses = info.incognito ? browser.incognitoSession : browser.normalSession;
-    net.fetchBuffer(info.url, { session: ses, headers: info.pageUrl ? { referer: info.pageUrl } : {}, maxBytes: 20 * 1024 * 1024, timeoutMs: 20000 })
+    net.fetchBuffer(info.url, { session: ses, headers: { referer: net.refererFor(info.pageUrl, info.url) }, maxBytes: 20 * 1024 * 1024, timeoutMs: 20000 })
       .then((r) => {
         const res = addFlow.requestTorrentFile(r.body, { origin: 'page', pageUrl: info.pageUrl, tabId: info.tabId, incognito: info.incognito });
         if (res && res.ok === false) notice({ state: 'fail', title: 'Not a torrent file', body: res.error });
@@ -579,7 +579,7 @@ function onPageDownload(event, item, info) {
     event.preventDefault();
     addFlow.request({
       kind: 'http', url: info.url, sources: [info.url], name: info.name || '', size: info.size, mime: info.mime,
-      headers: info.pageUrl && /^https?:/i.test(info.pageUrl) ? { referer: info.pageUrl } : {}, pageUrl: info.pageUrl,
+      headers: { referer: net.refererFor(info.pageUrl, info.url) }, pageUrl: info.pageUrl,
       tabId: info.tabId, incognito: info.incognito, allowRename: !info.name,
     }, { origin: 'page' });
     return;
@@ -592,9 +592,9 @@ function onPageDownload(event, item, info) {
 }
 
 // Sign-in for a site from the per-site settings (the password from proxy.js's decrypted cache).
-function siteCredentials(host) {
-  const s = siteSettingsFor(settings.get('siteSettings'), 'https://' + host);
-  if (!s || !s.user) return null;
+function siteCredentials(url, host) {
+  const s = signInFor(settings.get('siteSettings'), url, host);
+  if (!s) return null;
   return { user: s.user, pass: decryptedPassword(s.passEnc) };
 }
 
@@ -626,7 +626,9 @@ function afterDownloadHooks(event, rec) {
   if (event === 'finished' && settings.get('afterProgram')) {
     hooks.runProgram(settings.get('afterProgram'), settings.get('afterArgs'), rec).then((r) => { if (!r.ok) notice({ state: 'fail', title: 'Could not start your program', body: r.error }); });
   }
-  if (settings.get('webhookUrl')) hooks.sendWebhook(settings.get('webhookUrl'), event, rec).then((r) => { if (!r.ok) console.error('webhook', r.error || r.status); });
+  // Through the browser's own network, so it takes the proxy or country profile in use.
+  const viaProxy = (url, o) => browser.normalSession.fetch(url, { ...o, credentials: 'omit' });
+  if (settings.get('webhookUrl')) hooks.sendWebhook(settings.get('webhookUrl'), event, rec, viaProxy).then((r) => { if (!r.ok) console.error('webhook', r.error || r.status); });
 }
 
 // Site extensions made for this page: their findings go to the media panel.
@@ -658,9 +660,12 @@ function createSiteExtSandbox() {
   wc.on('will-redirect', (e) => e.preventDefault());
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
   wc.session.setPermissionRequestHandler((_w, _p, cb) => cb(false));
+  // WebRTC does not follow the page's network rules: it may only use a proxy, and the proxy here leads nowhere.
+  wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
+  const closed = wc.session.setProxy({ mode: 'fixed_servers', proxyRules: 'http://127.0.0.1:1', proxyBypassRules: '<-loopback>' });
   const box = {
     webContents: wc, onResult: null,
-    run(job) { wc.loadURL(appScheme.uiUrl('siteext-host.html')).then(() => wc.send('siteext:run', job)).catch((e) => box.onResult && box.onResult({ error: e.message })); },
+    run(job) { closed.then(() => wc.loadURL(appScheme.uiUrl('siteext-host.html'))).then(() => wc.send('siteext:run', job)).catch((e) => box.onResult && box.onResult({ error: e.message })); },
     destroy() { siteExtSandboxes.delete(wc.id); try { wc.close(); } catch {} },
   };
   siteExtSandboxes.set(wc.id, box);
@@ -732,7 +737,7 @@ function reviewBlockedPopup() {
   if (!last) return;
   sendPopupState();
   setPanel(true);
-  sendUI('popup-ask', { tabId: browser.activeId, pageUrl: last.pageUrl, url: last.url, reviewed: true, reason: last.reason });
+  sendUI('popup-ask', { tabId: browser.activeId, pageUrl: last.pageUrl, url: last.url, reviewed: true, reason: last.reason, incognito: !!(browser.activeTab() && browser.activeTab().incognito) });
 }
 
 // Keyboard shortcuts (shortcuts.js), from a page or from NovaDM's own views.
@@ -760,7 +765,7 @@ function handleShortcut(tab, action) {
     // F6: the newest notice if one is on the screen, otherwise the address box.
     case 'next-area': if (wins[curKind].noticeH && !panelOpen) { overlayView.webContents.focus(); return sendUI('notice-focus', {}); }
       // On the Downloads page with the details open: between them and the list.
-      if (/^novadm:\/\/downloads/.test(tab.url) && wc) { wc.executeJavaScript('nextArea()').then((done) => { if (!done) handleShortcut(tab, 'focus-address'); }).catch(() => {}); return; } // falls through
+      if (/^novadm:\/\/downloads/.test(tab.url) && wc) { wc.executeJavaScript('window.nextArea ? nextArea() : false').then((done) => { if (!done) handleShortcut(tab, 'focus-address'); }).catch(() => {}); return; } // falls through
     case 'focus-address': leavePageFs(); chromeView.webContents.focus(); return sendUI('focus-address', {});
     case 'reload': return browser.reload(tab.id);
     case 'hard-reload': return wc && wc.reloadIgnoringCache();
@@ -804,7 +809,7 @@ function handleShortcut(tab, action) {
 
 // Ctrl+Shift+J / C: open DevTools (if closed), then the Console or the element picker, as in Chrome.
 function devTools(wc, command) {
-  const run = () => { if (wc.devToolsWebContents) wc.devToolsWebContents.executeJavaScript(command).catch(() => {}); };
+  const run = () => { if (!wc.isDestroyed() && wc.devToolsWebContents) wc.devToolsWebContents.executeJavaScript(command).catch(() => {}); };
   if (wc.isDevToolsOpened()) return run();
   wc.once('devtools-opened', () => setTimeout(run, 300)); // the DevTools page needs a moment to start
   wc.openDevTools();
@@ -849,6 +854,8 @@ function sendMediaState() {
   if (tabId == null) return;
   const data = media.list(tabId);
   const auto = ipcHandlers['media.ytdlpAuto'] ? ipcHandlers['media.ytdlpAuto']() : null;
+  const tab = browser.activeTab();
+  for (const it of data.items) it.private = !!(tab && tab.incognito); // its picture then comes through the private session
   sendUI('media', { count: media.count(tabId) + (auto && auto.ok ? 1 : 0), ...data, ytdlp: !!(ytdlp && ytdlp.available()), ytdlpAuto: auto });
 }
 
@@ -964,7 +971,7 @@ app.whenReady().then(async () => {
   registerLinkHandlers();
 
   // Proxy for pages and downloads (system settings unless the user chose otherwise).
-  const proxySessions = () => [browser.normalSession, browser.incognitoSession, electronSession.defaultSession, electronSession.fromPartition('novadm-siteext'), electronSession.fromPartition('electron-updater', { cache: false })];
+  const proxySessions = () => [browser.normalSession, browser.incognitoSession, electronSession.defaultSession, electronSession.fromPartition('electron-updater', { cache: false })];
   // With any proxy (NovaDM's or Windows'), WebRTC may only use it: no direct connections that show the real address.
   const proxyWebRTC = async () => {
     const via = await browser.normalSession.resolveProxy('https://www.example.com/').catch(() => 'DIRECT');
@@ -997,7 +1004,7 @@ app.whenReady().then(async () => {
   let lastProfileKey = (() => { const p = country.activeProfile(settings); return p ? JSON.stringify([p.id, p.timeZone, p.lang]) : ''; })();
   if (lastProfileKey) browser.applyProfile(country.activeProfile(settings)); // started with a profile on
   net.setProxyCredentials(() => proxyCredentials(settings));
-  net.setSiteCredentials((host) => siteCredentials(host));
+  net.setSiteCredentials(siteCredentials);
   transport.proxyCredentials = () => proxyCredentials(settings);
   // Pages through a proxy that wants a sign-in. Answered once per address and minute, so a wrong
   // password ends in an error page instead of an endless loop.
@@ -1005,7 +1012,7 @@ app.whenReady().then(async () => {
   app.on('login', (event, _wc, details, authInfo, callback) => {
     if (!authInfo.isProxy) {
       // A site that asks for a sign-in and has one in the per-site settings (once per address and minute).
-      const creds = siteCredentials(authInfo.host);
+      const creds = siteCredentials(details.url, authInfo.host);
       const key = 'site:' + details.url;
       const last = proxyLogins.get(key);
       if (!creds || (last && Date.now() - last < 60000)) return;
@@ -1048,10 +1055,16 @@ app.whenReady().then(async () => {
     let target = '';
     let ref = '';
     let priv = false;
+    // novadm-thumb://icon/<tab>: a tab's icon, from memory (browsing.js loadIcon).
+    const own = /^novadm-thumb:\/\/icon\/(\d+)/.exec(req.url);
+    if (own) { const t = browser.tabs.get(Number(own[1])); return t && t.icon ? new Response(t.icon.body, { headers: { 'content-type': t.icon.type } }) : new Response('', { status: 404 }); }
     try { const u = new URL(req.url); target = u.searchParams.get('u') || ''; ref = u.searchParams.get('r') || ''; priv = u.searchParams.get('p') === '1'; } catch {}
     if (!/^https?:\/\//i.test(target)) return new Response('', { status: 400 });
     try {
-      return await (priv ? browser.incognitoSession : browser.normalSession).fetch(target, { headers: ref ? { 'x-novadm-referer': ref } : {} });
+      const ses = priv ? browser.incognitoSession : browser.normalSession;
+      await guardFor(ref, { lookup: sessionLookup(ses) })(target); // not an address on this PC or the home network, unless the page is there
+      const from = net.refererFor(ref, target);
+      return await ses.fetch(target, { headers: from ? { 'x-novadm-referer': from } : {} });
     } catch {
       return new Response('', { status: 502 });
     }
@@ -1065,6 +1078,7 @@ app.whenReady().then(async () => {
   browser.placeWindow = (key, b) => { if (wins[key] && onScreen(b)) wins[key].win.setBounds(b); };
   browser.focusWindow = (key) => { if (wins[key]) { wins[key].win.focus(); useCtx(key); } };
   await proxyReady;
+  electronSession.defaultSession.clearCache().catch(() => {}); // up to 1.10.4 it kept icons of private tabs
   dns();
   createWindow();
   wireEvents();
@@ -1089,7 +1103,7 @@ app.whenReady().then(async () => {
   background = new Background({ settings, downloads, getWindow: () => (wins[browser.normalWindow()] ? wins[browser.normalWindow()].win : null), showWindow, notify: notice, sendUI, setPanel }); // the tray hides the main window
   background.start();
   // Extensions start after the window exists; tabs opened before that are registered now.
-  extensions.init({ browser, getWindow: () => win })
+  extensions.init({ browser, getWindow: () => win, settings })
     .then(() => {
       for (const t of browser.tabs.values()) {
         const w = wins[browser.kindOf(t)];

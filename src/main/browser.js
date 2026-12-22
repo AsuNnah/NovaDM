@@ -196,6 +196,7 @@ class Browser extends EventEmitter {
     // Private tabs: the private window. Others: the given window, the opener's (links), the current
     // normal window, or the normal window used last.
     const opener = opts.openerPartition != null ? this.tabs.get(opts.openerPartition) : null;
+    if (opener && opener.incognito && opts.incognito === undefined) opts = { ...opts, incognito: true }; // what a private tab opens stays private
     const usable = (k) => k && k !== 'private' && this.groups[k];
     const kind = opts.incognito ? 'private'
       : usable(opts.win) ? opts.win : opener && !opener.incognito && usable(opener.win) ? opener.win
@@ -204,7 +205,7 @@ class Browser extends EventEmitter {
     return this.inGroup(kind, () => this._createTab(opts));
   }
 
-  _createTab({ url = NEWTAB, incognito = false, background = false, openerPartition, lazy = false, title = '', pinned = false, groupId = null } = {}) {
+  _createTab({ url = NEWTAB, incognito = false, background = false, openerPartition, lazy = false, title = '', pinned = false, groupId = null, load } = {}) { // load: loadURL's options
     const id = ++this._seq;
     // A link opened from a grouped tab joins that group (as in Chrome).
     const opener = openerPartition != null ? this.tabs.get(openerPartition) : null;
@@ -225,7 +226,7 @@ class Browser extends EventEmitter {
       tab.discarded = true;
     } else {
       this.makeView(tab);
-      this.loadInTab(tab, url);
+      this.loadInTab(tab, url, load);
     }
     // A lazy tab is never selected here: whoever restores tabs selects the right one afterwards.
     if (!background || (this.activeId == null && !lazy)) this.selectTab(id);
@@ -265,6 +266,7 @@ class Browser extends EventEmitter {
     if (this.adblock) this.adblock.earlyTabs.add(view.webContents); // its preload runs the ad-block scriptlets early
     view.setBackgroundColor('#ffffff');
     view.webContents.setWebRTCIPHandlingPolicy(this.webrtcPolicy);
+    if (tab.muted) view.webContents.setAudioMuted(true); // muted before it was unloaded
     tab.view = view;
     tab.wc = view.webContents;
     tab.wcId = tab.wc.id;
@@ -283,7 +285,7 @@ class Browser extends EventEmitter {
     tab.saved = null;
     this.makeView(tab);
     if (saved && saved.entries && saved.entries.length) {
-      tab.wc.navigationHistory.restore({ entries: saved.entries, index: saved.index }).catch(() => this.loadInTab(tab, tab.url));
+      tab.wc.navigationHistory.restore({ entries: saved.entries, index: saved.index }).catch(() => { if (tab.wc && !tab.wc.isDestroyed()) this.loadInTab(tab, tab.url); }); // it may be closed by now
     } else {
       this.loadInTab(tab, tab.url || NEWTAB);
     }
@@ -396,7 +398,7 @@ class Browser extends EventEmitter {
       if (isMain && code !== -3 && !tab.incognito) diagnostics.add('load', [`tab: ${desc} (${code}) ${url}`]); // the report keeps the site only
       if (!isMain || code === -3 || !/^https?:/i.test(url)) return;
       // A link NovaDM upgraded to HTTPS, and the site has no working HTTPS: open it as it was.
-      const plain = this.shields ? this.shields.fallback(url) : null;
+      const plain = this.shields ? this.shields.fallback(url, code) : null;
       if (plain) { tab.wc.loadURL(plain).catch(() => {}); return; }
       tab.failed = { url, code, desc };
       tab.loading = false;
@@ -411,7 +413,7 @@ class Browser extends EventEmitter {
       update();
       if (!tab.incognito) this.emit('visit', tab, url);
     });
-    wc.on('page-favicon-updated', (_e, icons) => { tab.favicon = icons && icons[0] || ''; update(); if (!tab.incognito) this.emit('favicon', tab); });
+    wc.on('page-favicon-updated', (_e, icons) => { tab.favicon = icons && icons[0] || ''; this.emit('favicon', tab); });
     wc.on('media-started-playing', update);
     wc.on('enter-html-full-screen', () => this.emit('fullscreen', tab, true));
     wc.on('leave-html-full-screen', () => this.emit('fullscreen', tab, false));
@@ -436,7 +438,7 @@ class Browser extends EventEmitter {
     const wc = tab.wc;
     const level = action === 'zoom-reset' ? 0 : Math.max(-5, Math.min(5, wc.getZoomLevel() + (action === 'zoom-in' ? 0.5 : -0.5)));
     wc.setZoomLevel(level);
-    this.emit('zoom', tab, Math.round(Math.pow(1.2, level) * 100));
+    this.refreshTabState(tab); // the address bar shows the size
   }
 
   /** A closed tab or window, for Ctrl+Shift+T and the History panel's Recently closed list (at most 25). */
@@ -568,20 +570,26 @@ class Browser extends EventEmitter {
     return { action: 'deny' };
   }
 
-  decideWindowOpen(tab, { url, disposition }) {
+  /** The form data of the pop-up that was just asked about, once. */
+  takePost(url) { const p = this.askedPost; this.askedPost = null; return p && p.url === url ? p.load : undefined; }
+
+  decideWindowOpen(tab, { url, disposition, postBody, referrer }) {
     if (!this.tabs.has(tab.id)) return;
     const click = this.takeClick(tab, url);
     const isAd = !!(this.adblock && /^https?:/i.test(url) && this.adblock.isAdUrl(url, tab.url, tab.incognito));
+    // A form that opens a new tab: what was filled in goes along.
+    const load = postBody ? { postData: postBody.data, extraHeaders: `Content-Type: ${postBody.contentType}${postBody.boundary ? `; boundary=${postBody.boundary}` : ''}`, httpReferrer: referrer } : undefined;
     const decision = this.popup.decideRequest({ pageUrl: tab.url, url, click, isAd, incognito: !!tab.incognito });
     if (decision === 'open') {
       if (/^https?:|^novadm:/i.test(url)) {
         // As in Chrome: Ctrl+click / middle-click behind, Ctrl+Shift+click and Shift+click in front.
         const background = disposition === 'background-tab' || (!['foreground-tab', 'new-window'].includes(disposition) && !!(click && click.mods));
-        this.createTab({ url, incognito: tab.incognito, background, openerPartition: tab.id });
+        this.createTab({ url, incognito: tab.incognito, background, openerPartition: tab.id, load });
       }
       return;
     }
     if (decision === 'block') { this.emit('popup-blocked', tab.id, url, isAd ? 'ad' : 'popup'); return; }
+    this.askedPost = load ? { url, load } : null;
     this.emit('popup-ask', { tabId: tab.id, pageUrl: tab.url, url, fromClick: !!click, incognito: !!tab.incognito });
   }
 
@@ -634,9 +642,10 @@ class Browser extends EventEmitter {
     this.settings.set({ sitePermissions: all });
   }
 
-  loadInTab(tab, url) {
+  loadInTab(tab, url, load) {
     if (!tab.wc) { tab.saved = null; this.makeView(tab); } // an unloaded tab told to go somewhere else
     const target = normalizeUrl(url, this.settings);
+    if (this.shields && target === `https://${String(url).trim()}`) this.shields.typedAddress(target);
     if (target.startsWith('novadm://')) {
       const rest = target.slice('novadm://'.length);
       const [page, section] = (rest.split(/[?#]/)[0] || 'newtab').toLowerCase().split('/'); // novadm://settings/privacy
@@ -648,7 +657,7 @@ class Browser extends EventEmitter {
       tab.wc.loadURL(uiUrl(`${page}.html`, query)).catch(() => {});
     } else {
       tab.url = target;
-      tab.wc.loadURL(target).catch(() => {});
+      tab.wc.loadURL(target, load).catch(() => {});
     }
   }
 
@@ -779,13 +788,15 @@ class Browser extends EventEmitter {
 
   serializeTab(tab) {
     return {
-      id: tab.id, title: tab.title || 'New tab', url: displayUrl(tab.url), favicon: tab.favicon,
+      id: tab.id, title: tab.title || 'New tab', url: displayUrl(tab.url), 
+      favicon: tab.icon ? `novadm-thumb://icon/${tab.id}?${tab.icon.n}` : '', // from memory: see browsing.js loadIcon
       loading: tab.loading, incognito: tab.incognito, secure: tab.secure,
       canGoBack: tab.canGoBack, canGoForward: tab.canGoForward, active: tab.id === this.activeId,
       discarded: !!tab.discarded, readable: !!tab.readable,
       bookmarked: this.isBookmarked ? this.isBookmarked(tab.url) : false,
       bookmarkIn: this.bookmarkFolder ? this.bookmarkFolder(tab.url) : '', // where it is, for the star's tooltip
       pinned: !!tab.pinned, muted: !!tab.muted,
+      zoom: tab.wc && !tab.wc.isDestroyed() ? Math.round(Math.pow(1.2, tab.wc.getZoomLevel()) * 100) : 100, // percent
       group: tab.groupId != null && this.tabGroups.has(tab.groupId) ? { ...this.tabGroups.get(tab.groupId), hex: COLOR_HEX[this.tabGroups.get(tab.groupId).color] } : null,
     };
   }

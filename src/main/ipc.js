@@ -100,6 +100,12 @@ function registerIpc(ctx) {
 
     // ---- panels ----
     'shortcuts.show': () => showShortcutList(),
+    // The page's size: in, out or reset, then what it is now (percent).
+    'page.zoom': (a) => {
+      const b = getManagers().browser; const tab = b.activeTab();
+      if (tab && tab.wc && /^(in|out|reset)$/.test(a.to || '')) b.zoom(tab, `zoom-${a.to}`);
+      return tab ? b.serializeTab(tab).zoom : 100;
+    },
     'notice.size': (a) => noticeSize(a.height),
     'notice.act': (a) => noticeAct(a.id, a.action),
     'panel.open': (a) => { getManagers().addFlow.dismiss(); setPanel(true); sendUI('open-panel', { name: a.name, anchor: a.anchor }); if (a.name === 'media') sendMediaState(); if (a.name === 'downloads') pushDownloads(); if (a.name === 'shields') pushShields(); },
@@ -201,7 +207,7 @@ function registerIpc(ctx) {
     'downloads.redownload': (a) => { const r = getManagers().downloads.redownload(a.id); return { ok: !!r }; },
     'downloads.properties': (a) => getManagers().downloads.properties(a.id),
     'downloads.checksum': async (a) => ({ algo: a.algo, hash: await getManagers().downloads.checksum(a.id, a.algo) }),
-    'downloads.openPage': (a) => { const r = getManagers().downloads.get(a.id); if (r && /^https?:/i.test(r.pageUrl || '')) getManagers().browser.createTab({ url: r.pageUrl }); },
+    'downloads.openPage': (a) => { const r = getManagers().downloads.get(a.id); if (r && /^https?:/i.test(r.pageUrl || '')) getManagers().browser.createTab({ url: r.pageUrl, incognito: !!r.incognito }); },
     'downloads.copyLink': (a) => {
       const r = getManagers().downloads.get(a.id);
       if (r) copyText(a.which === 'page' ? (r.pageUrl || '') : (r.kind === 'hls' || r.kind === 'dash' ? r.playlistUrl : (r.sources[0] || '')));
@@ -386,7 +392,8 @@ function registerIpc(ctx) {
       // "Remember my choice": always allow this site's pop-ups, or always block them (without asking again).
       const priv = !!a.incognito; // the asking tab's window: a private one keeps the answer in memory (AU-12)
       if (a.always && a.pageUrl) { if (a.allow) getManagers().popup.allowSite(a.pageUrl, true, priv); else getManagers().popup.blockSite(a.pageUrl, true, priv); }
-      if (a.allow && /^https?:/.test(a.url || '')) b.createTab({ url: a.url });
+      const load = b.takePost(a.url);
+      if (a.allow && /^https?:/.test(a.url || '')) b.createTab({ url: a.url, incognito: priv, load });
     },
     'popup.review': () => reviewBlockedPopup(),
 

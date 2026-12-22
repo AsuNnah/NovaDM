@@ -49,8 +49,8 @@ test('installed and newest versions: problems found, most severe first; fixed in
   const by = Object.fromEntries(items.map((x) => [x.id, x.security]));
   assert.deepEqual(by.ytdlp, { source: 'OSV.dev', installed: [{ id: 'CVE-2024-22423', severity: 'HIGH' }, { id: 'GHSA-bbbb', severity: 'LOW' }], latest: [] }, 'withdrawn advisories left out');
   assert.deepEqual(by.electron, { source: 'OSV.dev', installed: [{ id: 'CVE-2026-1', severity: 'MODERATE' }], latest: [] });
-  assert.deepEqual(by.aria2, { source: 'NVD', installed: [{ id: 'CVE-2019-3500', severity: 'HIGH' }], latest: [] });
-  assert.deepEqual(by.ffmpeg, { source: 'NVD', installed: [{ id: 'CVE-2026-0001', severity: 'HIGH' }], latest: null }, 'date "ranges" and ranges that end earlier are ignored; the newest FFmpeg is a branch');
+  assert.deepEqual(by.aria2, { source: 'NVD', installed: [{ id: 'CVE-2019-3500', severity: 'HIGH' }], latest: [], unmatched: 0 });
+  assert.deepEqual(by.ffmpeg, { source: 'NVD', installed: [{ id: 'CVE-2026-0001', severity: 'HIGH' }], latest: null, unmatched: 0 }, 'date "ranges" and ranges that end earlier are ignored; the newest FFmpeg is a branch');
 });
 
 test('FFmpeg: when the installed release is the newest, the list says no release with a fix exists yet', async () => {

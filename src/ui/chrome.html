@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: https: http: crx:; font-src 'self';" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: novadm-thumb: crx:; font-src 'self';" />
 <link rel="stylesheet" href="theme.css" />
 <link rel="stylesheet" href="chrome.css" />
 <title>NovaDM</title>
@@ -34,6 +34,7 @@
       <button class="obtn hidden" id="reader-btn" title="Reader view" aria-label="Reader view"><i data-ic="reader" data-s="15"></i></button>
       <button class="obtn hidden" id="star-btn" title="Bookmark this page (Ctrl+D)" aria-label="Bookmark this page"><i data-ic="star" data-s="15"></i></button>
       <span id="pills">
+        <button class="pill hidden" id="zoom-pill"><i data-ic="search" data-s="14"></i><span id="zoom-value"></span></button>
         <button class="pill hidden" id="popup-pill" title="Pop-ups were blocked on this page. Click to review the last one."><i data-ic="popup" data-s="15"></i><span id="popup-count">0</span></button>
         <button class="pill" id="route-pill" hidden title="Browse from: open Guard to switch"></button>
         <button class="pill" id="shield-pill" title="Guard"><i data-ic="shield" data-s="15"></i><span><span id="shield-count">0</span> blocked</span><span id="dns-mark" hidden title="Secure DNS isn't working: lookups use your network's DNS"></span></button>

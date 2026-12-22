@@ -6,6 +6,7 @@ const LINGER = process.env.NOVADM_COMPARE_AUDIT ? 12000 : 1500;
 module.exports = ({ browser, closeAll, getWindow, downloads, pageOf, browsing, chromeView, overlayView, ids, openPanel, panelOf, open, internal, select, PAGE, MB, addFlow, panel, sleep }) => [
   ['main', async () => {}],
   ['menu', panelOf('menu-btn')],
+  ['zoom', async () => { const t = browser.activeTab(); for (let i = 0; i < 4; i++) browser.zoom(t, 'zoom-in'); await sleep(300); await panelOf('zoom-pill')(); setTimeout(() => browser.zoom(t, 'zoom-reset'), LINGER); }, { after: LINGER + 2500 }],
   ['media', panelOf('media-btn', 'video')],
   ['grab', async () => { await panelOf('grab-btn')(); await panel(`for (const i of [0, 1, 2]) document.querySelectorAll('#glist input')[i].click()`); }],
   ['guard', async () => {

@@ -2,6 +2,8 @@
 // HTTP helpers on Chromium's network stack (Electron `net`), so requests share the browser's
 // cookies, proxy settings, HTTP/2 and TLS behaviour.
 const { net } = require('electron');
+const zlib = require('zlib');
+const { siteOf } = require('./util');
 
 // Request headers worth replaying from the page's own request.
 const SKIP_HEADERS = new Set([
@@ -68,6 +70,12 @@ const keepsSecrets = (from, to) => hostOfUrl(from) === hostOfUrl(to) && !(/^http
 
 /** `headers` were given for `home`: what of them may go to `url`, an address someone else can choose (a playlist, a mirror). */
 const headersFor = (headers, home, url) => (keepsSecrets(home, url) ? { ...headers } : Object.fromEntries(Object.entries(headers || {}).filter(([k]) => !SECRET_HEADER.test(k))));
+
+/** The Referer a page's download carries, as browsers send it: the whole address only to the same site, nothing from https to http. */
+function refererFor(page, url) {
+  if (!/^https?:/i.test(page || '') || (/^https:/i.test(page) && !/^https:/i.test(url))) return '';
+  try { return siteOf(page) === siteOf(url) ? page : new URL(page).origin + '/'; } catch { return ''; }
+}
 
 /**
  * Open a GET request and resolve when the response headers arrive.
@@ -137,7 +145,7 @@ function open(url, { session, headers = {}, range, timeoutMs = 30000, method = '
     // Sites with a sign-in in the per-site settings get it the same way, once.
     let triedLogin = false;
     req.on('login', (authInfo, callback) => {
-      const c = triedLogin ? null : authInfo.isProxy ? proxyCreds() : siteCreds(authInfo.host);
+      const c = triedLogin ? null : authInfo.isProxy ? proxyCreds() : siteCreds(finalUrl, authInfo.host);
       triedLogin = true;
       if (c) callback(c.user, c.pass); else callback();
     });
@@ -169,7 +177,9 @@ function readBody(conn, maxBytes = 64 * 1024 * 1024, idleMs = 30000) {
 async function fetchBuffer(url, opts = {}) {
   const conn = await (opts.opener || open)(url, opts); // opener: a guarded fetch's pinned connection (netguard.js)
   if (conn.status >= 400) { conn.abort(); throw new HttpError(conn.status); }
-  const body = await readBody(conn, opts.maxBytes, opts.timeoutMs);
+  let body = await readBody(conn, opts.maxBytes, opts.timeoutMs);
+  // A pinned connection doesn't unpack: some servers send playlists compressed though none was asked for.
+  if (/gzip/i.test(conn.headers['content-encoding'] || '') && body[0] === 0x1f && body[1] === 0x8b) body = zlib.gunzipSync(body, { maxOutputLength: opts.maxBytes || 64 * 1024 * 1024 });
   return { status: conn.status, headers: conn.headers, finalUrl: conn.finalUrl, body };
 }
 
@@ -196,4 +206,4 @@ async function probe(url, opts = {}) {
   };
 }
 
-module.exports = { SECRET_HEADER, keepsSecrets, headersFor, open, readBody, fetchBuffer, fetchText, probe, replayableHeaders, installRefererHook, HttpError, setProxyCredentials, setSiteCredentials };
+module.exports = { refererFor, SECRET_HEADER, keepsSecrets, headersFor, open, readBody, fetchBuffer, fetchText, probe, replayableHeaders, installRefererHook, HttpError, setProxyCredentials, setSiteCredentials };

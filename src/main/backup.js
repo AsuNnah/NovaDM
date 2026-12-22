@@ -29,10 +29,23 @@ const PROTECTIONS = {
   securityLevel: ['standard', 'safer', 'safest'], popupMode: ['allow', 'ask', 'block'],
 };
 
+const PLAIN_OPTIONS = /^~?(third-party|3p|first-party|1p|script|image|stylesheet|css|xmlhttprequest|xhr|subdocument|frame|media|font|object|websocket|ping|other|popup|document|doc|all|important|match-case|(domain|from)=[\w.~|*-]+)$/i;
+function plainFilter(line) {
+  const l = line.trim();
+  if (!l || l.startsWith('!')) return true;
+  if (l.startsWith('@@')) return false;
+  const hash = /#[@?$%^+]*#/.exec(l);
+  if (hash) return hash[0] === '##' && !/^(\+js|\^)/.test(l.slice(hash.index + 2)) && !/[{}\\]|:(style|remove)/i.test(l.slice(hash.index + 2));
+  if (/#[@?$%]/.test(l)) return false;
+  const at = l.lastIndexOf('$');
+  return at < 0 || l.slice(at + 1).split(',').every((o) => PLAIN_OPTIONS.test(o.trim()));
+}
+
 function importable(k, v, current) {
   if (k === 'categoryRules') return { ok: Array.isArray(v), v: Array.isArray(v) ? v.filter((r) => r && typeof r === 'object').map(({ folder, ...r }) => r) : v };
-  // Exception rules (@@, #@#) would turn Guard off for sites: only blocking rules come in.
-  if (k === 'myFilters') return { ok: typeof v === 'string', v: String(v).split('\n').filter((l) => !/^\s*@@|#@[#?$%]/.test(l)).join('\n') };
+  // Filters can also run code in pages, change what a server sends or turn Guard off for a site: only plain rules that
+  // block an address or hide a part of a page come in.
+  if (k === 'myFilters') return { ok: typeof v === 'string', v: String(v).split('\n').filter(plainFilter).join('\n') };
   if (PREFERENCES.has(k)) return { ok: true, v };
   const order = PROTECTIONS[k];
   return { ok: !!order && order.indexOf(v) > order.indexOf(current) && order.indexOf(current) >= 0, v };

@@ -53,7 +53,7 @@ function loadBackground({ settings, cookies = [] }) {
     tabs: { onUpdated: on('tabUpdated'), onRemoved: on('tabRemoved') },
   };
   const dir = path.join(__dirname, '..', 'browser-extension');
-  const context = vm.createContext({ chrome, fetch, setTimeout, console, URL, globalThis: null });
+  const context = vm.createContext({ chrome, fetch, setTimeout, console, URL, TextEncoder, crypto, globalThis: null });
   context.globalThis = context;
   context.importScripts = (f) => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(dir, 'background.js'), 'utf8'), context);
@@ -124,4 +124,22 @@ test('videos seen on a page are listed per tab and sent from the popup', async (
   const wrong = loadBackground({ settings: { port, key: 'bad' } });
   const bad = await new Promise((r) => wrong.listeners.message({ type: 'check' }, {}, r));
   assert.equal(bad.ok, false);
+});
+
+test('videos found at the same moment are all listed', async () => {
+  const bg = loadBackground({ settings: {} });
+  for (const n of ['a', 'b', 'c']) bg.listeners.headers({ tabId: 3, url: `https://v.example/${n}.m3u8`, responseHeaders: [{ name: 'Content-Type', value: 'application/vnd.apple.mpegurl' }] });
+  await settle();
+  const { list } = await new Promise((r) => bg.listeners.message({ type: 'media', tabId: 3 }, {}, r));
+  assert.equal(list.length, 3);
+});
+
+test('another program on NovaDM\'s port gets no key, link or cookie', async (t) => {
+  const got = [];
+  const server = require('http').createServer((req, res) => { got.push([req.method, req.headers.authorization]); res.end(JSON.stringify({ app: 'NovaDM', version: '9', proof: 'ab'.repeat(32), ok: true })); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r)); t.after(() => server.close());
+  const bg = loadBackground({ settings: { port: server.address().port, key: 'pair-key' }, cookies: [{ name: 'sid', value: 'abc' }] });
+  const sent = await new Promise((r) => bg.listeners.message({ type: 'send', item: { url: 'https://a.example/x' } }, {}, r));
+  assert.equal(sent.ok, false);
+  assert.deepEqual(got, [['GET', undefined]]);
 });

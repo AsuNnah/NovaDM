@@ -4,11 +4,13 @@
 // are refused (any http/https Origin), and the Host header must be the local address (no DNS
 // rebinding). Downloads it adds show the New download dialog unless the caller asks to start.
 //
-//   GET    /api/v1/ping                        -> { app, version }            (no key needed)
+//   GET    /api/v1/ping[?nonce=]               -> { app, version, proof }     (no key needed; proof: HMAC-SHA256 of
+//                                                "port:nonce" with the key, so a caller knows it is NovaDM before it
+//                                                sends anything)
 //   GET    /api/v1/status                      -> { active, speed, total }
 //   GET    /api/v1/downloads                   -> { downloads: [...] }
 //   POST   /api/v1/downloads                   <- { url | urls, name, referer, pageUrl, cookies,
-//                                                  headers, dir, start }  -> { ok, ids | pending }
+//                                                  headers, start }  -> { ok, ids | pending }
 //   GET    /api/v1/downloads/:id               -> { download }
 //   POST   /api/v1/downloads/:id/pause | resume | stop-recording
 //   DELETE /api/v1/downloads/:id[?deleteFile=1]
@@ -103,7 +105,11 @@ class LocalApi extends EventEmitter {
     if (parts[0] !== 'api' || parts[1] !== 'v1') return send(res, 404, { error: 'Not found' });
     const route = parts.slice(2);
     if (req.method === 'OPTIONS') return send(res, 204, null);
-    if (req.method === 'GET' && route[0] === 'ping') return send(res, 200, { app: 'NovaDM', version: this.version });
+    if (req.method === 'GET' && route[0] === 'ping') {
+      const nonce = url.searchParams.get('nonce') || '';
+      const proof = this.key() && /^[0-9a-f]{32,64}$/.test(nonce) ? crypto.createHmac('sha256', this.key()).update(`${this.port}:${nonce}`).digest('hex') : undefined;
+      return send(res, 200, { app: 'NovaDM', version: this.version, proof });
+    }
     if (!this.authorized(req)) return send(res, 401, { error: 'Missing or wrong key' });
 
     const d = this.downloads;

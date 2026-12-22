@@ -62,7 +62,10 @@
     "files": [
       "src/**/*",
       "assets/**/*",
-      "package.json"
+      "package.json",
+      "!**/*.{map,ts,cts,mts,tsx,flow}",
+      "!**/{CHANGELOG,CODE_OF_CONDUCT,CONTRIBUTING,CONTRIBUTION,HISTORY,README,Readme,SECURITY}*",
+      "!**/node_modules/**/{docs,doc,examples,example,.github}/**"
     ],
     "win": {
       "icon": "assets/icon.ico",

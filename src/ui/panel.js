@@ -17,6 +17,7 @@ let queues = [];
 // Width of each panel, and how far its right edge is from its button's (in the design the wide ones lean out a little).
 const PLACE = {
   media: { width: 470, dx: 4 }, grabber: { width: 560, dx: 15 }, downloads: { width: 460, dx: -6 }, shields: { width: 400, dx: -27 }, menu: { width: 372, dx: 0, cls: 'scroll' }, history: { width: 440, dx: 0 },
+  zoom: { width: 236, dx: 4 },
   tabsearch: { width: 530, center: true, cls: 'search' }, dialog: { width: 540, center: true, top: 12, cls: 'dlg' }, question: { width: 364, center: true, top: 8, cls: 'toast' },
 };
 const EDGE = 7; // closest a panel gets to the window's side
@@ -62,7 +63,7 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-const VIEWS = { grabber: renderGrab, media: renderMedia, downloads: renderDownloads, shields: renderShields, menu: renderMenu, tabsearch: renderTabSearch, history: renderHistory, shortcuts: renderShortcuts };
+const VIEWS = { grabber: renderGrab, media: renderMedia, downloads: renderDownloads, shields: renderShields, menu: renderMenu, tabsearch: renderTabSearch, history: renderHistory, shortcuts: renderShortcuts, zoom: renderZoom };
 /** Draws the open panel again, and puts the focus and the scroll position back where they were. */
 function render() {
   const draw = VIEWS[current];
@@ -426,7 +427,7 @@ function videoRow(it, first) {
     it.kind === 'subtitle' && 'Subtitles', it.duration && minutes(it.duration), !many && (it.width ? `${it.width} × ${it.height}` : picture(it.variants && it.variants[0])), !many && bytes(it),
     it.mirrors && it.mirrors.length && `${it.mirrors.length + 1} sources`, it.playing && 'playing now'];
   const row = make('div', 'vid', `<div class="thumb">${it.thumbnail ? '' : icon(it.kind === 'subtitle' ? 'reader' : it.kind === 'audio' ? 'sound' : 'video', 18)}</div><div><b class="cut" title="${esc(it.name)}">${esc(it.name.replace(/(?: \[[^\]]*\])?\.\w{2,4}$/, ''))}</b><small>${esc(facts.filter(Boolean).join(', '))}</small></div>`);
-  if (it.thumbnail) row.firstChild.style.backgroundImage = `url("${String(it.thumbnail).replace(/["\\]/g, '')}")`;
+  if (it.thumbnail) row.firstChild.style.backgroundImage = `url("${thumbUrl({ ...it, url: it.thumbnail })}")`;
   let url = null;
   if (many && !locked) {
     url = picks.get(it.id) || it.variants[0].url;
@@ -686,6 +687,17 @@ api.on('links-ask', (d) => {
   form.append(Object.assign(make('label', '', 'Save to'), { htmlFor: 'la-folder' }), pair, Object.assign(make('label', '', 'Queue'), { htmlFor: 'la-queue' }), q);
   content.append(make('h1', '', d.origin === 'clipboard' ? `${d.links.length} download links copied` : `Download ${d.links.length} links`), list, form, tickFoot(list, () => { api.call('add.respond', { reqId: d.reqId, action: 'start', selected: checkedFiles('la-links'), folder, queue: $('la-queue').value }); reset(); }));
 });
+
+// ---- the page's size, from the address bar ----
+async function renderZoom() {
+  const set = async (to) => { value.textContent = `${await api.call('page.zoom', { to })}%`; };
+  const value = make('b'); value.setAttribute('role', 'status');
+  const row = make('div', 'zoom'); const reset100 = button('Reset', '', '', () => set('reset'));
+  row.append(value, iconButton('Smaller (Ctrl+−)', 'min', 14, () => set('out')), iconButton('Larger (Ctrl++)', 'plus', 14, () => set('in')), reset100);
+  content.replaceChildren(row); pop.setAttribute('aria-label', 'Page size');
+  await set();
+  reset100.focus();
+}
 
 // ---- bookmark popup (the star, Ctrl+D): name, folder, Done, Remove ----
 let bmPop = null; // { id, title, input }

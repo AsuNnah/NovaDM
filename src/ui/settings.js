@@ -415,7 +415,9 @@ async function initAbout() {
         } else if (sec.latest && sec.latest.length) {
           state = 'warn';
           text = `No known security problems in ${a.installed}. The newest, ${a.latest}, has ${sec.latest.length} (${few(sec.latest)}): better to wait for a fix.`;
-        } else if (sec.installed) text = `No known security problems (${sec.source}).`;
+        } else if (sec.installed) text = sec.unmatched ? `No security problems known for ${a.installed}.` : `No known security problems (${sec.source}).`;
+        if (sec.unmatched === null) { if (state === 'done') state = ''; text += ' The newest reports couldn’t be read.'; }
+        if (sec.unmatched) { if (state === 'done') state = ''; text += ` ${sec.unmatched} recent ${sec.unmatched === 1 ? 'report has' : 'reports have'} no version numbers yet (${sec.source}), so ${sec.unmatched === 1 ? 'it' : 'they'} may or may not concern yours.`; }
         if (text) line(state, sec.note ? `${text} ${sec.note}` : text);
       }
       const row = make('div', 'set', `<b>${esc(a.name)}</b>`); const ctl = node('span', '', 'ctl');

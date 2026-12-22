@@ -61,14 +61,13 @@ function debounce(url) {
 function stripTrackingParams(url) {
   const u = parse(url);
   if (!isWeb(u) || !u.search) return null;
-  let removed = false;
-  for (const k of [...u.searchParams.keys()]) {
-    if (TRACKING_PARAMS.has(k.toLowerCase())) { u.searchParams.delete(k); removed = true; }
-  }
-  if (!removed) return null;
-  let out = u.href;
-  if (!u.searchParams.toString()) out = out.replace('?', '');
-  return out;
+  // Piece by piece: the other parameters stay exactly as the site wrote them.
+  const parts = u.search.slice(1).split('&');
+  const name = (p) => { try { return decodeURIComponent(p.split('=')[0]).toLowerCase(); } catch { return ''; } };
+  const kept = parts.filter((p) => !TRACKING_PARAMS.has(name(p)));
+  if (kept.length === parts.length) return null;
+  u.search = kept.join('&');
+  return u.href;
 }
 
 /** The publisher's address for a Google AMP cache / viewer address, or null. */
@@ -102,11 +101,15 @@ function isLocalHost(host) {
   return false;
 }
 
+// Chromium's errors for: closed, reset, refused, failed, no https there (SSL protocol error), unreachable, timed out, nothing sent.
+const NO_HTTPS = new Set([-100, -101, -102, -104, -107, -109, -118, -324]);
+
 class Shields {
   constructor(settings) {
     this.settings = settings;
     this.httpOnly = new Set(); // hosts that failed over HTTPS this session
     this.upgraded = new Map(); // https url -> original http url (to fall back)
+    this.typed = new Set(); // https urls NovaDM made of an address typed without http(s)://
     this.recent = new Map(); // http url -> when it was last upgraded
     this.stats = { debounced: 0, stripped: 0, deAmp: 0, upgraded: 0 };
   }
@@ -148,13 +151,22 @@ class Shields {
     return null;
   }
 
+  /** An address typed without http(s):// opens over https; a site that has none is then opened over http. */
+  typedAddress(httpsUrl) {
+    const u = parse(httpsUrl);
+    if (!u) return;
+    this.typed.add(u.href); capSize(this.typed);
+    this.upgraded.set(u.href, u.href.replace(/^https:/, 'http:'));
+  }
+
   /**
    * An upgraded page failed to load over HTTPS: remember the host and return the http:// address
    * to load instead (or null if this wasn't an upgrade).
    */
-  fallback(httpsUrl) {
+  fallback(httpsUrl, code) {
     const orig = this.upgraded.get(httpsUrl);
-    if (!orig) return null;
+    // A typed address only when nothing answers https: a bad certificate is shown, as for an address with https://.
+    if (!orig || (this.typed.has(httpsUrl) && !NO_HTTPS.has(code))) return null;
     this.upgraded.delete(httpsUrl);
     const u = parse(orig);
     if (u) { this.httpOnly.add(u.hostname); capSize(this.httpOnly); }

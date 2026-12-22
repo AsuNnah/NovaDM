@@ -6,9 +6,17 @@
 const path = require('path');
 const { app, dialog, session } = require('electron');
 const { ElectronChromeExtensions } = require('electron-chrome-extensions');
-const { installChromeWebStore, uninstallExtension } = require('electron-chrome-web-store');
+const { usesDnr, optionsPageOf, askingUpdates } = require('./extension-manifest');
+const { profileOn } = require('./country');
 
-const { usesDnr, optionsPageOf } = require('./extension-manifest');
+// The store library keeps the fetch it finds when it is loaded, Node's own, which knows no proxy: with a country profile
+// on, installs and update checks wait, so nothing connects from the real address.
+let profileActive = () => false;
+const nodeFetch = globalThis.fetch;
+globalThis.fetch = (...a) => (profileActive() ? Promise.reject(new Error('Extensions are not installed or updated while a country profile is on')) : nodeFetch(...a));
+const { installChromeWebStore, uninstallExtension, updateExtensions } = require('electron-chrome-web-store');
+globalThis.fetch = nodeFetch;
+const UPDATE_EVERY = 5 * 3600e3;
 
 const STORE_URL = 'https://chromewebstore.google.com/';
 
@@ -20,9 +28,10 @@ class Extensions {
   }
 
   /**
-   * @param {object} o { browser, getWindow }
+   * @param {object} o { browser, getWindow, settings }
    */
-  async init({ browser, getWindow }) {
+  async init({ browser, getWindow, settings }) {
+    profileActive = () => !!profileOn(settings);
     this.browser = browser;
     this.ses = browser.normalSession;
     this.ext = new ElectronChromeExtensions({
@@ -49,10 +58,24 @@ class Extensions {
     await installChromeWebStore({
       session: this.ses,
       extensionsPath: path.join(app.getPath('userData'), 'Extensions'),
-      autoUpdate: true,
+      autoUpdate: false, // it would take new permissions without asking: see update()
       beforeInstall: (details) => this.confirmInstall(details, getWindow()),
     });
     this.ready = true;
+    const updates = askingUpdates(this.ses.extensions || this.ses, (old, m, more) => this.confirmUpdate(old, m, more, getWindow()));
+    const check = () => { if (!profileActive()) updateExtensions(updates).catch((e) => console.error('extension updates', e.message)); };
+    check();
+    setInterval(check, UPDATE_EVERY).unref();
+  }
+
+  // An update that may do more than the version the user agreed to (Chrome turns the extension off until then).
+  async confirmUpdate(old, manifest, more, win) {
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question', buttons: ['Update', 'Keep the old version'], defaultId: 1, cancelId: 1, title: 'Extension update',
+      message: `The new version of "${old.name}" asks for more access.`,
+      detail: `Version ${manifest.version} will also be able to use: ${more.slice(0, 12).join(', ')}${more.length > 12 ? ', …' : ''}`,
+    });
+    return response === 0;
   }
 
   // Ask before installing, listing what the extension may access.

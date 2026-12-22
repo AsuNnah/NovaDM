@@ -1,12 +1,14 @@
 'use strict';
 // What to download for a video, sound or file the page played: a DASH manifest, an HLS stream (one playlist, or
 // picture and sound in separate playlists), or a plain file. Moved out of main.js (TD-010); main.js adds the tab.
+const { specFromUrl } = require('../add-flow');
 
 /**
  * item: the detected media (registry); view: its listed form (names per variant); variantUrl: the quality picked
  * (the first one when none). convertTs: the "convert .ts to .mp4" setting.
  */
 function downloadSpec(item, view, variantUrl, { convertTs = true } = {}) {
+  if (/^magnet:/i.test(item.url)) return specFromUrl(item.url, { pageUrl: item.pageUrl }); // from a site extension
   const chosen = (item.variants || []).find((v) => v.url === variantUrl) || (item.variants || [])[0];
   const name = (view && (chosen ? (view.variants || []).find((v) => v.url === chosen.url) : view)?.name) || view?.name;
   const res = chosen && chosen.resolution;

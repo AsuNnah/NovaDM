@@ -22,7 +22,9 @@ chrome.tabs.query({ active: true, currentWindow: true }, ([tab]) => {
     for (const m of list) {
       const row = document.createElement('div');
       row.className = 'item';
-      const name = decodeURIComponent((m.url.split(/[?#]/)[0].split('/').pop() || m.url)).slice(0, 80);
+      let name = m.url.split(/[?#]/)[0].split('/').pop() || m.url;
+      try { name = decodeURIComponent(name); } catch {} // "100%.mp4"
+      name = name.slice(0, 80);
       row.innerHTML = `<span class="tag"></span><span class="u"></span><button>Download</button>`;
       row.querySelector('.tag').textContent = m.kind.toUpperCase();
       row.querySelector('.u').textContent = name + (m.size ? ` · ${fmt(m.size)}` : '');
