@@ -222,6 +222,11 @@ class AdBlocker extends EventEmitter {
     return privateSites.listHas(this.settings, 'adblockWhitelist', site, incognito);
   }
 
+  /** The page in the tab: a site exception is decided by it for its frames too, as for requests (pageUrlFor). */
+  topUrl(event, url) {
+    try { const f = event.senderFrame; return (f && f.parent && f.top.url) || url; } catch { return url; } // the frame may be gone
+  }
+
   pageUrlFor(details) {
     const wc = details.webContents;
     if (wc && !wc.isDestroyed()) {
@@ -251,7 +256,7 @@ class AdBlocker extends EventEmitter {
       let scripts = [];
       try {
         const priv = !!(event.sender && event.sender.session && !event.sender.session.isPersistent());
-        if (this.engine && this.cosmetic !== false && this.earlyTabs.has(event.sender) && !this.siteWhitelisted(url, priv)) {
+        if (this.engine && this.cosmetic !== false && this.earlyTabs.has(event.sender) && !this.siteWhitelisted(this.topUrl(event, url), priv)) {
           const { hostname, domain } = parseUrl(url);
           scripts = this.engine.getCosmeticsFilters({ url, hostname: hostname || '', domain: domain || '', getBaseRules: false, getInjectionRules: true,
             getExtendedRules: false, getRulesFromHostname: true, getRulesFromDOM: false, callerContext: { frameId: event.frameId, processId: event.processId } }).scripts || [];
