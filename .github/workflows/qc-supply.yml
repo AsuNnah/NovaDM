@@ -1,0 +1,32 @@
+# Supply-chain scan (tools/check-supply.js): what a poisoned pull request would bring, such as hidden characters, code it
+# decodes and runs, install scripts, unpinned actions or a new use of secrets. Report only.
+# pull_request_target, because GitHub then takes this file from main: a pull request can't remove or change its own scan.
+# That trigger is safe only while this job never checks out or runs anything of the pull request: it reads its commits
+# as git data, with a read-only token and no secrets.
+name: Supply-chain scan
+
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers]
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Look through what the pull request adds
+        run: |
+          git fetch -q origin "refs/pull/$NUMBER/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD" || echo "::notice::a newer push is being scanned"
+          node tools/check-supply.js --base "$BASE" --head FETCH_HEAD
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}

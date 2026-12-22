@@ -37,7 +37,7 @@ jobs:
           grep "linux_amd64.tar.gz" "actionlint_${V}_checksums.txt" | sha256sum -c -
           tar xzf "actionlint_${V}_linux_amd64.tar.gz" actionlint
           cd "$GITHUB_WORKSPACE"
-          "$RUNNER_TEMP/actionlint" -format '{{range $e := .}}::warning file={{$e.Filepath}},line={{$e.Line}},title=QC actionlint::{{$e.Message}}{{"\n"}}{{end}}' || true
+          "$RUNNER_TEMP/actionlint" -format '{{range $e := .}}::warning file={{$e.Filepath}},line={{$e.Line}},title=QC actionlint::{{$e.Message}}\n{{end}}' || [ $? -eq 1 ] # 1: it found something
       - name: zizmor (security of the workflow files)
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         continue-on-error: true
@@ -106,14 +106,14 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y xvfb gnome-keyring dbus-x11
       - name: Install, update, remove (Windows)
         if: runner.os == 'Windows'
-        run: mkdir -p findings/install && node tools/check-install.js --old last/NovaDM-Setup-*.exe --new dist/NovaDM-Setup-*.exe --portable dist/NovaDM-Portable-*.exe --out findings/install/findings.json
+        run: mkdir -p findings/install && node tools/check-install.js --old last/NovaDM-Setup-*.exe --new dist/NovaDM-Setup-*.exe --asar dist/win-unpacked/resources/app.asar --portable dist/NovaDM-Portable-*.exe --out findings/install/findings.json
       - name: Install, update, remove (Linux)
         if: runner.os == 'Linux'
         env:
           XDG_CURRENT_DESKTOP: GNOME
         run: |
           mkdir -p findings/install
-          dbus-run-session -- bash -c 'printf ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null && xvfb-run -a node tools/check-install.js --old last/NovaDM-*.deb --new dist/NovaDM-*-amd64.deb --out findings/install/findings.json'
+          dbus-run-session -- bash -c 'printf ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null && xvfb-run -a node tools/check-install.js --old last/NovaDM-*.deb --new dist/NovaDM-*-amd64.deb --asar dist/linux-unpacked/resources/app.asar --out findings/install/findings.json'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ runner.os }}

@@ -1,6 +1,6 @@
 'use strict';
 // Installs, updates and removes NovaDM the way a user does, and checks that nothing is lost or left behind.
-//   node tools/check-install.js --old <last release's installer> --new <this build's installer> [--portable <exe>] [--out findings.json]
+//   node tools/check-install.js --old <last release's installer> --new <this build's installer> --asar <this build's app.asar> [--portable <exe>] [--out findings.json]
 // It uses the real profile and the real install folder, so it only runs on a throwaway machine (GitHub Actions).
 const fs = require('fs');
 const os = require('os');
@@ -19,7 +19,7 @@ const DIR = WIN ? path.join(process.env.LOCALAPPDATA || '', 'Programs', 'NovaDM'
 const EXE = path.join(DIR, WIN ? 'NovaDM.exe' : 'novadm');
 
 const run = (cmd, args) => { const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 5 * 60000 }); return { ok: r.status === 0, text: `${r.stdout || ''}${r.stderr || ''}`.trim(), status: r.status }; };
-const install = (file) => (WIN ? run(file, ['/S', '/currentuser', `/D=${DIR}`]) : run('sudo', ['apt-get', 'install', '-y', '--allow-downgrades', path.resolve(file)]));
+const install = (file) => (WIN ? run(file, ['/S', '/currentuser', `/D=${DIR}`]) : run('sudo', ['apt-get', 'install', '-y', '--reinstall', '--allow-downgrades', path.resolve(file)])); // --reinstall: the version may be the same
 
 /** Starts the installed app, does `during`, closes it the normal way. Returns { stayed, closed }. */
 async function session(exe, env, during) {
@@ -83,7 +83,9 @@ async function main() {
 
   // 3. This build over it.
   r = install(arg('--new'));
-  check(r.ok && fs.existsSync(EXE), 'update', `this build installs over the last release${r.ok ? '' : ` (${r.text.slice(-300)})`}`);
+  const sum = (f) => { try { return crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex'); } catch { return ''; } }; // missing: no match
+  const inPlace = sum(path.join(DIR, 'resources', 'app.asar')) === sum(arg('--asar'));
+  check(r.ok && inPlace, 'update', `this build installs over the last release${r.ok ? inPlace ? '' : ' (but the installed app is not this build)' : ` (${r.text.slice(-300)})`}`);
   const before = cookies.length;
   const whole = () => fs.existsSync(target) && fs.readFileSync(target).equals(body);
   s = await session(EXE, { NOVADM_OPEN: site }, async () => { await until(() => cookies.length > before, 20000); await until(whole, 40000); });
@@ -117,8 +119,9 @@ async function main() {
   check(fs.existsSync(path.join(PROFILE, 'settings.json')), 'keeps-user-data', 'removing the program keeps the user\'s own data');
 
   if (arg('--portable')) {
-    s = await session(path.resolve(arg('--portable')), { NOVADM_USERDATA: fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-portable-')) }, () => sleep(8000));
-    check(s.stayed, 'portable', 'the portable version starts');
+    const seen = cookies.length;
+    s = await session(path.resolve(arg('--portable')), { NOVADM_OPEN: site, NOVADM_USERDATA: fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-portable-')) }, () => until(() => cookies.length > seen, 40000));
+    check(s.stayed && cookies.length > seen, 'portable', 'the portable version starts and opens a page');
   }
   server.close();
 
