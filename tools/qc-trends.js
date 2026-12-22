@@ -64,19 +64,20 @@ function trendFindings(history) {
   }));
 }
 
-/** Findings for nightly reports [{ os, tests: [{ name, state }] }]: tests that needed a second try or failed twice or more. */
+/** Findings for nightly reports [{ os, tests: [{ name, state }] }], oldest first: tests that needed a second try or failed twice or more, also lately. */
 function flakyFindings(reports) {
   const by = new Map();
+  const recent = new Set(reports.slice(-14)); // about the last week, two systems a night
   for (const r of reports) {
     for (const t of r.tests) {
       const k = `${t.name}|${r.os}`;
       const c = by.get(k) || by.set(k, { runs: 0, flaky: 0, failed: 0 }).get(k);
       if (t.state === 'skipped') continue;
       c.runs++;
-      if (c[t.state] !== undefined) c[t.state]++;
+      if (c[t.state] !== undefined) { c[t.state]++; if (recent.has(r)) c.lately = true; }
     }
   }
-  return [...by].filter(([, c]) => c.flaky + c.failed >= 2 && c.failed < c.runs).map(([k, c]) => {
+  return [...by].filter(([, c]) => c.lately && c.flaky + c.failed >= 2 && c.failed < c.runs).map(([k, c]) => {
     const [name, system] = k.split('|');
     return { check: 'flaky', rule: 'unstable', file: `tools/selftest-${name}.js`, line: 1, severity: 'low', message: `${system}: of the last ${c.runs} nights, ${c.flaky} needed a second try and ${c.failed} failed.` };
   });
@@ -115,14 +116,18 @@ function measure() {
   history = [...history, { at: new Date().toISOString().slice(0, 16), commit: git('rev-parse', '--short', 'HEAD').trim(), old: tag, numbers }].slice(-90);
   if (file) fs.writeFileSync(file, JSON.stringify(history, null, 1));
   const rows = Object.entries(numbers).map(([k, [a, b]]) => `| ${NUMBERS[k][0]} | ${a} | ${b} | ${a ? `${b >= a ? '+' : ''}${Math.round((b / a - 1) * 100)} %` : ''}${worse(k, [a, b]) ? ' ⚠' : ''} |`);
-  finish(trendFindings(history), `### main against ${tag}\n\n| | ${tag} | main | |\n|---|---|---|---|\n${rows.join('\n')}\n${missing.length ? `\nNot measured (a benchmark gave no answer): ${missing.join(', ')}\n` : ''}`, ['trend']);
+  finish(trendFindings(history), `### main against ${tag}\n\n| | ${tag} | main | |\n|---|---|---|---|\n${rows.join('\n')}\n${missing.length ? `\nNot measured (a benchmark gave no answer): ${missing.join(', ')}\n` : ''}`, !missing.length && history.at(-2)?.old === tag ? ['trend'] : []); // only a complete second look may close an issue
   if (!rows.length) process.exit(1); // nothing measured is a broken check, not a good result
 }
 
 if (require.main === module) {
   if (process.argv[2] === 'measure' && arg('--old')) measure();
   else if (process.argv[2] === 'flaky') {
-    const reports = fs.readdirSync(process.argv[3], { recursive: true }).filter((f) => path.basename(f) === 'results.json').map((f) => JSON.parse(fs.readFileSync(path.join(process.argv[3], f), 'utf8')));
+    // One folder a night, named after its run (the numbers grow).
+    const nights = fs.readdirSync(process.argv[3]).sort((a, b) => Number(a) - Number(b));
+    const reportsOf = (night) => fs.readdirSync(path.join(process.argv[3], night), { recursive: true }).filter((f) => path.basename(f) === 'results.json').map((f) => JSON.parse(fs.readFileSync(path.join(process.argv[3], night, f), 'utf8')));
+    const reports = nights.flatMap(reportsOf);
+    if (!nights.length || !reportsOf(nights.at(-1)).length) { console.error('the newest nightly run has no report to read'); process.exit(1); }
     if (reports.length < 10) { console.log(`only ${reports.length} nightly reports yet: too few to judge`); process.exit(0); }
     finish(flakyFindings(reports), `### Unstable tests: ${reports.length} nightly reports read\n`, ['flaky']);
   } else { console.error('usage: node tools/qc-trends.js measure --old <tag> | flaky <folder>'); process.exit(2); }

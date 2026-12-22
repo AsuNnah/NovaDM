@@ -70,7 +70,7 @@ module.exports = async (t) => {
     const rows = Object.entries(result.pages);
     const names = (f) => rows.filter(([, r]) => f(r)).map(([n]) => n);
     result.failed = { windowFlood: names((r) => r.tabs > 3), downloadFlood: names((r) => r.downloads > 20), toolbarStuck: names((r) => r.answersMs > 2000), notClosed: names((r) => !r.closed) };
-    result.checks = { noWindowFlood: !result.failed.windowFlood.length, noDownloadFlood: !result.failed.downloadFlood.length, toolbarAnswers: !result.failed.toolbarStuck.length, tabsClose: !result.failed.notClosed.length,
+    result.checks = { noWindowFlood: !result.failed.windowFlood.length, noDownloadFlood: !result.failed.downloadFlood.length && result.pages.downloads.downloads > 0, toolbarAnswers: !result.failed.toolbarStuck.length, tabsClose: !result.failed.notClosed.length,
       nothingReached: result.reached.length === 0 && result.openedAddresses.length === 0, staysInFolder: result.outside.length === 0, noErrors: w.trouble.length === 0 };
     server.closeAllConnections(); server.close();
   } catch (e) { result.fatal = String((e && e.stack) || e); }

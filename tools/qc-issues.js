@@ -87,14 +87,15 @@ function issuesFor(findings, { repo, commit, group = 'code' }) {
       '',
       '| Line | Rule | Problem |',
       '|---|---|---|',
-      ...list.slice(0, ROWS).map((f) => `| ${link(f)} | ${cell(f.rule)} | ${cell(f.message).slice(0, 220)} |`),
+      ...list.slice(0, ROWS).map((f) => `| ${link(f)} | ${cell(f.rule)} | ${cell(f.message).slice(0, group === 'hostile' ? 500 : 220)} |`),
       ...(list.length > ROWS ? ['', `… and ${list.length - ROWS} more; the command below lists them all.`] : []),
       '',
       `**Suggested fix:** ${FIX[check] || FIX[check.split('-')[0]]}`,
       '',
       `**How to check:** \`npm ci\`, then \`${GROUP[group].run}\` lists every finding; this file's are the ones above.`,
       '',
-      `**Done when:** the checks report nothing for \`${file}\`. The next run on main then closes this issue.`,
+      group === 'hostile' ? '**Done when:** that input is handled and is a test in `test/`. Close this issue by hand: the input is random, so a run that finds nothing proves nothing.'
+        : `**Done when:** the checks report nothing for \`${file}\`. The next run on main then closes this issue.`,
       '',
       'Fix it as a normal NovaDM change: its own pull request, and a test that fails first wherever behaviour changes.',
     ].join('\n');

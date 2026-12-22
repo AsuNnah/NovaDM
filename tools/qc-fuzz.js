@@ -70,8 +70,8 @@ const TARGETS = {
   classify: ['media/classify.js', (g) => g.text(['https://a.example/v/seg-1.ts?x=1', 'https://a.example/master.m3u8'], ['.mp4', '?', '&', '/', 'https://', 'range=', '%']), (m) => (x) => { m.classify({ url: x, mime: x.slice(0, 40), size: 5, headers: {} }); m.dedupeKey(x); m.mirrorKey(x); }],
   bookmarks: ['bookmarks-import.js', (g) => g.text(['<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p><DT><H3>F</H3><DL><p><DT><A HREF="https://a.example" ADD_DATE="1">A</A></DL></DL>', '{"roots":{"bookmark_bar":{"children":[{"type":"url","name":"a","url":"https://a"}]}}}'], ['<DT>', '<A HREF="', '<H3>', '</DL>', '{"children":[', ']}']), (m) => (x) => m.fromFileText(x)],
   filters: ['adblock.js', (g) => g.text(['||ads.example^$third-party\n##.ad\nexample.com##+js(set, a, 1)', '/ad[0-9]+/$script'], ['||', '^', '$', '##', '#@#', '/(a+)+$/', '+js(', ',domain=', '\n']), (m) => (x) => m.readMyFilters(x.slice(0, 64000))],
-  redact: ['redact.js', (g) => g.text(['C:\\Users\\bob\\Downloads\\bank.pdf https://u:p@a.example/x?token=1 bob@mail.example'], ['C:\\Users\\', 'https://', '@', '/', '\\', 'file://', '~']), (m) => (x) => {
-    const s = m.redact(`${x} at https://user:pw@a.example/secret?t=1 `, { user: 'bob-example', pc: 'pc-example', home: '/home/bob-example' });
+  redact: ['redact.js', (g) => g.text(['C:\\Users\\user\\Downloads\\bank.pdf https://u:p@example.com/x?token=1 someone@example.com'], ['C:\\Users\\', 'https://', '@', '/', '\\', 'file://', '~']), (m) => (x) => {
+    const s = m.redact(`${x} at https://user:pw@example.com/secret?t=1 `, { user: 'bob-example', pc: 'pc-example', home: '/home/bob-example' });
     if (/secret\?t=1|user:pw@/.test(s)) throw new WrongResult('an address with its path or sign-in stays in the report');
   }],
 };
@@ -110,13 +110,15 @@ function fuzz(name, seed, seconds) {
     const shared = new SharedArrayBuffer(64 * 1024);
     const w = new Worker(__filename, { workerData: { name, seed, seconds, shared }, stdout: true, stderr: true });
     const clock = new BigInt64Array(shared, 0, 1);
+    const lastInput = () => Buffer.from(new Uint8Array(shared, 16, new Uint32Array(shared, 8, 1)[0])).toString();
     const end = (r) => { clearInterval(watch); w.terminate(); resolve({ name, seed, cases: 0, ...r }); };
     const watch = setInterval(() => {
       const since = Number(Atomics.load(clock, 0));
-      if (since && Date.now() - since > HANG_MS) { const n = new Uint32Array(shared, 8, 1)[0]; end({ why: `still running after ${HANG_MS / 1000} s`, input: Buffer.from(new Uint8Array(shared, 16, n)).toString() }); }
+      if (since && Date.now() - since > HANG_MS) end({ why: `still running after ${HANG_MS / 1000} s`, input: lastInput() });
     }, 500);
     w.on('message', end);
-    w.on('error', (e) => end({ broken: e.message, why: null }));
+    // Out of memory is what an attacker wants; anything else means the check itself is broken.
+    w.on('error', (e) => end(e.code === 'ERR_WORKER_OUT_OF_MEMORY' ? { why: 'used up all memory', input: lastInput() } : { broken: e.message, why: null }));
   });
 }
 
@@ -126,13 +128,14 @@ async function main() {
   const base = arg('--base');
   const changed = base && changedLines(base);
   const names = (arg('--only') ? arg('--only').split(',') : Object.keys(TARGETS)).filter((n) => !changed || changed.has(`src/main/${TARGETS[n][0]}`) || changed.has('tools/qc-fuzz.js'));
-  const results = await Promise.all(names.map((n) => fuzz(n, seed, Number(arg('--seconds', 20)))));
+  const seconds = Number(arg('--seconds', 20));
+  const results = await Promise.all(names.map((n) => fuzz(n, seed, seconds)));
   const findings = results.filter((r) => r.why).map((r) => ({ check: 'fuzz', rule: r.name, file: `src/main/${TARGETS[r.name][0]}`, line: 1, severity: 'medium',
-    message: `${r.why}. Input (${r.input.length} characters): ${JSON.stringify(r.input.slice(0, 150))}. Again: node tools/qc-fuzz.js --only ${r.name} --seed ${r.seed}` }));
+    message: `Again: node tools/qc-fuzz.js --only ${r.name} --seed ${r.seed} --seconds ${seconds}. ${r.why.slice(0, 200)}. Input (${r.input.length} characters): ${JSON.stringify(r.input.slice(0, 150))}` }));
   for (const f of findings) console.log(annotation(f));
   const text = `### Broken input for the parsers (seed ${seed})\n\n| Parser | Inputs tried | Result |\n|---|---|---|\n${results.map((r) => `| ${r.name} | ${r.cases || ''} | ${r.broken ? `could not run: ${r.broken}` : r.why || 'fine'} |`).join('\n')}\n`;
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`); else console.log(text);
-  if (arg('--out')) fs.writeFileSync(arg('--out'), JSON.stringify({ commit: git('rev-parse', 'HEAD').trim(), group: 'hostile', checks: results.some((r) => r.broken) ? [] : ['fuzz'], findings }));
+  if (arg('--out')) fs.writeFileSync(arg('--out'), JSON.stringify({ commit: git('rev-parse', 'HEAD').trim(), group: 'hostile', checks: [], findings })); // no checks: a night without luck must not close an issue
   process.exit(results.some((r) => r.broken) ? 1 : 0);
 }
 

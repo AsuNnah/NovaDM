@@ -6,6 +6,7 @@
 // Only names and versions of public packages are sent, to OSV.dev and the US NVD;
 // Electron's, Node's and Chromium's own release lists are read as well.
 const fs = require('fs');
+const path = require('path');
 const { execFileSync } = require('child_process');
 const { lookupFor } = require('../src/main/addon-vulns');
 const { cmp } = require('../src/main/addon-updates');
@@ -80,17 +81,36 @@ async function unmatched(word) {
   return (j.vulnerabilities || []).filter(({ cve }) => !cve.configurations && cve.vulnStatus !== 'Rejected' && new RegExp(`\\b${word}\\b`, 'i').test(cve.descriptions[0].value)).map(({ cve }) => cve.id);
 }
 
+/** Is this version inside one of the advisory's ranges? For ecosystems OSV can't compare versions of itself. */
+function affects(vuln, name, version) {
+  const beyond = (a) => { // the end of an open range is told here: "< 3.0.0", "<= 3.28.2"
+    const m = /^(<=?) ?([\d.]+)$/.exec(a.database_specific?.last_known_affected_version_range || '');
+    return m ? cmp(version, m[2]) > (m[1] === '<' ? -1 : 0) : false;
+  };
+  return (vuln.affected || []).filter((a) => a.package?.name === name && !beyond(a)).some((a) => (a.versions || []).includes(version) || (a.ranges || []).some((r) => {
+    let inside = false;
+    for (const e of r.events || []) {
+      if (e.introduced !== undefined && (e.introduced === '0' || cmp(version, e.introduced) >= 0)) inside = true;
+      if (e.fixed && cmp(version, e.fixed) >= 0) inside = false;
+      if (e.last_affected && cmp(version, e.last_affected) > 0) inside = false;
+    }
+    return inside;
+  }));
+}
+
 async function osvPackages(list, ecosystem) {
+  const byVersion = ecosystem === 'npm'; // OSV finds nothing for GitHub Actions when it is asked with a version
+
   const out = [];
   for (let i = 0; i < list.length; i += 500) {
     const part = list.slice(i, i + 500);
-    const { results } = await fetchJson('https://api.osv.dev/v1/querybatch', { method: 'POST', body: JSON.stringify({ queries: part.map((p) => ({ version: p.version, package: { name: p.name, ecosystem } })) }) });
+    const { results } = await fetchJson('https://api.osv.dev/v1/querybatch', { method: 'POST', body: JSON.stringify({ queries: part.map((p) => ({ ...(byVersion ? { version: p.version } : {}), package: { name: p.name, ecosystem } })) }) });
     for (const [k, r] of results.entries()) for (const v of r.vulns || []) out.push([part[k], v.id]);
   }
   const found = [];
   for (const [p, id] of out) {
     const v = await fetchJson(`https://api.osv.dev/v1/vulns/${id}`);
-    if (v.withdrawn) continue;
+    if (v.withdrawn || (!byVersion && !affects(v, p.name, p.version))) continue;
     const fix = fixedIn(v, p.name, p.version);
     found.push({ id: (v.aliases || []).find((a) => /^CVE-/.test(a)) || id, ids: [id, ...(v.aliases || [])], severity: String(v.database_specific?.severity || '').toUpperCase(),
       what: `${p.name} ${p.version}`, where: ecosystem === 'npm' ? (p.inApp ? 'in the app' : 'build tool only') : 'GitHub workflows',
@@ -106,8 +126,8 @@ async function check(ref) {
   const lock = JSON.parse(show('package-lock.json'));
   const workflows = git('ls-tree', '-r', '--name-only', ref, '.github/workflows').split('\n').filter(Boolean).map(show);
   const notes = [];
-  const skip = ignored(show('osv-scanner.toml'));
-  const findings = [...await osvPackages(packagesOf(lock), 'npm'), ...await osvPackages(actionsOf(workflows), 'GitHub Actions')].filter((f) => !f.ids.some((id) => skip.has(id)));
+  const skip = ignored(fs.readFileSync(path.join(__dirname, '..', 'osv-scanner.toml'), 'utf8')); // today's exceptions, not the release's
+  const findings = [...await osvPackages(packagesOf(lock), 'npm'), ...await osvPackages(actionsOf(workflows), 'GitHub Actions')];
 
   // Electron: what is inside it, and what a newer patch release of the same line would bring.
   const electron = lock.packages['node_modules/electron'].version;
@@ -115,14 +135,14 @@ async function check(ref) {
   const mine = releases.find((r) => r.version === electron);
   const newer = releases.filter((r) => r.version.split('.')[0] === electron.split('.')[0] && !/-/.test(r.version) && cmp(r.version, electron) > 0).sort((a, b) => cmp(b.version, a.version))[0];
   const majors = [...new Set(releases.filter((r) => !/-/.test(r.version)).map((r) => Number(r.version.split('.')[0])))].sort((a, b) => b - a).slice(0, 3);
-  if (!majors.includes(Number(electron.split('.')[0]))) notes.push(`**Electron ${electron} gets no more security fixes** (supported: ${majors.join(', ')}). Plan the move to a newer major version.`);
+  if (!majors.includes(Number(electron.split('.')[0]))) findings.push({ id: 'No more security fixes', severity: 'HIGH', what: `Electron ${electron}`, where: 'in the app', fix: `move to Electron ${majors[0]}`, about: `Electron supports only ${majors.join(', ')}` });
   if (newer) notes.push(`Electron ${newer.version} is out for the same line (Chromium ${newer.chrome}, Node.js ${newer.node}); NovaDM ${version} has ${electron} (Chromium ${mine?.chrome}, Node.js ${mine?.node}).`);
   if (mine) {
     const builds = await fetchJson('https://chromiumdash.appspot.com/fetch_releases?platform=Windows&num=300');
     const bring = (part) => (newer && cmp(newer[part], mine[part]) > 0 ? `Electron ${newer.version} brings ${newer[part]}` : 'the next Electron patch release');
     const c = chromiumState(builds, mine.chrome, Date.now());
-    if (c.behind) findings.push({ id: `Chromium ${c.newest}`, severity: 'HIGH', what: `Chromium ${mine.chrome}`, where: 'in the app', fix: bring('chrome'), about: `Google has shipped security builds of this line since; the newest is from ${c.date}` });
-    if (c.note) notes.push(c.note);
+    if (c.behind) findings.push({ id: 'Security builds missed', severity: 'HIGH', what: `Chromium ${mine.chrome}`, where: 'in the app', fix: bring('chrome'), about: `Google's newest build of this line is ${c.newest} from ${c.date}` });
+    if (c.note) findings.push({ id: 'No more security fixes', severity: 'HIGH', what: `Chromium ${mine.chrome}`, where: 'in the app', fix: 'an Electron with a newer Chromium', about: c.note });
     for (const x of nodeProblems(await fetchJson('https://raw.githubusercontent.com/nodejs/security-wg/main/vuln/core/index.json'), mine.node)) findings.push({ ...x, what: `Node.js ${mine.node}`, where: 'in the app', fix: bring('node') });
   } else notes.push(`Electron ${electron} is not in Electron's release list: Chromium and Node.js were not checked.`);
 
@@ -142,12 +162,12 @@ async function check(ref) {
     }
   }
   const seen = new Set();
-  return { version, notes, findings: findings.filter((f) => !seen.has(f.id + f.what) && seen.add(f.id + f.what))
+  return { version, notes, findings: findings.filter((f) => ![f.id, ...(f.ids || [])].some((id) => skip.has(id))).filter((f) => !seen.has(f.id + f.what) && seen.add(f.id + f.what))
     .sort((a, b) => (RANK[b.severity] || 0) - (RANK[a.severity] || 0) || a.what.localeCompare(b.what)) };
 }
 
 const plus = (day, n) => new Date(Date.parse(day) + n * 864e5).toISOString().slice(0, 10);
-const cell = (s) => String(s).replace(/\|/g, '\\|').replace(/\s+/g, ' ').slice(0, 160);
+const cell = (s) => String(s).replace(/<!--/g, '').replace(/\|/g, '\\|').replace(/\s+/g, ' ').slice(0, 160);
 const MARK = '<!-- qc-key: security-watch -->';
 const ROWS = 120;
 
@@ -162,7 +182,7 @@ function issueText({ version, findings, notes }, oldBody, today) {
   const body = [MARK, `Known security problems in **NovaDM ${version}**, the version users have. Checked every day; last change ${today}.`, '',
     ...notes.map((n) => `- ${n}`), ...(notes.length ? [''] : []),
     '| Problem | Severity | In | Where | Fix | Due |', '|---|---|---|---|---|---|',
-    ...findings.slice(0, ROWS).map((f) => `| ${/^(CVE|GHSA)-/.test(f.id) ? `[${f.id}](https://osv.dev/list?q=${f.id})` : f.id} ${cell(f.about)} | ${f.severity.toLowerCase() || 'not rated'} | ${cell(f.what)} | ${f.where} | ${cell(f.fix)} | ${due(f)} |`),
+    ...findings.slice(0, ROWS).map((f) => `| ${/^(CVE|GHSA)-/.test(f.id) ? `[${f.id}](https://osv.dev/list?q=${f.id})` : f.id} ${cell(f.about)} | ${f.severity.toLowerCase() || 'not rated'} | \`${cell(f.what)}\` | ${f.where} | ${cell(f.fix).replace(/@/g, '@\u200b')} | ${due(f)} |`),
     ...(findings.length > ROWS ? ['', `… and ${findings.length - ROWS} more.`] : []), '',
     '**For a coding agent:** start with what is in the app. Check first whether NovaDM uses the affected part; an Electron patch release or a package update goes through a normal version (tests, changelog, own pull request). A problem that can\'t be reached goes into `osv-scanner.toml` with its reason and an end date.',
     '', `<!-- first-seen ${JSON.stringify(dates)} -->`].join('\n');
@@ -194,4 +214,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e); process.exit(1); }); // a check that couldn't run must not look clean
 
-module.exports = { packagesOf, actionsOf, fixedIn, ignored, issueText, chromiumState, nodeProblems };
+module.exports = { packagesOf, actionsOf, affects, fixedIn, ignored, issueText, chromiumState, nodeProblems };

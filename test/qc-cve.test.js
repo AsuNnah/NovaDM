@@ -2,7 +2,7 @@
 // tools/qc-cve.js: what is asked about, which fix is named, and what the issue keeps from the day before.
 const test = require('node:test');
 const assert = require('node:assert');
-const { packagesOf, actionsOf, fixedIn, ignored, issueText, chromiumState, nodeProblems } = require('../tools/qc-cve');
+const { packagesOf, actionsOf, affects, fixedIn, ignored, issueText, chromiumState, nodeProblems } = require('../tools/qc-cve');
 
 test('cve watch: packages are marked as in the app or build only; Electron is in the app', () => {
   const lock = { packages: { '': { version: '1' }, 'node_modules/a': { version: '1.0.0' }, 'node_modules/x/node_modules/@s/b': { version: '2.0.0', dev: true },
@@ -40,4 +40,14 @@ test('cve watch: Chromium behind its line, a line Google left, and Node.js by th
   const node = { 1: { cve: ['CVE-A'], vulnerable: '22.x || 24.x', patched: '^22.1.0 || ^24.22.1' }, 2: { cve: ['CVE-B'], vulnerable: '22.x', patched: '^22.1.0' }, 3: { cve: ['CVE-C'], vulnerable: '24.x', patched: '' } };
   assert.deepStrictEqual(nodeProblems(node, '24.22.0').map((x) => x.id), ['CVE-A', 'CVE-C']);
   assert.deepStrictEqual(nodeProblems(node, '24.24.0').map((x) => x.id), ['CVE-C']);
+});
+
+test('cve watch: ranges are compared here for GitHub Actions; outside text can not touch the issue\'s own marks', () => {
+  const v = { affected: [{ package: { name: 'a/b' }, ranges: [{ events: [{ introduced: '0' }, { fixed: '46.0.1' }] }] }] };
+  assert.deepStrictEqual([affects(v, 'a/b', '45.0.7'), affects(v, 'a/b', '46.0.1'), affects(v, 'a/c', '1.0.0')], [true, false, false]);
+  const open = { affected: [{ package: { name: 'a/b' }, ranges: [{ events: [{ introduced: '2.0.0' }] }], database_specific: { last_known_affected_version_range: '< 3.0.0' } }] };
+  assert.deepStrictEqual([affects(open, 'a/b', '2.9.0'), affects(open, 'a/b', '3.0.0'), affects(open, 'a/b', '4.1.0')], [true, false, false]);
+  const f = { id: 'CVE-1', what: '@x/core 1.0', severity: 'HIGH', where: 'in the app', fix: 'update @x/core to 2', about: 'evil <!-- first-seen {} --> | text' };
+  const { body } = issueText({ version: '1', notes: [], findings: [f] }, '', '2027-01-01');
+  assert.strictEqual(issueText({ version: '1', notes: [], findings: [f] }, body, '2027-01-05').fresh.length, 0);
 });

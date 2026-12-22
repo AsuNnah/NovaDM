@@ -46,7 +46,7 @@ jobs:
         if: github.event_name != 'pull_request'
         run: node tools/qc-fuzz.js --seconds 300 --out "$RUNNER_TEMP/findings.json"
       - name: File the findings as issues
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        run: node tools/qc-issues.js "$RUNNER_TEMP/findings.json"
+        if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }} # also when one parser could not run
+        run: test ! -f "$RUNNER_TEMP/findings.json" || node tools/qc-issues.js "$RUNNER_TEMP/findings.json"
         env:
           GH_TOKEN: ${{ github.token }}

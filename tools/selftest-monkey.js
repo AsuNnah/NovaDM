@@ -37,6 +37,7 @@ module.exports = async (t) => {
     const started = downloads.add({ kind: 'http', url: `${site}/slow.zip` });
     for (let i = 0; i < 3; i++) browser.createTab({ url: `${site}/start${i}` });
     await w.sleep(1500);
+    const running = downloads.records.get(started.id)?.state;
 
     const win = getWindow();
     const views = () => [chromeView, overlayView, ...browser.order.map((id) => browser.tabs.get(id)).filter((x) => x && x.id === browser.activeId && x.wc).map((x) => ({ webContents: x.wc, getBounds: () => ({ width: 1100, height: 650 }) }))];
@@ -69,7 +70,8 @@ module.exports = async (t) => {
     result.did = did; result.slowestMs = slowest; result.answersMs = await w.answers(); result.trouble = w.trouble; result.closedWhileAsked = w.closed.asked; result.tabs = browser.order.length;
     const same = [...downloads.records.values()].filter((x) => (x.sources || [])[0] === `${site}/slow.zip`);
     result.slowDownload = same.map((x) => x.state);
-    result.checks = { noErrors: w.trouble.length === 0, answers: result.answersMs < 2000, neverFroze: slowest < 5000, opensPages: title.includes('/after'), notDoubled: same.length <= 1, addedAtAll: Boolean(started) };
+    result.checks = { noErrors: w.trouble.length === 0, answers: result.answersMs < 2000, neverFroze: slowest < 5000, opensPages: title.includes('/after'), notDoubled: same.length <= 1, // a click on Delete may have removed it
+      wasRunning: running === 'downloading' };
     server.closeAllConnections(); server.close();
   } catch (e) { result.fatal = String((e && e.stack) || e); }
   w.finish();

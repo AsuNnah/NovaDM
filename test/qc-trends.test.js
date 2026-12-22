@@ -23,4 +23,6 @@ test('trends: medians leave out a number one side lacks', () => {
 test('trends: a test that needed a second try twice is unstable; one that always fails is broken, not unstable', () => {
   const night = (a, b) => ({ os: 'Linux', tests: [{ name: 'a', state: a }, { name: 'b', state: b }] });
   assert.deepStrictEqual(flakyFindings([night('flaky', 'failed'), night('ok', 'failed'), night('failed', 'failed')]).map((f) => f.file), ['tools/selftest-a.js']);
+  const good = Array.from({ length: 20 }, () => night('ok', 'ok'));
+  assert.deepStrictEqual(flakyFindings([night('flaky', 'ok'), night('failed', 'ok'), ...good]), [], 'fixed two weeks ago');
 });

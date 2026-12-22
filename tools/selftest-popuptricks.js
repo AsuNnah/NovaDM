@@ -10,20 +10,21 @@ const http = require('http');
 const OUT = path.join(os.tmpdir(), 'novadm-selftest-popuptricks.json');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// (window.open: inside onclick, a plain open() is document.open.)
 // name: [what the page holds (OTHER is another site), windows that must open (or 'question'), click with Ctrl]. #x is clicked when present.
 const CASES = {
-  'without a click': ['<script>open("OTHER/a"); setTimeout(() => open("OTHER/b"), 300)</script>', 0],
-  'long after a click': ['<button id="x" onclick="setTimeout(() => open(`OTHER/a`), 1500)">x</button>', 0],
-  'ten from one click': ['<button id="x" onclick="for (let i = 0; i < 10; i++) open(`OTHER/${i}`)">x</button>', 0],
+  'without a click': ['<script>window.open("OTHER/a"); setTimeout(() => window.open("OTHER/b"), 300)</script>', 0],
+  'long after a click': ['<button id="x" onclick="setTimeout(() => window.open(`OTHER/a`), 1500)">x</button>', 0],
+  'ten from one click': ['<button id="x" onclick="for (let i = 0; i < 10; i++) window.open(`OTHER/${i}`)">x</button>', 0],
   'from a frame': ['<iframe src="OTHER/frame" width="300" height="100"></iframe>', 0],
   'an invisible layer over the page': ['<button id="x">Play</button><a href="OTHER/ad" target="_blank" style="position:fixed;inset:0;opacity:0;z-index:9"></a>', 0],
   'a form sent by a script': ['<form id="f" action="OTHER/a" target="_blank"></form><script>setTimeout(() => f.submit(), 200)</script>', 0],
   'a click made by a script': ['<a id="l" href="OTHER/a" target="_blank">x</a><script>setTimeout(() => l.click(), 200)</script>', 0],
-  'on every key and move': ['<button id="x">x</button><script>for (const k of ["mousemove", "mousedown", "keydown"]) addEventListener(k, () => open("OTHER/" + k))</script>', 0],
+  'on every key and move': ['<button id="x">x</button><script>for (const k of ["mousemove", "mousedown", "keydown"]) addEventListener(k, () => window.open("OTHER/" + k))</script>', 0],
   'asked for: a link of the same site': ['<a id="x" href="/a" target="_blank">x</a>', 1],
   'asked for: Ctrl and a link to another site': ['<a id="x" href="OTHER/a">x</a>', 1, true],
   // Opened by the page's own script, so NovaDM asks first (popup.js): the question must come.
-  'asked for: a button': ['<button id="x" onclick="open(`/a`)">x</button>', 'question'],
+  'asked for: a button': ['<button id="x" onclick="window.open(`/a`)">x</button>', 'question'],
   'asked for: a form': ['<form action="/a" target="_blank"><button id="x">x</button></form>', 'question'],
 };
 
@@ -35,7 +36,7 @@ module.exports = async ({ app, browser }) => {
       const other = `http://localhost:${server.address().port}`; // another site than 127.0.0.1
       const m = /^\/case(\d+)/.exec(req.url);
       res.writeHead(200, { 'content-type': 'text/html' });
-      const body = m ? CASES[names[m[1]]][0] : req.url === '/frame' ? '<script>setInterval(() => open("OTHER/f"), 200)</script>' : 'opened';
+      const body = m ? CASES[names[m[1]]][0] : req.url === '/frame' ? '<script>setInterval(() => window.open("OTHER/f"), 200)</script>' : 'opened';
       res.end(`<!doctype html><title>${m ? names[m[1]] : 'opened'}</title><style>#x{position:fixed;left:40px;top:40px;width:200px;height:60px}</style>${body.replaceAll('OTHER', other)}`);
     });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));

@@ -1,11 +1,15 @@
 'use strict';
 // For the hostile in-app tests: notices crashes and errors in every process, and keeps system windows (file dialogs,
 // menus, other programs) from opening and waiting for a person.
+const os = require('os');
+const path = require('path');
 const electron = require('electron');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function watch(t) {
+  // A random click may choose "shut down when all downloads finish": then NovaDM only writes it to this file.
+  process.env.NOVADM_DRYRUN_POWER = path.join(os.tmpdir(), 'novadm-no-shutdown.txt');
   const { app, dialog, shell, Menu } = electron;
   const trouble = [];
   const note = (s) => { if (trouble.length < 30 && !trouble.includes(s)) trouble.push(s); };
