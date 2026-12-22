@@ -121,6 +121,7 @@ for (const [host, icon] of [['harbournotes.example', BOAT], ['ferries.example', 
         if (ONLY.length && !ONLY.includes(name)) continue;
         const ref = REF ? nativeImage.createFromPath(path.join(REF, `${mode}-${name}.png`)) : null;
         const edge = ref && !fs.existsSync(path.join(REF, 'result.json')) ? 1 : 0; // the design's pictures have a 1 px edge
+        if (edge && ref.isEmpty()) { result.push({ screen: `${mode}-${name}`, error: 'no design picture' }); continue; }
         const { width, height } = ref && !ref.isEmpty() ? ref.getSize() : { width: 1188, height: 760 };
         win.setContentSize(width - 2 * edge, height - 2 * edge);
         setPanel(false); closeAll([ids.home, ids.tides, ids.charts]); shown = 'harbour'; await select(ids.home);
@@ -135,7 +136,7 @@ for (const [host, icon] of [['harbournotes.example', BOAT], ['ferries.example', 
             const views = target.contentView.children.filter((v) => v.webContents && v.getVisible && v.getVisible() && v.getBounds().width > 1);
             row.problems = [];
             for (const v of views) {
-              const own = v !== chromeView && v !== overlayView; // a tab, not the toolbar or a panel
+              const own = !/\/(chrome|panel)\.html/.test(v.webContents.getURL()); // a page, not a toolbar or its panels
               row.problems.push(...await require('./ui-audit').audit(v.webContents, { keyboard: mode === 'light', zoom: own && mode === 'light' }));
             }
           }
@@ -151,17 +152,18 @@ for (const [host, icon] of [['harbournotes.example', BOAT], ['ferries.example', 
 
 /** Writes reference | app | difference, and says how many of the design's pixels differ clearly. */
 function compare(ref, shot, file, edge) {
+  const LIMIT = edge ? 48 : 8; // drawn by another program: only clear differences; by the same one: any real one
   const { width: rw, height: rh } = ref.getSize(); const w = rw - 2 * edge; const h = rh - 2 * edge;
   const s = shot.getSize(); const a = ref.toBitmap(); const b = shot.toBitmap();
   const out = Buffer.alloc((w * 3 + 20) * h * 4, 128); const W = w * 3 + 20; let diff = 0; const rows = new Array(h).fill(0);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = ((y + edge) * rw + x + edge) * 4; const j = (Math.min(y, s.height - 1) * s.width + Math.min(x, s.width - 1)) * 4;
     const d = y < s.height && x < s.width ? Math.max(Math.abs(a[i] - b[j]), Math.abs(a[i + 1] - b[j + 1]), Math.abs(a[i + 2] - b[j + 2])) : 255;
-    if (d > 48) { diff++; rows[y]++; }
+    if (d > LIMIT) { diff++; rows[y]++; }
     for (const [at0, src, k] of [[0, a, i], [w + 10, b, j]]) { const o = (y * W + at0 + x) * 4; out[o] = src[k]; out[o + 1] = src[k + 1]; out[o + 2] = src[k + 2]; out[o + 3] = 255; }
-    const o = (y * W + w * 2 + 20 + x) * 4; const v = d > 48 ? 0 : 255 - Math.round((255 - a[i + 1]) / 6); out[o] = v; out[o + 1] = v; out[o + 2] = d > 48 ? 230 : v; out[o + 3] = 255;
+    const o = (y * W + w * 2 + 20 + x) * 4; const v = d > LIMIT ? 0 : 255 - Math.round((255 - a[i + 1]) / 6); out[o] = v; out[o + 1] = v; out[o + 2] = d > LIMIT ? 230 : v; out[o + 3] = 255;
   }
   fs.writeFileSync(file, nativeImage.createFromBitmap(out, { width: W, height: h }).toPNG());
   const bad = rows.map((n, y) => [y, n]).filter(([, n]) => n > 3).map(([y]) => y);
-  return { percent: Math.round((diff / (w * h)) * 10000) / 100, firstRow: bad[0] ?? null, lastRow: bad[bad.length - 1] ?? null };
+  return { diff, percent: Math.round((diff / (w * h)) * 10000) / 100, firstRow: bad[0] ?? null, lastRow: bad[bad.length - 1] ?? null };
 }
