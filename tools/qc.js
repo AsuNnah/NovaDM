@@ -14,7 +14,7 @@ const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? pro
 // Findings that can make the app misbehave; the rest is clutter that costs reading time.
 const MEDIUM = new Set(['no-undef', 'no-self-compare', 'no-dupe-else-if', 'no-constant-binary-expression', 'no-constant-condition',
   'no-useless-assignment', 'preserve-caught-error', 'no-unreachable', 'no-unreachable-loop', 'no-fallthrough', 'eqeqeq',
-  'placeholder', 'test-without-assert', 'ipc-missing', 'event-unsent', 'unlisted', 'unresolved']);
+  'placeholder', 'test-without-assert', 'keyboard-unreachable', 'focus-not-visible', 'color-contrast', 'broken', 'ipc-missing', 'event-unsent', 'unlisted', 'unresolved']);
 const finding = (check, rule, file, line, message, extra = {}) =>
   ({ check, rule, file, line: line || 1, message, severity: MEDIUM.has(rule) ? 'medium' : 'low', ...extra });
 
@@ -266,6 +266,111 @@ function mutation(mutate) {
   return { findings: out, killed, total };
 }
 
+// ---- ui: every screen in both themes, drawn from the base branch and from the change on the same machine ----
+
+function screens(dir, out, ref) {
+  const user = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-ui-'));
+  const electron = [path.join(root, 'node_modules', 'electron', 'cli.js'), '.', '--no-sandbox'];
+  const cmd = process.platform === 'linux' ? ['xvfb-run', '-a', '-s', '-screen 0 1400x1300x24', process.execPath, ...electron] : [process.execPath, ...electron];
+  spawnSync(cmd[0], cmd.slice(1), { cwd: dir, timeout: 15 * 60000, stdio: 'ignore', env: { ...testEnv(), NOVADM_SELFTEST: 'tools/compare-ui.js',
+    NOVADM_USERDATA: user, NOVADM_COMPARE_OUT: out, NOVADM_COMPARE_AUDIT: '1', ...(ref ? { NOVADM_COMPARE_REF: ref } : {}) } });
+  fs.rmSync(user, { recursive: true, force: true });
+  const file = path.join(out, 'result.json');
+  if (!fs.existsSync(file)) throw new Error('the app wrote no screens');
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
+// Unchanged code redraws up to one pixel of an icon's edge differently.
+const looksChanged = (r) => r.diff > 3;
+
+/** Findings from compare-ui.js results; `before` (the base branch's) takes out what was already there. */
+function uiFindings(now, before) {
+  const broken = new Set((before || []).filter((r) => r.error).map((r) => r.screen));
+  // A place without what only says its position (the third row, tab 7): a problem that moved is not a new one.
+  const place = (w) => w.replace(/:nth-child\(\d+\)/g, '').replace(/\[data-id="[^"]*"\]/g, '');
+  /** key -> { problem, on: screens, most: how many of it on one screen }. */
+  const collect = (rows) => {
+    const by = new Map();
+    for (const r of rows) {
+      const here = new Map();
+      for (const p of r.problems || []) {
+        const key = `${p.rule}|${p.file}|${place(p.where)}`;
+        here.set(key, (here.get(key) || 0) + 1);
+        if (!by.has(key)) by.set(key, { ...p, on: new Set(), most: 0 });
+        by.get(key).on.add(r.screen.replace(/^(light|dark)-/, ''));
+      }
+      for (const [key, n] of here) by.get(key).most = Math.max(by.get(key).most, n);
+    }
+    return by;
+  };
+  const old = collect(before || []);
+  const out = [...collect(now.filter((r) => !broken.has(r.screen)))].filter(([k, p]) => p.most > (old.get(k)?.most || 0))
+    .map(([, p]) => finding('accessibility', p.rule, p.file, 1, `\`${p.where}\`${p.most > 1 ? ` and ${p.most - 1} more like it` : ''}: ${p.message} (screens: ${[...p.on].slice(0, 6).join(', ')}${p.on.size > 6 ? ', …' : ''})`));
+  for (const r of now) if (r.error && !broken.has(r.screen)) out.push(finding('screens', 'broken', 'tools/compare-screens.js', 1, `Screen ${r.screen || ''} did not open: ${r.error.split('\n')[0]}`));
+  const changed = now.filter(looksChanged);
+  if (changed.length) out.push(finding('screens', 'changed', 'src/ui/theme.css', 1, `${changed.length} picture(s) look different: ${changed.map((r) => `${r.screen} (${r.percent || '<0.01'} %)`).join(', ')}. Meant? The run's "screens" file shows before, after and the difference.`));
+  return out;
+}
+
+/** { findings, text, whole }; whole: every screen opened, so what wasn't found is gone. */
+function ui(base, out) {
+  const now = path.join(out, 'after');
+  for (const d of ['before', 'after']) fs.rmSync(path.join(out, d), { recursive: true, force: true }); // never an earlier run's result
+  if (!base) {
+    const rows = screens(root, now);
+    return { findings: uiFindings(rows), text: `${rows.length} screens.`, whole: !rows.some((r) => r.error) };
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-base-'));
+  const old = path.join(dir, 'app');
+  git('worktree', 'add', '--detach', old, git('merge-base', base, 'HEAD').trim());
+  try {
+    fs.symlinkSync(path.join(root, 'node_modules'), path.join(old, 'node_modules'), 'junction');
+    fs.cpSync(path.join(root, 'tools'), path.join(old, 'tools'), { recursive: true }); // the same checks on both
+    execFileSync(process.execPath, ['tools/build-ui-preload.js'], { cwd: old, stdio: 'ignore' });
+    const before = screens(old, path.join(out, 'before'));
+    const after = screens(root, now, path.join(out, 'before'));
+    // Only the pictures of what changed are worth keeping.
+    for (const r of after) if (!looksChanged(r)) fs.rmSync(path.join(now, `${r.screen}-diff.png`), { force: true });
+    const compared = after.filter((r) => r.diff !== undefined);
+    const missed = after.filter((r) => r.diff === undefined).map((r) => r.screen || 'all');
+    return { findings: uiFindings(after, before), text: `${compared.length} pictures compared, ${compared.filter(looksChanged).length} different.${missed.length ? ` Not compared (did not open before or after): ${missed.join(', ')}.` : ''}` };
+  } finally {
+    git('worktree', 'remove', '--force', old);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ---- text: wording of the UI and of the newest changelog section ----
+
+const WORDING = [
+  [/\b(seamless(ly)?|effortless(ly)?|leverag(e|es|ing)|utili[sz](e|es|ing)|robust|cutting-edge|state-of-the-art|game-?changer|supercharge|unleash|elevate your|dive into|delve)\b/i, 'Say it plainly: this word tells the user nothing.'],
+  [/\b(please note|it is important to note|in order to|at this point in time)\b/i, 'Leave this phrase out: the sentence says the same without it.'],
+  [/\b\d{1,2}(:\d\d)? ?(AM|PM|a\.m\.|p\.m\.)(?![a-z])/, 'NovaDM shows 24-hour times.'],
+  [/\b(oops|whoops|uh-oh)\b/i, 'Say what went wrong and what to do.'],
+];
+
+/** Wording findings in [file, content] pairs; in scripts only quoted text counts. */
+function wording(files) {
+  const out = [];
+  const blank = (c) => c.replace(/[^\n]/g, ' ');
+  for (const [file, body] of files) {
+    (file.endsWith('.html') ? body.replace(/<!--[\s\S]*?-->/g, blank) : body).split('\n').forEach((line, i) => {
+      const said = file.endsWith('.js') ? (line.replace(/\/\/ .*$/, '').match(/'(\\.|[^'\\])*'|"(\\.|[^"\\])*"|`(\\.|[^`\\])*`/g) || []).join(' ') : line;
+      for (const [re, why] of WORDING) { const m = re.exec(said); if (m) out.push(finding('wording', 'plain-words', file, i + 1, `"${m[0]}": ${why}`)); }
+    });
+  }
+  return out;
+}
+
+function text() {
+  const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+  const files = git('ls-files', '--', 'src/ui/*.html', 'src/ui/*.js', 'src/main/*.js').split('\n').filter(Boolean).map((f) => [f, read(f)]);
+  // The changelog up to the second released version: older entries stay as they were published.
+  const log = read('CHANGELOG.md').split('\n');
+  const second = log.map((l, i) => [l, i]).filter(([l]) => /^## \[\d/.test(l))[1]?.[1];
+  return wording([...files, ['CHANGELOG.md', log.slice(0, second).join('\n')]]);
+}
+
 function report(shown, title, extra, out, meta = {}) {
   for (const f of shown) console.log(annotation(f));
   const text = summary(shown, title) + (extra ? `\n${extra}\n` : '');
@@ -279,6 +384,7 @@ const USAGE = `usage: node tools/qc.js code [--base <ref>] [--out file]
        node tools/qc.js failfirst --base <ref>                 a fix's new tests fail on the old code
        node tools/qc.js repeat --base <ref>                    new and changed tests pass ten times in a row
        node tools/qc.js mutation (--base <ref> | --files <file[:from-to],...>) [--out file]
+       node tools/qc.js ui [--base <ref>] [--out file] [--pictures folder]   screens, accessibility, wording
        node tools/qc.js shards                                 the weekly mutation jobs, as JSON`;
 
 async function main() {
@@ -307,6 +413,10 @@ async function main() {
   } else if (cmd === 'repeat' && base) {
     const r = repeat(base);
     report(r.findings, 'New and changed tests, run ten times', r.text);
+  } else if (cmd === 'ui') {
+    const r = ui(base, path.resolve(arg('--pictures') || path.join(os.tmpdir(), 'novadm-screens')));
+    const words = text().filter((f) => !base || touches(f, changed));
+    report([...r.findings, ...words], base ? 'Screens and wording this change alters' : 'Accessibility and wording of the UI', r.text, out, { group: 'ui', checks: [...(r.whole ? ['accessibility'] : []), 'screens', 'wording'] }); // a screen that didn't open hides its problems
   } else if (cmd === 'shards') {
     console.log(JSON.stringify(shards()));
   } else if (cmd === 'mutation' && (base || arg('--files'))) {
@@ -327,4 +437,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e.message); process.exit(1); });
 
-module.exports = { changedLines, touches, annotation, parseLcov, coverageFindings, ranges, failFirst, repeat, shards };
+module.exports = { changedLines, touches, annotation, parseLcov, coverageFindings, ranges, failFirst, shards, uiFindings, wording };
