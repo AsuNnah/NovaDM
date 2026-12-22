@@ -53,3 +53,36 @@ test('blocking and allowing a site take it off the other list; both can be undon
   g.blockSite(page, true); g.blockSite(page, true);
   assert.deepEqual(g.data.popupBlock, ['shop.example'], 'no duplicates');
 });
+
+test('every row of the table at the top of popup.js, for all three modes and both lists', () => {
+  const { PopupGuard } = require('../src/main/popup');
+  const page = 'https://www.site.example/a'; const own = 'https://site.example/b'; const other = 'https://other.example/';
+  const rows = [ // request, ask, block, allow, site always blocked
+    [{ url: other, isAd: true, click: { mods: true } }, 'block', 'block', 'open', 'block'], // "allow" is the user's word for everything
+    [{ url: 'about:blank', click: { mods: true } }, 'block', 'block', 'open', 'block'],
+    [{ url: undefined, click: null }, 'block', 'block', 'open', 'block'],
+    [{ url: own, click: { mods: false } }, 'open', 'open', 'open', 'open'],
+    [{ url: other, click: { mods: true } }, 'open', 'open', 'open', 'open'],
+    [{ url: other, click: { mods: false } }, 'ask', 'ask', 'open', 'block'],
+    [{ url: other, click: null }, 'ask', 'block', 'open', 'block'],
+    [{ url: own, click: null }, 'ask', 'block', 'open', 'block'],
+  ];
+  const guard = (data) => new PopupGuard({ get: (k) => data[k], set: (p) => Object.assign(data, p) });
+  for (const [r, ...want] of rows) {
+    const got = ['ask', 'block', 'allow'].map((popupMode) => guard({ popupMode }).decideRequest({ pageUrl: page, ...r }));
+    got.push(guard({ popupBlock: ['site.example'] }).decideRequest({ pageUrl: page, ...r }));
+    assert.deepStrictEqual(got, want, JSON.stringify(r));
+    assert.equal(guard({ popupMode: 'block', popupAllow: ['site.example'] }).decideRequest({ pageUrl: page, ...r }), 'open', 'always allowed: ' + JSON.stringify(r));
+    assert.equal(guard({}).decideRequest({ pageUrl: page, ...r }), want[0], 'ask is the default');
+  }
+});
+
+test('a site is on one list at a time, and taking it off one doesn\'t put it on the other', () => {
+  const { PopupGuard } = require('../src/main/popup');
+  const data = { popupBlock: ['a.example', 'b.example'] }; const g = new PopupGuard({ get: (k) => data[k], set: (p) => Object.assign(data, p) });
+  g.allowSite('https://www.a.example/x'); assert.deepStrictEqual(data, { popupAllow: ['a.example'], popupBlock: ['b.example'] });
+  g.blockSite('https://a.example/'); assert.deepStrictEqual(data, { popupAllow: [], popupBlock: ['b.example', 'a.example'] });
+  g.blockSite('https://a.example/', false); assert.deepStrictEqual(data, { popupAllow: [], popupBlock: ['b.example'] });
+  g.allowSite('not an address'); g.blockSite(''); assert.deepStrictEqual(data, { popupAllow: [], popupBlock: ['b.example'] });
+  assert.deepStrictEqual([g.siteAllowed(''), g.siteBlocked(undefined), g.siteBlocked('https://x.b.example/')], [false, false, true]);
+});

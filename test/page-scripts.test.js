@@ -15,8 +15,8 @@ function script(names, ...p) {
   return vm.compileFunction(fs.readFileSync(f, 'utf8'), names, { filename: pathToFileURL(f).href });
 }
 
-/** A page: run `file` in it as a preload. opts: { url, frame, ipc: { channel: answer }, page: globals of the page } */
-function load(name, { url = 'https://site.example/a', frame = false, ipc = {}, page = {} } = {}) {
+/** A page: run `file` in it as a preload. opts: { url, frame, ipc: { channel: answer }, page: globals of the page, system, find: { selector: [elements] } } */
+function load(name, { url = 'https://site.example/a', frame = false, ipc = {}, page = {}, system = 'win32', find = {} } = {}) {
   const u = new URL(url);
   const sent = []; const asked = []; const listeners = {}; const exposed = {};
   const world = vm.createContext({ ...page }); // the page's own JavaScript world
@@ -29,11 +29,11 @@ function load(name, { url = 'https://site.example/a', frame = false, ipc = {}, p
     executeInMainWorld: ({ func, args = [] }) => vm.runInContext(`(${func})`, world)(...args),
     exposeInMainWorld: (k, v) => { exposed[k] = v; },
   } };
-  const document = { readyState: 'loading', title: 'T', scripts: page.scripts || [], body: null, documentElement: null, querySelector: () => null, querySelectorAll: () => [], addEventListener: (n, f) => { listeners[n] = f; } };
+  const document = { readyState: 'loading', title: 'T', scripts: page.scripts || [], body: null, documentElement: { hasAttribute: (a) => a === find.html }, head: { appendChild() {} }, createElement: () => ({ remove() {} }), querySelector: (q) => (find[q] || [])[0] || null, querySelectorAll: (q) => find[q] || [], addEventListener: (n, f) => { listeners[n] = f; } };
   const window = { addEventListener: (n, f) => { listeners[n] = f; } }; window.top = frame ? {} : window;
   script(['require', 'window', 'document', 'location', 'MutationObserver', 'setInterval', 'setTimeout', 'process'], 'main', name)(
-    () => electron, window, document, { href: u.href, protocol: u.protocol, host: u.host, hostname: u.hostname, pathname: u.pathname, search: u.search }, class { observe() {} }, () => 0, setTimeout, { platform: 'win32' });
-  return { sent, asked, listeners, exposed, world, ipcRenderer };
+    () => electron, window, document, { href: u.href, protocol: u.protocol, host: u.host, hostname: u.hostname, pathname: u.pathname, search: u.search }, class { observe() {} }, () => 0, (f) => f(), { platform: system });
+  return { sent, asked, listeners, exposed, world, window, ipcRenderer };
 }
 
 test('REQ-316: the page and every embedded frame ask for their ad-block scripts and run them in the page\'s world', () => {
@@ -71,6 +71,38 @@ test('a player\'s own script is read in frames too, up to 1 MB', () => {
   const p = load('detect-preload.js', { frame: true, page: { scripts: [s('file:"a.m3u8"'), s('unrelated'), { src: 'x.js', textContent: '' }, s('.m3u8'.padEnd(600 * 1024)), s(big), s(big), s(big)] } });
   p.listeners.DOMContentLoaded();
   assert.deepStrictEqual(p.sent.map(([ch, m]) => [ch, m.base, m.texts.length]), [['novadm:player-scripts', 'https://site.example/a', 3]]);
+});
+
+test('Linux: a passkey request ends at once, so the site offers the password; other sign-ins work', async () => {
+  const page = () => ({ window: { PublicKeyCredential: { isConditionalMediationAvailable: async () => true } }, navigator: { credentials: { get: async () => 'password', create: async () => 'made' } }, DOMException });
+  const linux = page(); load('detect-preload.js', { system: 'linux', page: linux });
+  await assert.rejects(linux.navigator.credentials.get({ publicKey: {} }), { name: 'NotAllowedError' }); await assert.rejects(linux.navigator.credentials.create({ publicKey: {} }), { name: 'NotAllowedError' });
+  assert.deepStrictEqual([await linux.navigator.credentials.get({ password: true }), await linux.navigator.credentials.create(), await linux.window.PublicKeyCredential.isConditionalMediationAvailable()], ['password', 'made', false]);
+  const windows = page(); load('detect-preload.js', { page: windows }); assert.equal(await windows.navigator.credentials.get({ publicKey: {} }), 'password', 'Windows has its own dialog');
+});
+
+test('a loaded page reports its title and picture, its media and files, its real address (AMP) and whether it is an article', () => {
+  const attr = (o) => ({ ...o, getAttribute: (k) => o[k], textContent: o.text || '' });
+  const para = (n, more) => ({ className: '', id: '', offsetHeight: 10, textContent: 'x'.repeat(n), ...more });
+  const find = {
+    html: 'amp', 'link[rel="canonical"][href]': [attr({ href: '/real#top' })], 'meta[name="twitter:image"]': [attr({ content: '/pic.jpg' })],
+    'video, audio': [{ tagName: 'VIDEO', src: 'blob:https://site.example/1', querySelectorAll: () => [{ src: 'https://cdn.example/v.mp4', type: 'video/mp4' }, { src: 'https://cdn.example/a.m4a', type: 'audio/mp4' }] }, { tagName: 'AUDIO', src: 'https://cdn.example/s', querySelectorAll: () => [] }],
+    'a[href]': [attr({ href: 'https://site.example/x.m3u8?a', text: ' Live ' }), attr({ href: 'https://site.example/doc.PDF' }), attr({ href: 'https://site.example/page' }), attr({ href: 'file:///c.mp4' })],
+    'p, pre, article': [para(540), para(100), para(9000, { className: 'comment' }), para(9000, { offsetHeight: 0 })],
+  };
+  const run = (f) => { const p = load('detect-preload.js', { find: f }); p.listeners.DOMContentLoaded(); p.listeners.load(); return Object.fromEntries(p.sent); };
+  const got = run(find);
+  assert.deepStrictEqual(got['novadm:page-meta'], { url: 'https://site.example/a', title: 'T', thumbnail: 'https://site.example/pic.jpg' });
+  assert.deepStrictEqual(got['novadm:dom-media'].map((m) => [m.url.split('/').pop(), m.kind, m.name]), [['v.mp4', 'video', ''], ['a.m4a', 'audio', ''], ['s', 'audio', ''], ['x.m3u8?a', 'media', 'Live'], ['doc.PDF', 'file', '']]);
+  assert.deepStrictEqual(got['novadm:amp'], { canonical: 'https://site.example/real#top', from: 'https://site.example/a' });
+  assert.equal(got['novadm:readable'].ok, false, 'one paragraph, hidden text and comments are no article');
+  const plain = run({ 'p, pre, article': [para(540), para(140 + 21)], 'link[rel="canonical"][href]': [attr({ href: '/real' })] });
+  assert.deepStrictEqual([plain['novadm:readable'].ok, plain['novadm:amp'], plain['novadm:dom-media']], [true, undefined, undefined]);
+});
+
+test('only the page itself can report protected video, not a frame in it', () => {
+  const p = load('detect-preload.js'); p.listeners.message({ source: {}, data: { __novadmEme: 1, keySystem: 'x' } }); assert.deepStrictEqual(p.sent, []);
+  p.listeners.message({ source: p.window, data: { __novadmEme: 1, keySystem: 'com.widevine.alpha' } }); assert.deepStrictEqual(p.sent, [['novadm:eme', { keySystem: 'com.widevine.alpha' }]]);
 });
 
 // ---- shield-preload.js ----
