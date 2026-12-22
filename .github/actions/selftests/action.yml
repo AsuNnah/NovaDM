@@ -1,0 +1,27 @@
+name: In-app tests
+description: Every tools/selftest-*.js inside the real app; the report is kept as "selftest-<system>"
+runs:
+  using: composite
+  steps:
+    # One at a time: the tests share one screen, and Windows pauses a covered window and focuses only one.
+    - if: runner.os == 'Windows'
+      shell: bash
+      run: node tools/run-selftests.js --jobs 1 --out selftest-report
+      env:
+        MONKEY_SECONDS: 90 # selftest-monkey.js: random clicks, another seed every time
+    # With an unlocked keyring, as on a user's PC: saved passwords and sign-ins are encrypted with its key.
+    - if: runner.os == 'Linux'
+      shell: bash
+      run: dbus-run-session -- bash -c 'printf ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null && node tools/run-selftests.js --jobs 2 --out selftest-report'
+      env:
+        XDG_CURRENT_DESKTOP: GNOME
+        MONKEY_SECONDS: 90
+    - if: always()
+      shell: bash
+      run: cat selftest-report/summary.md >> "$GITHUB_STEP_SUMMARY"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: always()
+      with:
+        name: selftest-${{ runner.os }}
+        path: selftest-report
+        retention-days: 35 # tools/qc-trends.js looks back 30 nights

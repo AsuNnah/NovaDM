@@ -59,7 +59,7 @@ const GROUP = {
   downloads: { label: 'qc:downloads', name: 'download checks', run: 'node tools/qc-downloads.js' },
   hostile: { label: 'qc:hostile', name: 'hostile-input checks', run: 'node tools/qc-fuzz.js' },
   speed: { label: 'qc:speed', name: 'nightly trends', run: 'node tools/qc-trends.js measure --old <last tag>' },
-  release: { label: 'qc:release', name: 'release checks', run: 'node tools/check-package.js <app.asar>` (the install test needs GitHub Actions: workflow `qc-release.yml' },
+  release: { label: 'qc:release', name: 'release checks', run: 'node tools/check-package.js <app.asar>` (the install test needs GitHub Actions: job "Install, update, remove"' },
   ui: { label: 'qc:ui', name: 'UI checks', run: 'node tools/qc.js ui' },
   code: { label: 'qc:code', name: 'code checks', run: 'node tools/qc.js code' },
   tests: { label: 'qc:tests', name: 'test checks', run: 'node tools/qc.js tests (coverage) or node tools/qc.js mutation --files <file>' },

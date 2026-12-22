@@ -1,6 +1,5 @@
 'use strict';
-// Marks a poisoned change leaves, looked for in what a pull request adds. The workflow and this file come from the base
-// branch (qc-supply.yml) and the pull request is only read as git data, so it can't switch off the scan that judges it.
+// Marks a poisoned change leaves, looked for in what a pull request adds; the diff is read as text, nothing of it runs.
 //   node tools/check-supply.js --base <ref> --head <ref>
 const { execFileSync } = require('child_process');
 

@@ -5,7 +5,7 @@
 # latest tag, or CHANGELOG.md has no section for it. The free security scanners are not part of
 # this gate: only the required checks are (tests, dependency audit, privacy check, CodeQL, build checks).
 # Run by hand (Actions → Auto release → Run workflow) it does a dry run by default: everything except
-# the tag and the release. The tag-triggered release.yml still makes a draft for a hand-made tag.
+# the tag and the release.
 name: Auto release
 
 on:
