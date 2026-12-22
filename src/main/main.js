@@ -664,6 +664,7 @@ function createSiteExtSandbox() {
   const closed = wc.session.setProxy({ mode: 'fixed_servers', proxyRules: 'http://127.0.0.1:1', proxyBypassRules: '<-loopback>' });
   const box = {
     webContents: wc, onResult: null,
+    view, // held here: a view nothing refers to is cleaned up with its page, in the middle of a run
     run(job) { closed.then(() => wc.loadURL(appScheme.uiUrl('siteext-host.html'))).then(() => wc.send('siteext:run', job)).catch((e) => box.onResult && box.onResult({ error: e.message })); },
     destroy() { siteExtSandboxes.delete(wc.id); try { wc.close(); } catch {} },
   };

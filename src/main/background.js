@@ -61,7 +61,7 @@ class Background {
     win.hide();
     if (!this.toldAboutTray) {
       this.toldAboutTray = true;
-      this.notify({ state: 'wait', title: 'NovaDM is still downloading', body: 'It keeps running by the clock. Right-click its icon to quit.', silent: true, onClick: () => this.showWindow() });
+      this.notify({ state: 'wait', title: this.downloads.activeSummary().active ? 'NovaDM is still downloading' : 'NovaDM is still open', body: 'It keeps running by the clock. Right-click its icon to quit.', silent: true, onClick: () => this.showWindow() });
     }
   }
 

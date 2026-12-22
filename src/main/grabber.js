@@ -34,7 +34,7 @@ const SCAN_SCRIPT = (autoScroll) => `
   const bestFromSrcset = (ss) => {
     if (!ss) return '';
     let best = '', bestScore = -1;
-    for (const part of ss.split(/,\\s+(?=[^\\s])/)) {
+    for (const part of ss.split(/,\\s+(?=[^\\s])|(?<=\\s[\\d.]+[wx]),/)) {
       const [u, d] = part.trim().split(/\\s+/);
       const m = /^(\\d+(?:\\.\\d+)?)([wx])$/.exec(d || '1x');
       const score = m ? Number(m[1]) * (m[2] === 'x' ? 1000 : 1) : 0;

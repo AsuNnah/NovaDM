@@ -1,0 +1,147 @@
+'use strict';
+// The scripts NovaDM runs inside pages (detect-preload.js, shield-preload.js, siteext-preload.js with siteext-host.js),
+// loaded here into a small made-up page. The in-app tests (framescripts, siteext, earlyjs) try them in a real one.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const { pathToFileURL } = require('url');
+const { EventEmitter } = require('events');
+
+/** A browser script as a function of the globals it uses; named as its file, so test coverage counts it. */
+function script(names, ...p) {
+  const f = path.join(__dirname, '..', 'src', ...p);
+  return vm.compileFunction(fs.readFileSync(f, 'utf8'), names, { filename: pathToFileURL(f).href });
+}
+
+/** A page: run `file` in it as a preload. opts: { url, frame, ipc: { channel: answer }, page: globals of the page } */
+function load(name, { url = 'https://site.example/a', frame = false, ipc = {}, page = {} } = {}) {
+  const u = new URL(url);
+  const sent = []; const asked = []; const listeners = {}; const exposed = {};
+  const world = vm.createContext({ ...page }); // the page's own JavaScript world
+  const ipcRenderer = Object.assign(new EventEmitter(), {
+    sendSync: (ch, arg) => { asked.push([ch, arg]); if (ipc[ch] instanceof Error) throw ipc[ch]; return ipc[ch]; },
+    send: (ch, m) => sent.push(m && m.ch ? [m.ch, m.payload] : [ch, m]),
+    invoke: async (ch, ...a) => { asked.push([ch, ...a]); if (ipc[ch] instanceof Error) throw ipc[ch]; return ipc[ch]; },
+  });
+  const electron = { ipcRenderer, contextBridge: {
+    executeInMainWorld: ({ func, args = [] }) => vm.runInContext(`(${func})`, world)(...args),
+    exposeInMainWorld: (k, v) => { exposed[k] = v; },
+  } };
+  const document = { readyState: 'loading', title: 'T', scripts: page.scripts || [], body: null, documentElement: null, querySelector: () => null, querySelectorAll: () => [], addEventListener: (n, f) => { listeners[n] = f; } };
+  const window = { addEventListener: (n, f) => { listeners[n] = f; } }; window.top = frame ? {} : window;
+  script(['require', 'window', 'document', 'location', 'MutationObserver', 'setInterval', 'setTimeout', 'process'], 'main', name)(
+    () => electron, window, document, { href: u.href, protocol: u.protocol, host: u.host, hostname: u.hostname, pathname: u.pathname, search: u.search }, class { observe() {} }, () => 0, setTimeout, { platform: 'win32' });
+  return { sent, asked, listeners, exposed, world, ipcRenderer };
+}
+
+test('REQ-316: the page and every embedded frame ask for their ad-block scripts and run them in the page\'s world', () => {
+  const ipc = { 'novadm:adblock-scripts': ['var first = 1; globalThis.ran = 1;', 'throw new Error("one bad rule")', 'globalThis.ran += 1;'] };
+  for (const frame of [false, true]) {
+    const p = load('detect-preload.js', { url: 'https://player.example/e/1', frame, ipc });
+    assert.deepStrictEqual(p.asked, [['novadm:adblock-scripts', 'https://player.example/e/1']]);
+    assert.equal(p.world.ran, 2, 'a rule that fails doesn\'t stop the next');
+    assert.equal(p.world.first, undefined, 'nothing extra is left for the page to see');
+  }
+  assert.deepStrictEqual(load('detect-preload.js', { url: 'app://ui/newtab.html', ipc }).asked, [], 'not on NovaDM\'s own pages');
+  assert.doesNotThrow(() => load('detect-preload.js', { ipc: { 'novadm:adblock-scripts': new Error('no answer') } }));
+});
+
+test('only NovaDM\'s own top page gets the bridge to the settings', () => {
+  assert.ok(load('detect-preload.js', { url: 'app://ui/settings.html' }).exposed.novadmInternal);
+  for (const o of [{ url: 'https://ui/settings.html' }, { url: 'app://ui/settings.html', frame: true }, { url: 'app://other/settings.html' }, { url: 'app://ui/x/settings.html' }]) {
+    assert.deepStrictEqual(Object.keys(load('detect-preload.js', o).exposed), [], JSON.stringify(o));
+  }
+});
+
+test('only real clicks on web links count for the pop-up guard; Alt+click downloads', () => {
+  const p = load('detect-preload.js');
+  const click = (o, href = 'https://b.example/x') => { let stopped = false; p.sent.length = 0; p.listeners.click({ type: 'click', isTrusted: true, button: 0, target: { closest: () => (href ? { href } : null) }, preventDefault() { stopped = true; }, stopPropagation() {}, ...o }); return [...p.sent.map(([ch, m]) => [ch, m.href, m.mods]), stopped]; };
+  assert.deepStrictEqual(click({}), [['novadm:link-click', 'https://b.example/x', false], false]);
+  assert.deepStrictEqual(click({ ctrlKey: true }), [['novadm:link-click', 'https://b.example/x', true], false]);
+  assert.deepStrictEqual(click({ altKey: true }), [['novadm:download-link', 'https://b.example/x', undefined], true]);
+  for (const none of [click({ isTrusted: false }), click({}, null), click({}, 'javascript:void 0')]) assert.deepStrictEqual(none, [false]);
+  assert.equal(load('detect-preload.js', { frame: true }).listeners.click, undefined);
+});
+
+test('a player\'s own script is read in frames too, up to 1 MB', () => {
+  const s = (t) => ({ src: '', textContent: t });
+  const big = 'x.m3u8'.padEnd(499 * 1024, ' ');
+  const p = load('detect-preload.js', { frame: true, page: { scripts: [s('file:"a.m3u8"'), s('unrelated'), { src: 'x.js', textContent: '' }, s('.m3u8'.padEnd(600 * 1024)), s(big), s(big), s(big)] } });
+  p.listeners.DOMContentLoaded();
+  assert.deepStrictEqual(p.sent.map(([ch, m]) => [ch, m.base, m.texts.length]), [['novadm:player-scripts', 'https://site.example/a', 3]]);
+});
+
+// ---- shield-preload.js ----
+function shield(cfg, url) {
+  class Navigator { get hardwareConcurrency() { return 40; } getBattery() {} get usb() { return {}; } }
+  class Screen { get width() { return 1234; } }
+  class CanvasRenderingContext2D { getImageData(_x, _y, w, h) { return { data: new Uint8ClampedArray(w * h * 4).fill(9) }; } putImageData(d) { this.put = d.data; } }
+  class HTMLCanvasElement { constructor() { this.width = 64; this.height = 4; this.ctx = new CanvasRenderingContext2D(); } getContext(t) { return t === '2d' ? this.ctx : { type: t }; } toDataURL() { return this.ctx.put ? 'changed' : 'exact'; } toBlob() {} }
+  class AudioBuffer { getChannelData() { return new Float32Array(300).fill(0.5); } }
+  class HTMLMediaElement { play() { return 'playing'; } }
+  const events = {}; const seen = [];
+  const page = { Navigator, Screen, CanvasRenderingContext2D, HTMLCanvasElement, AudioBuffer, HTMLMediaElement, Uint8ClampedArray, Float32Array, DOMException, setTimeout: () => 0,
+    ImageData: class { constructor(w, h) { this.data = new Uint8ClampedArray(w * h * 4); } }, document: { createElement: () => new HTMLCanvasElement() }, addEventListener: (n, f) => { events[n] = f; }, MutationObserver: class { constructor(f) { seen.push(f); } observe() {} } };
+  load('shield-preload.js', { url, ipc: { 'novadm:shield-config': cfg }, page });
+  return { nav: new Navigator(), screen: new Screen(), canvas: new HTMLCanvasElement(), ctx: new CanvasRenderingContext2D(), audio: new AudioBuffer(), media: new HTMLMediaElement(), events, seen };
+}
+const pixels = (s) => [...s.ctx.getImageData(0, 0, 64, 4).data];
+
+test('Guard, fingerprinting on: read-outs differ a little per site and stay the same within one', () => {
+  const a = shield({ fingerprinting: 'standard', seed: 12345 }); const same = shield({ fingerprinting: 'standard', seed: 12345 }); const other = shield({ fingerprinting: 'standard', seed: 777 });
+  const changed = pixels(a).filter((v) => v !== 9).length;
+  assert.ok(changed > 0 && changed < 20, `${changed} of 1024 values`);
+  assert.deepStrictEqual(pixels(a), pixels(same)); assert.notDeepStrictEqual(pixels(a), pixels(other));
+  assert.equal(a.canvas.toDataURL(), 'changed'); assert.ok(a.canvas.ctx.put.some((v) => v !== 9));
+  assert.ok(a.audio.getChannelData(0).some((v) => v !== 0.5));
+  assert.equal(a.nav.hardwareConcurrency, 40, 'the rest is left alone: sites would notice');
+});
+
+test('Guard, Strict: the same blank answers for everyone', () => {
+  const s = shield({ fingerprinting: 'strict', seed: 1 });
+  assert.deepStrictEqual([s.nav.hardwareConcurrency, s.screen.width, s.nav.usb, s.nav.getBattery], [4, 1920, undefined, undefined]);
+  assert.ok(pixels(s).every((v) => v === 0) && s.audio.getChannelData(0).every((v) => v === 0));
+  assert.equal(s.canvas.getContext('webgl2'), null); assert.ok(s.canvas.getContext('2d'));
+});
+
+test('Guard, off or on a captcha: nothing is changed', () => {
+  for (const s of [shield({ fingerprinting: 'off', seed: 1 }), shield(null), shield({ fingerprinting: 'strict', seed: 1 }, 'https://challenges.cloudflare.com/x'), shield({ fingerprinting: 'strict', seed: 1 }, 'https://www.google.com/recaptcha/api2')]) {
+    assert.deepStrictEqual([s.nav.hardwareConcurrency, pixels(s).every((v) => v === 9)], [40, true]);
+  }
+  assert.equal(shield({ fingerprinting: 'strict', seed: 1 }, 'https://www.google.com/search').nav.hardwareConcurrency, 4, 'the rest of that site is not a captcha');
+});
+
+test('click to play: sound and video start after a real click only', async () => {
+  const s = shield({ fingerprinting: 'off', clickToPlay: true });
+  await assert.rejects(s.media.play(), { name: 'NotAllowedError' });
+  s.events.pointerdown({ isTrusted: false }); await assert.rejects(s.media.play());
+  const added = Object.assign(Object.create(Object.getPrototypeOf(s.media)), { autoplay: true }); s.seen[0]([{ addedNodes: [added, { nodeType: 3 }] }]); assert.deepStrictEqual([added.autoplay, added.preload], [false, 'none']);
+  s.events.pointerdown({ isTrusted: true }); assert.equal(s.media.play(), 'playing');
+});
+
+// ---- siteext-preload.js with siteext-host.js ----
+/** Run an extension's code for a page; resolves with what it reported. */
+async function extension(code, answer) {
+  const p = load('siteext-preload.js', { ipc: { 'siteext:fetch': answer } });
+  script(['window'], 'ui', 'siteext-host.js')({ __novadmHost: p.exposed.__novadmHost });
+  assert.deepStrictEqual(p.sent, [], 'nothing before it is asked');
+  p.ipcRenderer.emit('siteext:run', {}, { code, page: { url: 'https://a.example/7' } });
+  while (!p.sent.length) await new Promise((r) => setImmediate(r));
+  return { asked: p.asked, sent: p.sent };
+}
+
+test('a site extension: what it finds is reported, and it reads only through NovaDM', async () => {
+  const r = await extension("novadm.onResolve(async (page) => { const j = await novadm.fetchJson('https://a.example/api', { headers: { accept: 'x' } }); return [{ url: page.url + j.file, f: () => 1 }]; });", { status: 200, text: '{"file":"/v.mp4"}' });
+  assert.deepStrictEqual(r.sent, [['siteext:done', { items: [{ url: 'https://a.example/7/v.mp4' }] }]]);
+  assert.deepStrictEqual(r.asked, [['siteext:fetch', 'https://a.example/api', { headers: { accept: 'x' } }]]);
+});
+
+test('a site extension that fails says why', async () => {
+  for (const [code, answer, why] of [['let x =', '', /./], ['1', '', /did not call novadm.onResolve/], ["novadm.onResolve(() => novadm.fetchText('https://b.example/'))", new Error('may not read b.example'), /may not read/]]) {
+    const { sent } = await extension(code, answer);
+    assert.match(sent[0][1].error, why, code);
+  }
+  assert.deepStrictEqual((await extension('novadm.onResolve(() => null)')).sent[0][1], { items: [] }, 'nothing found is not an error');
+});

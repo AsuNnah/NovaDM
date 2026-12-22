@@ -64,6 +64,7 @@ class AddFlow {
   }
 
   showNext() {
+    if (this.current) return; // asked in the moment after an answer: that question is on the screen
     this.current = this.queue.shift() || null;
     if (!this.current) return;
     const req = this.current;
@@ -73,7 +74,7 @@ class AddFlow {
     if (req.kind === 'many') {
       this.sendUI('links-ask', {
         reqId: req.id, origin: req.origin, folder: this.downloads.settings.get('downloadDir'), queues: this.queueChoices(),
-        links: req.specs.map((s) => ({ url: s.url, name: s.name || util.filenameFromUrl(s.url) || s.url })),
+        links: req.specs.map((s) => { const url = s.url || s.playlistUrl || s.magnet; return { url, name: s.name || util.filenameFromUrl(url) || url }; }),
       });
       return;
     }

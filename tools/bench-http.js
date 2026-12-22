@@ -30,7 +30,7 @@ function body(size) {
 
 function server(sc) {
   const data = body(sc.size);
-  const st = { conns: 0, requests: 0, active: 0, sending: 0, bytes: 0 };
+  const st = { conns: 0, requests: 0, active: 0, sending: 0 };
   const srv = http.createServer((req, res) => {
     st.requests++;
     const n = st.requests;
@@ -48,7 +48,7 @@ function server(sc) {
     setTimeout(() => {
       res.writeHead(m ? 206 : 200, head);
       st.sending++; res.on('close', () => { st.sending--; }); // only connections sending share the line
-      if (!fixed && !sc.totalRate && drop === Infinity) { st.bytes += slice.length; return res.end(slice); }
+      if (!fixed && !sc.totalRate && drop === Infinity) return res.end(slice);
       const chunk = 64 * 1024;
       let at = 0;
       const step = () => {
@@ -56,7 +56,7 @@ function server(sc) {
         if (at >= drop) return res.destroy();
         if (at >= slice.length) return res.end();
         const piece = slice.subarray(at, at + chunk);
-        at += piece.length; st.bytes += piece.length;
+        at += piece.length;
         const ok = res.write(piece);
         const rate = sc.totalRate ? sc.totalRate / Math.max(1, st.sending) : fixed;
         const wait = rate ? (piece.length / rate) * 1000 : 0;
@@ -69,12 +69,14 @@ function server(sc) {
   return { srv, st };
 }
 
+let received = 0; // at the client's sockets: what a server hands to its socket includes what the client never reads
 function nodeOpen(url, { headers = {}, range, timeoutMs = 30000 } = {}) {
   return new Promise((resolve, reject) => {
     const h = { ...headers };
     if (range) h.range = range;
     const req = http.get(url, { headers: h, agent: false }, (res) => resolve({ req, res, finalUrl: url, status: res.statusCode, headers: res.headers, abort: () => req.destroy() }));
     req.on('error', reject);
+    req.on('close', () => { if (req.socket) received += req.socket.bytesRead; });
     req.setTimeout(timeoutMs, () => req.destroy(new Error('timeout')));
   });
 }
@@ -86,15 +88,17 @@ async function once(name, connections) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-bench-'));
   const savePath = path.join(dir, 'f.bin');
   const dl = new HttpDownload({ id: 'b', url: `http://127.0.0.1:${srv.address().port}/f.bin`, savePath, connections, openConn: nodeOpen });
+  received = 0;
   const t0 = process.hrtime.bigint();
   await new Promise((res, rej) => { dl.on('done', res); dl.on('error', rej); dl.start(); });
   const ms = Number(process.hrtime.bigint() - t0) / 1e6;
   const out = dl.savePath || savePath;
   const ok = fs.statSync(out).size === sc.size && fs.readFileSync(out).equals(body(sc.size));
   srv.closeAllConnections(); srv.close();
+  await new Promise((r) => setTimeout(r, 50)); // the last sockets close
   fs.rmSync(dir, { recursive: true, force: true });
   if (!ok) throw new Error(name + ': the file differs');
-  return { ms, conns: st.conns, requests: st.requests, extra: Math.max(0, st.bytes / sc.size - 1) }; // extra: fetched more than once
+  return { ms, conns: st.conns, requests: st.requests, extra: Math.max(0, received / sc.size - 1) }; // extra: fetched more than once
 }
 
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
