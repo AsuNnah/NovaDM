@@ -147,6 +147,7 @@ class Background {
     const { action } = this.countdown;
     this.cancelCountdown();
     if (!now) { this.setPanel(false); this.sendUI('close-panel', {}); }
+    if (!now && this.downloads.busy()) return; // a download began meanwhile: asked again when that is finished
     // One-shot: the next batch of downloads doesn't shut the computer down again.
     this.settings.set({ afterAllDone: 'nothing' });
     powerAction(action);

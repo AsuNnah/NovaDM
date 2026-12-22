@@ -36,7 +36,7 @@ function dlMenu(d, ctx) {
   if (done && d.scan !== 'threat') items.push(['file', 'Open', '', on('openFile')]);
   items.push(['folder', 'Show in folder', '', on('showInFolder')], ['info', 'Properties', 'Alt+Enter', () => ctx.properties(d)], '-', ['file', 'Copy download link', '', on('copyLink')]);
   if (d.pageUrl) items.push(['file', 'Copy page link', '', on('copyLink', { which: 'page' })], ['globe', 'Open download page', '', on('openPage')]);
-  if (!done && !d.native && !['convert', 'torrent'].includes(d.kind)) items.push(['retry', 'Refresh link, if it has expired…', '', () => ctx.refresh(d)]);
+  if (!done && !d.native && !['convert', 'torrent', 'merge'].includes(d.kind)) items.push(['retry', 'Refresh link, if it has expired…', '', () => ctx.refresh(d)]);
   items.push('-');
   if (!done && ctx.queues.length > 1) for (const q of ctx.queues) if (q.id !== (d.queue || 'main')) items.push(['queue', `Move to queue “${esc(q.name)}”`, '', on('setQueue', { queue: q.id })]);
   if (d.seeding) items.push(['close', 'Stop seeding', '', on('stopSeeding')]);
@@ -44,7 +44,8 @@ function dlMenu(d, ctx) {
   if (done && d.category === 'video') items.push(convert('Save sound only (.m4a)', 'audio'));
   if (done && ['video', 'music'].includes(d.category)) items.push(convert('Convert sound to MP3', 'mp3'));
   if (done && d.category === 'video') items.push(convert('Repair video', 'repair'));
-  items.push(['download', 'Download again', '', on('redownload')], '-');
+  if (d.kind !== 'convert') items.push(['download', 'Download again', '', on('redownload')]);
+  items.push('-');
   if (done) items.push(['close', 'Remove from list', '', on('remove')]);
   items.push(['trash', done ? 'Delete file…' : 'Cancel and delete', 'Del', () => ctx.remove([d]), 'red']);
   return items;

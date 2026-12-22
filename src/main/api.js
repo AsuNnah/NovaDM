@@ -16,6 +16,7 @@
 //                                                assistants can add and manage downloads (same key)
 const http = require('http');
 const crypto = require('crypto');
+const { fileURLToPath } = require('url');
 const { EventEmitter } = require('events');
 const { specFromUrl } = require('./add-flow');
 const { encryptPassword, decryptPassword } = require('./proxy');
@@ -252,14 +253,17 @@ function readJson(req) {
  * What NovaDM was started with (or what a second start passed on):
  *   NovaDM.exe --add <url> [--name <name>] [--start]   NovaDM.exe <url | magnet | file.torrent>
  *   novadm://add?url=<url>&name=<name>&referer=<page>
- * Returns [{ url | torrentFile, name, referer, start }]. novadm:// links never start by themselves.
+ * Returns [{ url | torrentFile, name, referer, start } | { page }] (page: open it in a tab). novadm:// links never start by themselves.
  */
-function parseLaunchArgs(argv) {
+function parseLaunchArgs(argv, platform = process.platform) {
   const out = [];
-  const args = argv.slice();
+  // A link from another app must not bring start arguments of its own (a quote in it could end the argument).
+  const linked = argv.some((a) => /^novadm:/i.test(a));
+  const args = argv.map((a) => { if (/^file:\/\/.*\.torrent$/i.test(a)) { try { return fileURLToPath(a); } catch {} } return a; });
   for (let i = 0; i < args.length; i++) {
     const a = String(args[i]);
     if (a === '--add' && args[i + 1]) {
+      if (linked) { i++; continue; }
       const item = { url: String(args[++i]), name: '', start: false };
       while (args[i + 1] && /^--(name|start)$/.test(args[i + 1])) {
         if (args[i + 1] === '--start') { item.start = true; i++; } else { item.name = String(args[i + 2] || ''); i += 2; }
@@ -271,6 +275,8 @@ function parseLaunchArgs(argv) {
         const url = u.searchParams.get('url') || '';
         if (/^(https?:\/\/|magnet:\?)/i.test(url)) out.push({ url, name: u.searchParams.get('name') || '', referer: u.searchParams.get('referer') || '', start: false });
       } catch {}
+    } else if (platform === 'linux' && /^(https?:\/\/|file:\/\/.*\.x?html?$)/i.test(a)) {
+      out.push({ page: a }); // the .deb is registered as a browser: a link in another app opens as a page
     } else if (/^magnet:\?/i.test(a) || /^https?:\/\//i.test(a)) {
       out.push({ url: a, name: '', start: false });
     } else if (/\.torrent$/i.test(a)) {

@@ -672,6 +672,7 @@ ipcMain.handle('siteext:fetch', (e, url, opts) => siteExt.fetchFor(e.sender.id, 
 // Links and files NovaDM was started with. novadm:// links always show the New download dialog.
 function handleLaunch(argv) {
   for (const item of parseLaunchArgs(argv.slice(1))) {
+    if (item.page) { browser.createTab({ url: item.page }); continue; }
     if (item.torrentFile) {
       try { addFlow.requestTorrentFile(fs.readFileSync(item.torrentFile), { origin: 'link' }); } catch (e) { notice({ state: 'fail', title: 'Could not open the torrent', body: e.message }); }
       continue;

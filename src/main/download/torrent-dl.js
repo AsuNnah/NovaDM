@@ -13,6 +13,7 @@ function insideDir(dir, p) {
   return !!r && r !== '..' && !r.startsWith('..' + path.sep) && !path.isAbsolute(r);
 }
 
+const MISSES = 5; // answers aria2 may miss in a row before the torrent counts as failed
 const KEYS = ['gid', 'status', 'totalLength', 'completedLength', 'uploadLength', 'downloadSpeed', 'uploadSpeed', 'connections', 'numSeeders', 'seeder', 'infoHash', 'followedBy', 'errorCode', 'errorMessage', 'bittorrent', 'dir', 'files'];
 
 class TorrentDownload extends EventEmitter {
@@ -41,7 +42,8 @@ class TorrentDownload extends EventEmitter {
       await this.aria2.start();
       let st = null;
       if (this.gid) { try { st = await this.aria2.call('tellStatus', this.gid, ['status']); } catch {} }
-      if (st && ['paused', 'waiting'].includes(st.status)) await this.aria2.call('unpause', this.gid);
+      if (st && this.askFiles && !this.selectFiles && st.status === 'paused') this.phase = 'choosing'; // paused before the files were chosen: ask (again)
+      else if (st && ['paused', 'waiting'].includes(st.status)) await this.aria2.call('unpause', this.gid);
       else if (!st || ['removed', 'error', 'complete'].includes(st.status)) await this.add();
       this.state = 'downloading';
       this.poll();
@@ -67,7 +69,12 @@ class TorrentDownload extends EventEmitter {
 
   poll() {
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.tick().catch((err) => this.fail(err)), this.pollMs);
+    this.timer = setTimeout(() => this.tick().then(() => { this.missed = 0; }, (err) => {
+      // A slow answer is no failed torrent: aria2 goes on by itself. What aria2 says about the torrent counts at once.
+      if (!/^TORRENT_/.test(err.code || '') && (this.missed = (this.missed || 0) + 1) < MISSES) return this.poll();
+      if (this.gid) this.aria2.call('forcePause', this.gid).catch(() => {});
+      this.fail(err);
+    }), this.pollMs);
   }
 
   async tick() {
@@ -88,7 +95,7 @@ class TorrentDownload extends EventEmitter {
     if (st.status === 'removed') { this.state = 'cancelled'; return; }
 
     // Magnet: torrent info has arrived and the real download waits (paused) for the file choice.
-    if (this.phase === 'metadata' && st.followedBy && st.followedBy.length) {
+    if (st.followedBy && st.followedBy.length) {
       try { await this.aria2.call('removeDownloadResult', this.gid); } catch {}
       this.gid = st.followedBy[0];
       this.emit('gid', this.gid);
