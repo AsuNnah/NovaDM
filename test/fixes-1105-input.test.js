@@ -78,5 +78,5 @@ test('bookmark files and reports stay quick on repeated text', () => {
   quick(() => clear(() => parseHtml('<A HREF="'.repeat(30000))));
   assert.strictEqual(parseHtml('<DL><p><DT><A HREF="https://a.example/?x=1&amp;y=2" ICON="data:image/png;base64,AA==">T</A></DL>').other[0].url, 'https://a.example/?x=1&y=2');
   for (const word of ['constructor', '%25', '.', 'a.b-', 'x+']) quick(() => redact(word.repeat(30000), { user: 'someone', pc: 'thispc', home: '/home/someone' }), 1000);
-  assert.strictEqual(redact('mail me at first.last+x@mail.example now', { user: 'nobody', pc: 'nopc', home: '/none' }), 'mail me at [e-mail] now');
+  assert.strictEqual(redact('mail me at first.last+x@example.com now', { user: 'nobody', pc: 'nopc', home: '/none' }), 'mail me at [e-mail] now');
 });

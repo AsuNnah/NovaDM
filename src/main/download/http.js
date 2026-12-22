@@ -2,8 +2,8 @@
 // Multi-connection HTTP download, engine v2.
 //
 //  - The first request (no probe) becomes connection #1; extra connections split work off it.
-//  - Slow start: 1 -> 2 -> 4 -> 8 -> ... connections, growing only while total speed still rises; a 403
-//    on an extra connection means "server connection limit" (hold), 429/503 back off (Retry-After).
+//  - All connections at once; a 403 on an extra connection means "server connection limit" (hold), 429/503 back off
+//    (Retry-After) and are tried again later.
 //  - Work stealing by time left (bytes left / speed), minimum split size, 5 s cooldown per victim.
 //  - Per-connection write cache (1 MB), positional writes into one preallocated .part file.
 //  - Checkpoint every 30 s / 64 MB: flush caches, fdatasync, then save progress atomically. A resume
@@ -16,6 +16,7 @@ const net = require('../net');
 const util = require('../util');
 const { fmtSize } = require('../../ui/format');
 const { retryAfterMs } = util;
+const { allow } = require('./limiter');
 const { HttpError } = net;
 
 const MIN_PART = 512 * 1024; // smallest piece worth giving to another connection
@@ -28,10 +29,11 @@ const STEAL_COOLDOWN_MS = 5000;
 const TICK_MS = 250;
 const SHED_AFTER_MS = 2000; // a crawling connection is judged after this long
 const SAMPLE = 64 * 1024; // bytes compared to see whether a mirror has the same file
-const RAMP_MS = 1000; // time to measure each slow-start step
 const SAMPLE_MS = 50; // received bytes are counted in steps of this long
 const RAISE_MS = 30000; // after "server busy": wait this long before trying one more connection
 const BROWSER_H1_CAP = 6; // Chromium's per-server limit for HTTP/1.1
+
+const TEXT_PAGE = /^(x?html?|php\d?|aspx?|jsp|cgi|do|json|xml|txt|md|js|css|csv|svg|com|org|net)$/; // names whose content may well be text or a page
 
 class HttpDownload extends EventEmitter {
   /**
@@ -78,10 +80,6 @@ class HttpDownload extends EventEmitter {
     this.conns = new Set();
     this.fd = null;
     this.cap = 1; // current connection target (slow start)
-    this.steady = false;
-    this.flatSteps = 0;
-    this.lastStepSpeed = 0;
-    this.stepStartedAt = 0;
     this.holdUntil = 0; // after 429/503: don't open new connections before this time
     this.raisedAt = 0;
     this.refusedAt = 0; // the server said "busy" and the target went down (see raiseAgain)
@@ -143,6 +141,7 @@ class HttpDownload extends EventEmitter {
     const conn = await this.requestWithRetry(url, { range: 'bytes=0-', first: true })
       .catch((err) => { if (err.status === 416) return this.requestWithRetry(url, { first: true }); throw err; });
     this.stopIfStopped(conn);
+    this.refusePage(conn);
     const h = conn.headers;
     const cr = /bytes\s+(\d+)-(\d+)\/(\d+|\*)/i.exec(h['content-range'] || '');
     if (conn.status === 206 && cr) {
@@ -181,10 +180,14 @@ class HttpDownload extends EventEmitter {
     const first = this.segments.find((s) => s.start + s.done < s.end);
     if (!first) { this.openPart(); return { conn: null, seg: null }; }
     const headers = {};
-    if (this.validator && (this.validator.etag || this.validator.lastModified)) headers['if-range'] = this.validator.etag || this.validator.lastModified;
+    // A weak tag (W/"…") never matches in If-Range: the server would send the whole file again.
+    const v = this.validator || {};
+    const same = v.etag && !v.etag.startsWith('W/') ? v.etag : v.lastModified;
+    if (same) headers['if-range'] = same;
     const from = first.start + first.done;
     const conn = await this.requestWithRetry(this.sources[0], { range: `bytes=${from}-${first.end - 1}`, first: true, extraHeaders: headers });
     this.stopIfStopped(conn);
+    this.refusePage(conn); // the half-finished file stays for a later try
     if (conn.status === 200 || !rangeMatches(conn.headers, from, meta.size) || this.isNewVersion(conn.headers)) {
       // File changed on the server (or ranges dropped, or another part or file came back): start over.
       conn.abort();
@@ -198,6 +201,16 @@ class HttpDownload extends EventEmitter {
   // Paused or cancelled while this request waited: a newer engine may own the files by now (AU-03).
   stopIfStopped(conn) {
     if (this._stopping) { conn.abort(); throw new Error('stopped'); }
+  }
+
+  /** A sign-in page, an error page or a JSON message instead of the file: never saved as the file. */
+  refusePage(conn) {
+    const h = conn.headers;
+    if (!/^\s*(text\/html|application\/(xhtml|json|problem\+json))/i.test(h['content-type'] || '') || /attachment|filename/i.test(h['content-disposition'] || '')) return;
+    const ext = util.extOf(path.basename(this.savePath));
+    if (!ext || TEXT_PAGE.test(ext)) return; // a page is what was asked for, or could be
+    conn.abort();
+    throw Object.assign(new Error('The server sent a web page instead of the file: it may want you to sign in, or the link is no longer valid. Open the download page and use “Refresh link”.'), { code: 'LINK_EXPIRED' });
   }
 
   openPart() {
@@ -298,7 +311,6 @@ class HttpDownload extends EventEmitter {
 
   async run(first) {
     this._lastCheckpoint = Date.now();
-    this.stepStartedAt = Date.now();
     const finished = new Promise((r) => { this._doneResolve = r; });
     this._tick = setInterval(() => this.tick(), TICK_MS);
     if (first && first.conn) this.startConnection(first.seg, first.conn);
@@ -312,37 +324,19 @@ class HttpDownload extends EventEmitter {
       if (cap > 1) await Promise.race([check, finished, this.sleep(3000)]);
     }
     this.cap = cap;
-    this.steady = true;
     this.fillConnections();
     this.checkDone();
     await finished;
     clearInterval(this._tick); this._tick = null;
   }
 
-  // Controller: slow-start growth, checkpoints, progress.
-  // A step is judged only once all its connections are running, by the speed over the last second.
+  // Controller: connections, checkpoints, progress.
   tick() {
     if (this._stopping || this._finishing) return;
     const now = Date.now();
     const limit = this.capLimit();
     this.fillConnections();
     const active = this.activeConns();
-    if (!this.steady && this.resumable && now >= this.holdUntil && active >= this.cap && now - this.stepStartedAt >= RAMP_MS) {
-      const speed = this.recentSpeed(RAMP_MS);
-      if (this.cap >= limit) this.steady = true;
-      else if (this.lastStepSpeed === 0 || speed > this.lastStepSpeed * 1.1) {
-        this.lastStepSpeed = speed;
-        this.flatSteps = 0;
-        this.cap = Math.min(limit, this.cap * 2);
-        this.stepStartedAt = now;
-        this.fillConnections();
-      } else if (++this.flatSteps < 2) {
-        this.stepStartedAt = now; // new connections may still be warming up: measure once more
-      } else {
-        this.steady = true; // more connections stopped helping: stay here
-        this.cap = Math.max(1, active);
-      }
-    }
     this.raiseAgain(now, limit);
     this.shedSlow(now);
     if (now - this._lastCheckpoint >= this.checkpointMs || this._sinceCheckpoint >= this.checkpointBytes) this.checkpoint().catch((err) => { if (!this._stopping) this.fail(err); });
@@ -363,7 +357,6 @@ class HttpDownload extends EventEmitter {
 
   lowerCap(cap, busy) {
     this.cap = Math.max(1, Math.min(this.cap, cap));
-    this.steady = true;
     if (!busy) { this.refusedAt = 0; return; } // 403: a fixed limit, asking again won't help
     this.raiseMs = Math.max(this.raiseFirstMs, this.raisedAt ? Math.min(this.raiseMs * 2, 300000) : 0);
     this.raisedAt = 0;
@@ -394,7 +387,6 @@ class HttpDownload extends EventEmitter {
       const seg = this.pickWork(GROW_STEAL_SECONDS);
       if (!seg) break;
       this.startConnection(seg, null);
-      this.stepStartedAt = Date.now(); // measure the step from when its connections exist
     }
   }
 
@@ -407,7 +399,7 @@ class HttpDownload extends EventEmitter {
 
   // Take half of the remaining work of the part with the most time left. The cooldown only applies
   // when a finished connection helps another (prevents thrashing at the end); slow-start growth is
-  // already paced by RAMP_MS.
+  // paced by the cap.
   stealFrom(minSeconds = STEAL_SECONDS) {
     const now = Date.now();
     const cooldown = minSeconds >= STEAL_SECONDS ? STEAL_COOLDOWN_MS : 0;
@@ -451,6 +443,7 @@ class HttpDownload extends EventEmitter {
 
   async runConnection(c, initial) {
     let conn = initial;
+    let url = this.sources[0];
     while (!this._stopping) {
       const seg = c.seg;
       if (seg.start + seg.got >= seg.end) {
@@ -467,7 +460,7 @@ class HttpDownload extends EventEmitter {
         if (!conn) {
           const from = seg.start + seg.got;
           const range = this.resumable && seg.end !== Infinity ? `bytes=${from}-${seg.end - 1}` : (from > 0 ? `bytes=${from}-` : undefined);
-          const url = this.nextSource();
+          url = this.nextSource();
           conn = await this.request(url, { range });
           c.skip = 0;
           c.direct = conn.transport === 'direct';
@@ -481,7 +474,7 @@ class HttpDownload extends EventEmitter {
             // The server ignores ranges: continue with one connection only. Asking for this part again would get
             // the whole file again, forever (AU-13). If the part before it is still reading its whole-file answer,
             // it reads on to this part's end; otherwise this answer is read from the start, skipping what we have.
-            this.resumable = false; this.cap = 1; this.steady = true;
+            this.resumable = false; this.cap = 1;
             const prev = this.segments.find((s) => s !== seg && s.end === seg.start && s.conn && !s.conn.closed);
             if (prev) {
               conn.abort();
@@ -516,7 +509,11 @@ class HttpDownload extends EventEmitter {
           return;
         }
         if (status === 429 || status === 503) this.holdUntil = Date.now() + (err.retryAfter || 5000);
-        if (err instanceof HttpError && err.fatal) throw classifyFatal(err, this.received);
+        if (err instanceof HttpError && err.fatal) {
+          // A mirror that is gone is left out; the first server decides whether the link still works.
+          if (url !== this.sources[0]) { this.sources = this.sources.filter((u) => u !== url); continue; }
+          throw classifyFatal(err, this.received);
+        }
         if (!this.resumable && seg.got > 0) {
           // No ranges: the only way to retry is from the beginning.
           seg.got = 0; seg.done = 0; c.bufLen = 0; c.buf = [];
@@ -561,9 +558,7 @@ class HttpDownload extends EventEmitter {
         let off = 0;
         while (off < chunk.length && !settled) {
           if (c.skip > 0) { const k = Math.min(c.skip, chunk.length - off); c.skip -= k; off += k; continue; } // bytes we already have
-          let n = chunk.length - off;
-          if (this.limiter) n = await this.limiter.take(Math.min(n, 64 * 1024));
-          if (this.taskLimiter) n = await this.taskLimiter.take(Math.min(n, 64 * 1024));
+          const n = await allow(this.taskLimiter, this.limiter, this.limiter || this.taskLimiter ? Math.min(chunk.length - off, 64 * 1024) : chunk.length - off);
           if (settled) return;
           let piece = chunk.subarray(off, off + n);
           off += n;
@@ -674,8 +669,10 @@ class HttpDownload extends EventEmitter {
     if (this.size > 0 && total < this.size) throw new Error('Incomplete download');
     if (this.size < 0) this.size = total;
     try { fs.truncateSync(this.partPath, this.size); } catch {}
-    fs.renameSync(this.partPath, this.savePath);
-    try { fs.rmSync(this.metaPath, { force: true }); } catch {}
+    const { metaPath } = this;
+    const at = util.moveInPlace(this.partPath, this.savePath);
+    try { fs.rmSync(metaPath, { force: true }); } catch {}
+    if (at !== this.savePath) { this.setSavePath(at); this.emit('renamed', at); }
     this.state = 'done';
     this.emit('done');
     this.emitUpdate(true);

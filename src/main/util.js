@@ -109,6 +109,13 @@ function ensureExt(name, mime) {
   return ext ? `${name}.${ext}` : name;
 }
 
+/** Moves a finished file into place, next to a file that got the same name meanwhile. Returns where it is. */
+function moveInPlace(from, to) {
+  const dest = fs.existsSync(to) ? uniquePath(to) : to;
+  fs.renameSync(from, dest);
+  return dest;
+}
+
 function uniquePath(p, reserved = new Set()) {
   if (!fs.existsSync(p) && !fs.existsSync(p + '.part') && !reserved.has(p.toLowerCase())) return p;
   const dir = path.dirname(p);
@@ -291,6 +298,6 @@ function speedOf(samples, now = Date.now()) {
 module.exports = {
   tarPath, exeName, dropMimeDefault,
   CATEGORIES, CATEGORY_LABELS, extOf, categoryOf, sanitizeFilename, filenameFromDisposition,
-  filenameFromUrl, ensureExt, uniquePath, hostOf, retryAfterMs, siteOf, menuText, delay, uid,
+  filenameFromUrl, ensureExt, uniquePath, moveInPlace, hostOf, retryAfterMs, siteOf, menuText, delay, uid,
   extractLinks, expandPattern, hashKind, keepPrevious, previousVersion, restorePrevious, speedOf, syncFile,
 };

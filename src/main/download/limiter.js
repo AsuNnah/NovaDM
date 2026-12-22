@@ -54,4 +54,15 @@ class RateLimiter {
   }
 }
 
-module.exports = { RateLimiter };
+/**
+ * How much of `want` may go on now, by the download's own limit first and the overall one after it. The other way round, a
+ * slow limited download used up the overall speed without using it.
+ */
+async function allow(own, all, want) {
+  const mine = own ? await own.take(want) : want;
+  const given = all ? await all.take(mine) : mine;
+  if (own && given < mine) own.tokens += mine - given;
+  return given;
+}
+
+module.exports = { RateLimiter, allow };
