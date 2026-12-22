@@ -26,8 +26,9 @@ function redact(text, { user = os.userInfo().username, pc = os.hostname(), home 
   s = s.replace(/\bmagnet:\?[^\s"'<>]*/gi, 'magnet:[…]');
   s = s.replace(/\bfile:\/\/[^\s"'<>]*/gi, 'file://[…]');
   // Site only: no path, query, fragment or login.
-  s = s.replace(/\b([a-z][a-z0-9+.-]*):\/\/(?:[^\s/@"'<>]*@)?([^\s/?#"'<>]*)[^\s"'<>]*/gi, (m, scheme, host) => `${scheme}://${host}/…`);
-  s = s.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, '[e-mail]');
+  // The look-behinds: only from the start of a word, or long repeated text takes minutes.
+  s = s.replace(/(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*):\/\/(?:[^\s/@"'<>]*@)?([^\s/?#"'<>]*)[^\s"'<>]*/gi, (m, scheme, host) => `${scheme}://${host}/…`);
+  s = s.replace(/(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, '[e-mail]');
   s = s.replace(/[A-Za-z0-9+/_=.-]{40,}/g, '[long value]'); // tokens and keys
   for (const [name, label] of [[user, '[user]'], [pc, '[pc]']]) {
     if (name && name.length >= 3) s = s.replace(new RegExp(`(?<![A-Za-z0-9])${escapeRe(name)}(?![A-Za-z0-9])`, 'gi'), label);

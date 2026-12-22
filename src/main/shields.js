@@ -45,7 +45,7 @@ function debounce(url) {
   for (const r of DEBOUNCE_RULES) {
     if (!r.host.test(host) || !r.path.test(u.pathname)) continue;
     let target = '';
-    if (r.query) target = decodeURIComponent(u.search.slice(1));
+    if (r.query) { try { target = decodeURIComponent(u.search.slice(1)); } catch { return null; } } // a lone % is not an address
     else for (const p of r.params) { const v = u.searchParams.get(p); if (v) { target = v; break; } }
     if (r.bing && target.startsWith('a1')) {
       try { target = Buffer.from(target.slice(2).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'); } catch { target = ''; }

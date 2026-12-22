@@ -2,13 +2,18 @@
 // Bencode (the .torrent file format) and torrent metadata: name, files, total size, info hash.
 const crypto = require('crypto');
 
+const invalid = (m) => { throw new Error('Not a valid torrent file: ' + m); };
+const text = (v) => (Buffer.isBuffer(v) ? v.toString('utf8') : invalid('a number where text belongs'));
+const list = (v) => (Array.isArray(v) ? v : invalid('not a list'));
+
 /** Decode bencoded data. Byte strings stay Buffers; dictionary keys become strings. */
 function decode(buf) {
   let p = 0;
   const end = buf.length;
-  const fail = (m) => { throw new Error('Not a valid torrent file: ' + m); };
-  function next() {
+  const fail = invalid;
+  function next(depth = 0) {
     if (p >= end) fail('unexpected end');
+    if (depth > 100) fail('nested too deep');
     const c = buf[p];
     if (c === 0x69) { // i<int>e
       const e = buf.indexOf(0x65, p);
@@ -21,7 +26,7 @@ function decode(buf) {
     if (c === 0x6c) { // l...e
       p++;
       const list = [];
-      while (buf[p] !== 0x65) { if (p >= end) fail('unterminated list'); list.push(next()); }
+      while (buf[p] !== 0x65) { if (p >= end) fail('unterminated list'); list.push(next(depth + 1)); }
       p++;
       return list;
     }
@@ -31,9 +36,9 @@ function decode(buf) {
       const spans = {};
       while (buf[p] !== 0x65) {
         if (p >= end) fail('unterminated dictionary');
-        const key = next().toString('utf8');
+        const key = text(next(depth + 1));
         const start = p;
-        dict[key] = next();
+        dict[key] = next(depth + 1);
         spans[key] = [start, p];
       }
       p++;
@@ -73,16 +78,16 @@ function torrentInfo(buf) {
   const [a, b] = t.__spans.info;
   const infoHash = crypto.createHash('sha1').update(buf.subarray(a, b)).digest('hex');
   const info = t.info;
-  const name = (info['name.utf-8'] || info.name || Buffer.from('torrent')).toString('utf8');
+  const name = text(info['name.utf-8'] || info.name || Buffer.from('torrent'));
   let files;
   if (Array.isArray(info.files)) {
-    files = info.files.map((f) => ({ path: (f['path.utf-8'] || f.path || []).map((x) => x.toString('utf8')).join('/'), length: f.length || 0 }));
+    files = info.files.map((f) => ({ path: list(typeof f !== 'object' ? f : f['path.utf-8'] || f.path || []).map(text).join('/'), length: Number(f.length) || 0 }));
   } else {
     files = [{ path: name, length: info.length || 0 }];
   }
   const trackers = [];
-  if (t.announce) trackers.push(t.announce.toString('utf8'));
-  for (const tier of t['announce-list'] || []) for (const u of tier) trackers.push(u.toString('utf8'));
+  if (t.announce) trackers.push(text(t.announce));
+  for (const tier of list(t['announce-list'] || [])) for (const u of list(tier)) trackers.push(text(u));
   return { name, infoHash, files, length: files.reduce((s, f) => s + f.length, 0), multi: Array.isArray(info.files), trackers: [...new Set(trackers)] };
 }
 

@@ -61,13 +61,14 @@ function sanitizeFilename(name, fallback = 'download') {
   n = n.replace(/[. ]+$/, '');
   if (!n) n = fallback;
   const ext = extOf(n);
-  const base = ext ? n.slice(0, -(ext.length + 1)) : n;
   if (RESERVED.test(n.split('.')[0].replace(/[ .]+$/, ''))) n = '_' + n;
-  // Keep full path under Windows MAX_PATH comfortably.
-  if (n.length > 180) {
-    n = ext ? base.slice(0, 175 - ext.length) + '.' + ext : n.slice(0, 180);
-  }
-  return n;
+  // Short enough for a Windows path, and for a Linux file name: 255 bytes with ".part.meta.tmp" and " (12)" added,
+  // where one Japanese or Thai character takes 3.
+  const tail = ext ? '.' + ext : '';
+  const base = [...n.slice(0, n.length - tail.length)]; // whole characters
+  let length = base.join('').length; let bytes = Buffer.byteLength(base.join(''));
+  while (length > 175 - tail.length || bytes > 230 - tail.length) { const c = base.pop(); length -= c.length; bytes -= Buffer.byteLength(c); }
+  return base.join('').replace(/[. ]+$/, '') + tail;
 }
 
 function filenameFromDisposition(cd) {
@@ -147,10 +148,19 @@ function uid() {
 function extractLinks(text, max = 1000) {
   const out = [];
   const seen = new Set();
-  const re = /magnet:\?[^\s"'<>]+|https?:\/\/[^\s"'<>()\[\]{}]+(?:\[[^\s\]]*\][^\s"'<>()\[\]{}]*)*/gi;
+  const re = /magnet:\?[^\s"'<>]+|https?:\/\/[^\s"'<>\[\]{}]+(?:\[[^\s\]]*\][^\s"'<>\[\]{}]*)*/gi;
+  // Not part of the address: a full stop after it, and a bracket that was opened before it.
+  const trim = (u) => {
+    for (;;) {
+      const cut = u.replace(/[.,;:!?]+$/, '');
+      const next = cut.endsWith(')') && cut.split(')').length > cut.split('(').length ? cut.slice(0, -1) : cut;
+      if (next === u) return u;
+      u = next;
+    }
+  };
   let m;
   while ((m = re.exec(String(text || ''))) && out.length < max) {
-    const u = m[0].replace(/[.,;:!?]+$/, '');
+    const u = trim(m[0]);
     if (!seen.has(u)) { seen.add(u); out.push(u); }
   }
   return out;
