@@ -39,8 +39,8 @@ const FIX = {
     + 'on the commits between), and undo the cost or say in the changelog why it is worth it.',
   flaky: 'Find out why it depends on timing: replace fixed waits with waiting for the thing itself, and check the app isn\'t '
     + 'the one that is sometimes slow or wrong. More retries are not a fix.',
-  install: 'Reproduce it with the steps in `tools/check-install.js` on a throwaway machine (a pull request that touches '
-    + '`build/` runs them), then fix `build/installer.nsh` or the `build` part of `package.json`.',
+  install: 'Reproduce it with the steps in `tools/check-install.js` on a throwaway machine (every pull request '
+    + 'runs them), then fix `build/installer.nsh` or the `build` part of `package.json`.',
   package: 'Leave the files out with a `!` pattern under `build.files` in `package.json`, then check that the built app '
     + 'still starts and `npm run dist` passes. Keep licence texts.',
   accessibility: 'Give the control the name, size, colours or keyboard access its rule asks for (rule names: '
@@ -59,7 +59,7 @@ const GROUP = {
   downloads: { label: 'qc:downloads', name: 'download checks', run: 'node tools/qc-downloads.js' },
   hostile: { label: 'qc:hostile', name: 'hostile-input checks', run: 'node tools/qc-fuzz.js' },
   speed: { label: 'qc:speed', name: 'nightly trends', run: 'node tools/qc-trends.js measure --old <last tag>' },
-  release: { label: 'qc:release', name: 'release checks', run: 'node tools/check-package.js <app.asar>` (the install test needs GitHub Actions: job "Install, update, remove"' },
+  release: { label: 'qc:release', name: 'release checks', run: 'node tools/check-package.js <app.asar>' }, // the install test: FIX.install
   ui: { label: 'qc:ui', name: 'UI checks', run: 'node tools/qc.js ui' },
   code: { label: 'qc:code', name: 'code checks', run: 'node tools/qc.js code' },
   tests: { label: 'qc:tests', name: 'test checks', run: 'node tools/qc.js tests (coverage) or node tools/qc.js mutation --files <file>' },
