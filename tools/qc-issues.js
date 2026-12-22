@@ -13,6 +13,7 @@ const { findings: privateHits } = require('./check-private');
 const MAX = 20;
 const ROWS = 150; // GitHub takes 65,536 characters in an issue
 const KIND = { lint: 'Lint findings', unused: 'Unused code', duplicate: 'Copied code', slop: 'Unfinished code',
+  'blocker-badlists': 'Bad filter lists:', 'blocker-lists': 'A filter list is broken:', 'blocker-decisions': 'Wrong blocking decisions:', 'blocker-speed': 'Slow ad blocker:',
   'downloads-content': 'Wrong content saved as a download:', 'downloads-sizes': 'Cut downloads:', 'downloads-versions': 'Mixed versions of a file:',
   'downloads-compression': 'Compressed downloads:', 'downloads-disk': 'Disk trouble during a download:', 'downloads-kills': 'Resuming after a crash:', 'downloads-limits': 'Speed limits:',
   fuzz: 'Broken input is not handled:', trend: 'Slower or bigger than the last release:', flaky: 'Unstable test', install: 'Install, update or uninstall problems', package: 'Files the app does not need', accessibility: 'Accessibility problems', screens: 'Broken screens', wording: 'Unclear wording', coverage: 'Untested code', mutation: 'Tests that miss broken code' };
@@ -26,6 +27,8 @@ const FIX = {
     + 'one-line comment above one of them.',
   slop: 'Delete commented-out code (git keeps it), turn a TODO into an issue or do it, give an empty `catch` a one-line '
     + 'reason, and give each test an assert on the result the user sees.',
+  blocker: 'Run `node tools/qc-blocker.js` again (it uses today\'s lists). A list that is broken at its source: wait a day, then '
+    + 'replace it or leave it out. A list answer that is not a list, or far smaller than the one in use, must never replace it.',
   downloads: 'Run the group again with `node tools/qc-downloads.js --group <name>` (the server for each case is in that file). A '
     + 'download may end only as the exact file or with a clear error, and an unfinished file that can still be resumed is '
     + 'never thrown away for an answer that is not the file.',
@@ -52,6 +55,7 @@ const FIX = {
 };
 // What each group of checks runs: its label and how to rerun it locally.
 const GROUP = {
+  blocker: { label: 'qc:blocker', name: 'ad-blocker checks', run: 'node tools/qc-blocker.js' },
   downloads: { label: 'qc:downloads', name: 'download checks', run: 'node tools/qc-downloads.js' },
   hostile: { label: 'qc:hostile', name: 'hostile-input checks', run: 'node tools/qc-fuzz.js' },
   speed: { label: 'qc:speed', name: 'nightly trends', run: 'node tools/qc-trends.js measure --old <last tag>' },
