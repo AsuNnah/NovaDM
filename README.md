@@ -47,6 +47,7 @@ the SHA-256 of its files so you can check your download.
 **Browser**
 - Several windows (Ctrl+N): drag a tab or a whole tab group out into a new window or onto another
   window, and every window comes back when NovaDM starts
+- The page size (zoom) in the address bar while it is not 100%, with −, + and Reset
 - Tabs with **tab groups** (named, coloured, foldable; drag tabs in and out), pinned tabs and a
   right-click tab menu; with many tabs the strip scrolls; a ▾ button lists and searches them all; private windows (their own look and taskbar icon), history (a History panel on the toolbar with search and recently closed tabs, which reopen where they were, Ctrl+Shift+H), bookmarks (a bookmarks bar, nested folders, drag to rearrange, import from and export to Chrome,
   Brave, Edge and Firefox), find in page, reader view, restore tabs on start

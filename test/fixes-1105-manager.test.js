@@ -125,6 +125,7 @@ test('files the browser saves itself are scanned too, and so is a torrent whose 
   fs.mkdirSync(path.join(dir, 'setup')); const real = path.join(dir, 'setup', '1.exe'); fs.writeFileSync(real, 'MZ1');
   await m.postProcess({ id: 't', kind: 'torrent', state: 'done', name: 'setup_1.exe', savePath: path.join(dir, 'setup_1.exe'), btPaths: [real], category: 'other', sources: [] });
   assert.deepStrictEqual(scanned, [path.join(dir, 'setup.exe'), real]);
+  if (process.platform === 'win32') for (const f of scanned) assert.match(post.readMarkOfTheWeb(f), /ZoneId=3/, 'Windows asks before it runs them');
 });
 
 test('"Download again" on a converted file does not wait forever', () => {

@@ -6,6 +6,67 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.10.5] — 2026-12-22
+
+A version of fixes: everything found by a full check of 1.10.4.
+
+### Added
+- **The page size in the address bar.** While a page is not at 100%, the address bar shows its size (for example 150%).
+  Click it for −, + and Reset.
+
+### Security
+- Sign-in data of a video stream goes only to the site it belongs to, not to every server a playlist names.
+- A saved site sign-in is sent over https only, or over plain http where you saved it for an `http://` address or a device
+  on your own network.
+- Scanning and the "from the internet" mark now also cover files the browser part saves itself, torrents whose name has a
+  slash in it, and programs whose name only the server knows.
+- An archive that can't be unpacked completely, or whose checksum is wrong, leaves no unpacked files.
+- An imported backup can only bring ad-block rules that block or hide things.
+- An extension update that wants more permissions asks you first. "No" keeps the version you have.
+- Site extensions, extension updates, the webhook and the icons NovaDM loads all use the country profile's connection, or wait
+  while it can't be used.
+- NovaDM's browser extension (0.8.0) makes sure it is talking to NovaDM before it sends a link, a cookie or its key. It
+  needs NovaDM 1.10.5: load the new `browser-extension` folder.
+- A page can no longer stop NovaDM with a broken link or a huge video list.
+
+### Fixed: private windows
+- Page source, a middle-clicked bookmark, an allowed pop-up and "Open download page" stay in the private window.
+- "Remember" for a pop-up of a private window is forgotten when it closes, and the problem report names no private sites.
+- Icons and small pictures of private pages are loaded by the private window itself.
+
+### Fixed: downloads
+- **A finished file is never overwritten or deleted by another download** that has the same name: not when that one is
+  cancelled, imported, or finishes later.
+- **A live recording is kept** when a part is missing, the stream disappears or you press Retry.
+- A low speed limit no longer ends video downloads as "stalled", and a limit on one download no longer slows the others.
+- A web page that comes instead of the file is an error, not a finished download.
+- A lost copy server or one failed first request no longer ends a download that can go on.
+- Resume goes on where it was on servers with a "weak" file tag.
+- Videos from servers that can't send parts of a file are saved once, not several times over, and videos whose format
+  changes after an ad play to the end.
+- Playlists that always come compressed are found, and a video of the page before is no longer listed on the next page.
+- "Save sound only (.m4a)" works for videos with Opus sound.
+- The PC no longer shuts down while an archive is being unpacked or after you started another download.
+- Torrents: a removed one stops uploading, one slow answer is not a failure, and one paused while its details load still asks
+  which files you want.
+- Linux: very long names in Japanese, Chinese or Thai are shortened to what the disk accepts.
+- Downloads tell other sites only which site they come from, not the full page address.
+
+### Fixed: browsing
+- `localhost:3000`, `192.168.1.1` and other addresses on your own network open without https when you type them. A public
+  site that has no https opens too.
+- A link in brackets, or with brackets in it, is pasted whole.
+- A form that opens a new tab sends what you filled in.
+- An error page or half an answer from an ad-block list server no longer replaces the good lists.
+- A muted tab stays muted after it was unloaded, and new proxy settings work at once.
+- Linux: links from other apps open as pages, and double-clicked `.torrent` and `.html` files open.
+- The add-on check also says how many recent security reports have no version numbers yet.
+- Smaller ones: program arguments with `\`, removing tracking parameters leaves the rest of the address as it was, "Bookmark
+  all tabs" takes all tabs, and long download lists are drawn faster.
+
+### Changed
+- The app is a little smaller: documentation and source maps of its packages are left out.
+
 ## [1.10.4] — 2026-12-21
 
 ### Security
