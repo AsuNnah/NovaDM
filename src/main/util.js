@@ -61,13 +61,14 @@ function sanitizeFilename(name, fallback = 'download') {
   n = n.replace(/[. ]+$/, '');
   if (!n) n = fallback;
   const ext = extOf(n);
-  const base = ext ? n.slice(0, -(ext.length + 1)) : n;
   if (RESERVED.test(n.split('.')[0].replace(/[ .]+$/, ''))) n = '_' + n;
-  // Keep full path under Windows MAX_PATH comfortably.
-  if (n.length > 180) {
-    n = ext ? base.slice(0, 175 - ext.length) + '.' + ext : n.slice(0, 180);
-  }
-  return n;
+  // Short enough for a Windows path, and for a Linux file name: 255 bytes with ".part.meta.tmp" and " (12)" added,
+  // where one Japanese or Thai character takes 3.
+  const tail = ext ? '.' + ext : '';
+  const base = [...n.slice(0, n.length - tail.length)]; // whole characters
+  let length = base.join('').length; let bytes = Buffer.byteLength(base.join(''));
+  while (length > 175 - tail.length || bytes > 230 - tail.length) { const c = base.pop(); length -= c.length; bytes -= Buffer.byteLength(c); }
+  return base.join('').replace(/[. ]+$/, '') + tail;
 }
 
 function filenameFromDisposition(cd) {
@@ -108,6 +109,13 @@ function ensureExt(name, mime) {
   return ext ? `${name}.${ext}` : name;
 }
 
+/** Moves a finished file into place, next to a file that got the same name meanwhile. Returns where it is. */
+function moveInPlace(from, to) {
+  const dest = fs.existsSync(to) ? uniquePath(to) : to;
+  fs.renameSync(from, dest);
+  return dest;
+}
+
 function uniquePath(p, reserved = new Set()) {
   if (!fs.existsSync(p) && !fs.existsSync(p + '.part') && !reserved.has(p.toLowerCase())) return p;
   const dir = path.dirname(p);
@@ -143,17 +151,39 @@ function uid() {
   return Date.now().toString(36) + require('crypto').randomBytes(4).toString('hex').slice(0, 6);
 }
 
+/** Where the address that starts at `from` ends: at a space or quote, or a bracket that was opened before it. */
+function linkEnd(s, from, magnet) {
+  let open = 0; let i = from;
+  for (; i < s.length; i++) {
+    const c = s[i];
+    if (/[\s"'<>]/.test(c)) break;
+    if (c === '(') open++;
+    else if (c === ')' && --open < 0) break;
+    else if (!magnet && /[\]{}]/.test(c)) break;
+    else if (!magnet && c === '[') { // only a whole [...] belongs to it: img[001-120].jpg
+      let j = i + 1;
+      while (j < s.length && !/[\s[\]"'<>]/.test(s[j])) j++;
+      if (s[j] !== ']') break;
+      i = j;
+    }
+  }
+  while (i > from && /[.,;:!?]/.test(s[i - 1])) i--; // a full stop after it
+  return i;
+}
+
 // http(s) links in a piece of text (clipboard, pasted lists), in order, without duplicates.
 function extractLinks(text, max = 1000) {
-  const out = [];
-  const seen = new Set();
-  const re = /magnet:\?[^\s"'<>]+|https?:\/\/[^\s"'<>()\[\]{}]+(?:\[[^\s\]]*\][^\s"'<>()\[\]{}]*)*/gi;
+  const s = String(text || '');
+  const out = new Set();
+  const re = /magnet:\?|https?:\/\//gi;
   let m;
-  while ((m = re.exec(String(text || ''))) && out.length < max) {
-    const u = m[0].replace(/[.,;:!?]+$/, '');
-    if (!seen.has(u)) { seen.add(u); out.push(u); }
+  while ((m = re.exec(s)) && out.size < max) {
+    const start = re.lastIndex;
+    const end = linkEnd(s, start, m[0][0].toLowerCase() === 'm');
+    if (end > start) out.add(s.slice(m.index, end));
+    re.lastIndex = Math.max(start, end);
   }
-  return out;
+  return [...out];
 }
 
 /**
@@ -278,9 +308,14 @@ function speedOf(samples, now = Date.now()) {
   return recent.length ? Math.round((recent.reduce((s, x) => s + x[1], 0) * 1000) / Math.max(1000, now - recent[0][0])) : 0;
 }
 
+/** A recording that broke off (NovaDM closed, disk full) is kept under its own name before a new one starts. */
+function keepRecording(part, savePath) {
+  try { if (fs.statSync(part).size > 0) moveInPlace(part, uniquePath(savePath.replace(/(\.\w+)?$/, ' (earlier)$1'))); } catch {} // there is none
+}
+
 module.exports = {
-  tarPath, exeName, dropMimeDefault,
+  tarPath, keepRecording, exeName, dropMimeDefault,
   CATEGORIES, CATEGORY_LABELS, extOf, categoryOf, sanitizeFilename, filenameFromDisposition,
-  filenameFromUrl, ensureExt, uniquePath, hostOf, retryAfterMs, siteOf, menuText, delay, uid,
+  filenameFromUrl, ensureExt, uniquePath, moveInPlace, hostOf, retryAfterMs, siteOf, menuText, delay, uid,
   extractLinks, expandPattern, hashKind, keepPrevious, previousVersion, restorePrevious, speedOf, syncFile,
 };

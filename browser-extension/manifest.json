@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "NovaDM",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Send downloads, videos and links from this browser to the NovaDM download manager.",
   "permissions": ["contextMenus", "downloads", "cookies", "storage", "webRequest", "tabs"],
   "host_permissions": ["http://*/*", "https://*/*"],

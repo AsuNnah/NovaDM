@@ -33,5 +33,7 @@ html, body { height: 100%; overflow: hidden; background: none; user-select: none
 #pop.toast { padding: 12px; } #pop.toast #content { display: block; }
 .bmform { margin: 12px 0 0; grid-template-columns: 56px minmax(0, 1fr); } .bmtree { max-height: 190px; overflow: auto; margin-top: 12px; } .bmrow { display: block; width: 100%; padding: 6px 12px; border: 0; background: none; text-align: left; } .bmrow:hover { background: var(--tint); } .bmrow.sel { background: var(--sel), var(--tint); } .bmnew { display: flex; gap: 8px; margin-top: 8px; } .bmnew .inp { flex: 1; }
 .keys kbd { font: inherit; color: var(--muted); text-align: right; } .keys li { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; border-top: 1px solid var(--line); }
+/* The page's size */
+.zoom { display: flex; align-items: center; gap: 8px; } .zoom b { margin-right: auto; font-size: 15px; font-variant-numeric: tabular-nums; }
 /* Notices: in the corner, newest at the bottom */
 #notices { position: fixed; right: 16px; bottom: 16px; width: 360px; max-width: calc(100% - 32px); display: flex; flex-direction: column; gap: 8px; } #notices .toast { animation: nv-in .16s ease-out; } #notices .icb { width: 20px; height: 20px; }

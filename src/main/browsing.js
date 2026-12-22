@@ -203,7 +203,27 @@ function setupBrowsing({ settings, browser, net, userDataDir, sendUI, setPanel, 
     } catch {}
   }
   // The History panel's icon for the site (normal tabs only; SiteIcons checks).
-  browser.on('favicon', (tab) => { siteIcons.learn(tab, (icon) => fetchIcon(tab.url, icon, false)).catch(() => {}); });
+  browser.on('favicon', (tab) => { loadIcon(tab).then(() => siteIcons.learn(tab, async () => tab.icon)).catch(() => {}); });
+
+  // The tab strip's icon: loaded through the tab's own session, kept in memory and shown from there (novadm-thumb://icon/).
+  // NovaDM's own windows never ask a site for it: they keep a cache on disk that private and normal tabs would share.
+  let iconSeq = 0;
+  async function loadIcon(tab) {
+    const src = tab.favicon;
+    if (tab.icon && tab.icon.src === src) return;
+    let icon = null;
+    try {
+      const inline = /^data:(image\/[a-z.+-]+)(;base64)?,(.*)$/is.exec(src);
+      const known = tab.incognito || inline ? null : /^data:([^;]+);base64,(.*)$/s.exec(siteIcons.known(tab.url, src));
+      if (inline) icon = src.length > 90000 ? null : { type: inline[1], body: inline[2] ? Buffer.from(inline[3], 'base64') : Buffer.from(decodeURIComponent(inline[3])) };
+      else if (known) icon = { type: known[1], body: Buffer.from(known[2], 'base64') };
+      else if (/^https?:/i.test(src)) icon = await fetchIcon(tab.url, src, tab.incognito);
+      if (icon && (!/^image\//.test(icon.type) || !icon.body.length)) icon = null;
+    } catch { icon = null; }
+    if (tab.favicon !== src) return; // the page changed it meanwhile
+    tab.icon = icon && { ...icon, src, n: ++iconSeq };
+    browser.refreshTabState(tab);
+  }
 
   // The star / Ctrl+D: bookmark the page in the folder used last (a page already bookmarked is left as it is),
   // and open the popup under the star: name, folder, Done, Remove.
@@ -529,9 +549,9 @@ function setupBrowsing({ settings, browser, net, userDataDir, sendUI, setPanel, 
       if (list.length) popup(bookmarkItems(list), a.x, a.y);
     },
     'bookmarks.addAllTabs': () => {
-      const folder = 'Tabs ' + new Date().toISOString().slice(0, 10);
+      const folder = 'Tabs ' + new Date().toLocaleDateString('sv'); // 2026-12-31, in this PC's time zone
       const f = bookmarks.children('bar').find((n) => n.type === 'folder' && n.title === folder) || bookmarks.addFolder(folder, 'bar');
-      for (const id of browser.order) { const t = browser.tabs.get(id); if (t && !t.incognito && /^https?:/i.test(t.url || '')) bookmarks.add({ url: t.url, title: t.title, parent: f.id }); }
+      for (const id of browser.order) { const t = browser.tabs.get(id); if (t && !t.incognito && /^https?:/i.test(t.url || '') && !bookmarks.children(f.id).some((n) => n.url === t.url)) bookmarks.add({ url: t.url, title: t.title, parent: f.id }); }
       if (!bookmarks.children(f.id).length) bookmarks.remove(f.id);
       return { ok: true, folder };
     },

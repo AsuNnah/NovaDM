@@ -10,10 +10,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Found by these tests, harmless to the user, and waiting for its fix: shown in the result, but not a failure every
 // night, which would hide new ones. Take the line out with the fix.
 const KNOWN = [
-  /Object has been destroyed\s+at Browser\.loadInTab/, // a tab closed in the moment it is made (browser.js, revive)
-  /Object has been destroyed\s+at Timeout\.run .*main\.js/, // a tab closed within 0.3 s of opening its developer tools (main.js, devTools)
-  /nextArea is not defined/, // F6 while the downloads page is still loading (main.js)
-  /Failed to execute 'remove' on 'Element'.*'blur' event/, // the toolbar removes a field that its blur already removed (chrome.js)
 ];
 
 function watch(t) {

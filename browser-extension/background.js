@@ -10,10 +10,28 @@ async function cookiesFor(url) {
   try { return cookieHeader(await chrome.cookies.getAll({ url })); } catch { return ''; }
 }
 
+const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+
+/**
+ * Is it NovaDM that answers? While NovaDM is closed another program could hold its port: it must prove that it knows the
+ * key (HMAC of a random number) before it gets the key, a link or a cookie. Resolves with NovaDM's version.
+ */
+async function meetNovaDM(s) {
+  const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
+  const ping = await (await fetch(`${apiUrl(s, 'ping')}?nonce=${nonce}`)).json();
+  const bytes = (x) => new TextEncoder().encode(x);
+  const key = await crypto.subtle.importKey('raw', bytes(s.key || ' '), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const want = hex(await crypto.subtle.sign('HMAC', key, bytes(`${new URL(apiUrl(s, '')).port}:${nonce}`)));
+  if (!ping.proof) throw new Error('Update NovaDM to 1.10.5 or newer');
+  if (ping.proof !== want) throw new Error('The key is not right');
+  return ping.version;
+}
+
 /** Hand a link to NovaDM. Resolves with NovaDM's answer, or throws when it can't be reached. */
 async function sendToNovaDM({ url, name, referer, pageUrl, size, start }) {
   const s = await settings();
   if (!s.key) throw new Error('Not connected: add NovaDM’s key in the extension options');
+  await meetNovaDM(s);
   const res = await fetch(apiUrl(s, 'downloads'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.key}` },
@@ -71,6 +89,14 @@ async function mediaOf(tabId) {
   return (await chrome.storage.session.get(key))[key] || [];
 }
 
+// One change at a time per tab: videos found together would each write over the others' list.
+const turns = new Map();
+function inTurn(tabId, job) {
+  const next = (turns.get(tabId) || Promise.resolve()).then(job).catch(() => {});
+  turns.set(tabId, next);
+  return next;
+}
+
 async function setMedia(tabId, list) {
   await chrome.storage.session.set({ ['media:' + tabId]: list });
   chrome.action.setBadgeBackgroundColor({ color: '#5b7cfa', tabId });
@@ -82,15 +108,16 @@ chrome.webRequest.onHeadersReceived.addListener((d) => {
   const h = Object.fromEntries((d.responseHeaders || []).map((x) => [x.name.toLowerCase(), x.value]));
   const kind = classifyResponse(d.url, h['content-type'], h['content-length']);
   if (!kind) return;
-  mediaOf(d.tabId).then((list) => {
+  inTurn(d.tabId, async () => {
+    const list = await mediaOf(d.tabId);
     if (list.some((m) => m.url === d.url) || list.length >= 50) return;
     list.push({ url: d.url, kind, size: Number(h['content-length']) || 0, pageUrl: d.initiator || '' });
     return setMedia(d.tabId, list);
   });
 }, { urls: ['http://*/*', 'https://*/*'], types: ['main_frame', 'sub_frame', 'xmlhttprequest', 'media', 'other'] }, ['responseHeaders']);
 
-chrome.tabs.onUpdated.addListener((tabId, change) => { if (change.url) setMedia(tabId, []); });
-chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove('media:' + tabId));
+chrome.tabs.onUpdated.addListener((tabId, change) => { if (change.url) inTurn(tabId, () => setMedia(tabId, [])); });
+chrome.tabs.onRemoved.addListener((tabId) => inTurn(tabId, () => chrome.storage.session.remove('media:' + tabId)).then(() => turns.delete(tabId)));
 
 // ---- popup / options ----
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -103,11 +130,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (msg.type === 'check') {
       const s = { ...(await settings()), ...(msg.settings || {}) };
       try {
-        const ping = await (await fetch(apiUrl(s, 'ping'))).json();
-        const st = await fetch(apiUrl(s, 'status'), { headers: { Authorization: `Bearer ${s.key}` } });
-        reply({ ok: st.ok, version: ping.version, error: st.ok ? '' : 'The key is not right' });
-      } catch {
-        reply({ ok: false, error: 'NovaDM is not running, or its connection for other apps is off (Settings → Other browsers and apps)' });
+        reply({ ok: true, version: await meetNovaDM(s), error: '' });
+      } catch (e) {
+        reply({ ok: false, error: /key is not|^Update/.test(e.message) ? e.message : 'NovaDM is not running, or its connection for other apps is off (Settings → Other browsers and apps)' });
       }
     }
   })();

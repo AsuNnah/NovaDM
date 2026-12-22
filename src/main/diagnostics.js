@@ -90,16 +90,15 @@ async function report({ app, settings, downloads, extensions, ffmpeg, ytdlp, ari
   const counts = {};
   for (const d of list) counts[d.state] = (counts[d.state] || 0) + 1;
   out.push(Object.entries(counts).map(([s, n]) => `${s} ${n}`).join(', ') || 'none');
+  const siteName = (d) => { if (d.incognito) return 'a private tab'; try { return new URL(d.pageUrl || d.from || '').host; } catch { return ''; } };
   // The last 10, any state: what kind of download, how far it got, and how it was handled.
   for (const d of list.slice(0, 10)) {
-    let site = '';
-    try { site = new URL(d.pageUrl || d.from || '').host; } catch {}
-    out.push(`${d.state}: ${d.kind || 'http'} ${d.category || ''} from ${site || '?'}, ${d.percent != null ? d.percent + '%' : ''}${typeof d.segments === 'number' ? ` segments ${d.doneSegments || 0}/${d.segments}` : ''}${d.errorCode ? ' ' + d.errorCode : ''}${d.error ? ' ' + d.error : ''}`);
+    const site = siteName(d);
+    out.push(`${d.state}: ${d.kind || 'http'} ${d.category || ''} from ${site || '?'}, ${d.percent != null ? d.percent + '%' : ''}${typeof d.segments === 'number' ? ` segments ${d.doneSegments || 0}/${d.segments}` : ''}${d.errorCode ? ' ' + d.errorCode : ''}${d.error && !d.incognito ? ' ' + d.error : ''}`);
   }
   for (const d of list.filter((x) => x.state === 'error').slice(10, 20)) {
-    let site = '';
-    try { site = new URL(d.pageUrl || d.from || '').host; } catch {}
-    out.push(`failed: ${d.kind || 'http'} ${d.category || ''} from ${site || '?'}: ${d.errorCode || ''} ${d.error || ''}`);
+    const site = siteName(d);
+    out.push(`failed: ${d.kind || 'http'} ${d.category || ''} from ${site || '?'}: ${d.errorCode || ''} ${d.incognito ? '' : d.error || ''}`);
   }
 
   section(`Last ${lines.length} warnings, errors and crashes`);

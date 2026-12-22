@@ -167,7 +167,7 @@ function editGroup(gid) {
     done = true;
     const span = document.createElement('span');
     span.className = 'gname';
-    input.replaceWith(span);
+    if (input.isConnected) input.replaceWith(span);
     chip.classList.remove('editing');
     if (save) call('tabs.groupUpdate', { id: gid, title: input.value });
     renderTabs();
@@ -314,7 +314,22 @@ function setActive(tab) {
   $('star-btn').setAttribute('aria-pressed', String(!!tab.bookmarked));
   $('star-btn').title = tab.bookmarked ? `Bookmarked in ${tab.bookmarkIn || 'your bookmarks'}. Click to edit or remove it (Ctrl+D)` : 'Bookmark this page (Ctrl+D)';
   $('reader-btn').classList.toggle('hidden', !(web && tab.readable));
+  showZoom(tab);
   renderTabs();
+}
+
+// The page's size, while it isn't 100%; back at 100% it stays a moment, so you see that it is.
+let zoomSeen = {}; let zoomGone = null;
+function showZoom(tab) {
+  const zoom = tab.zoom || 100;
+  const back = zoom === 100 && zoomSeen.id === tab.id && zoomSeen.zoom !== 100;
+  if (zoom === 100 && zoomSeen.id === tab.id && zoomSeen.zoom === 100) return;
+  zoomSeen = { id: tab.id, zoom };
+  clearTimeout(zoomGone);
+  $('zoom-value').textContent = `${zoom}%`;
+  $('zoom-pill').title = `Page size: ${zoom}%. Click to change it or go back to 100%`;
+  $('zoom-pill').classList.toggle('hidden', zoom === 100 && !back);
+  if (back) zoomGone = setTimeout(() => $('zoom-pill').classList.add('hidden'), 2000);
 }
 
 // ---- bookmarks bar ----
@@ -536,7 +551,7 @@ urlEl.addEventListener('keydown', (e) => {
 api.on('omni-done', () => { sugg = []; suggIndex = -1; urlEl.blur(); });
 
 let openPanel = null;
-const PANEL_BTN = { history: 'history-btn', media: 'media-btn', grabber: 'grab-btn', downloads: 'dl-btn', shields: 'shield-pill', menu: 'menu-btn' };
+const PANEL_BTN = { history: 'history-btn', media: 'media-btn', grabber: 'grab-btn', downloads: 'dl-btn', shields: 'shield-pill', menu: 'menu-btn', zoom: 'zoom-pill' };
 function markOpen(name) { openPanel = name; for (const [k, id] of Object.entries(PANEL_BTN)) { $(id).classList.toggle('open', k === name); $(id).setAttribute('aria-expanded', String(k === name)); } }
 function togglePanel(name) { // the main process puts the panel under its button
   if (openPanel === name) { call('panel.close'); markOpen(null); return; }
@@ -547,6 +562,7 @@ $('history-btn').onclick = () => togglePanel('history');
 $('media-btn').onclick = () => togglePanel('media');
 $('grab-btn').onclick = () => togglePanel('grabber');
 $('dl-btn').onclick = () => togglePanel('downloads');
+$('zoom-pill').onclick = () => togglePanel('zoom');
 $('shield-pill').onclick = () => togglePanel('shields');
 // REQ-307: a mark on the Guard button while Secure DNS has fallen back to the network's DNS.
 $('dns-mark').innerHTML = mark('wait');

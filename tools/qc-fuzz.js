@@ -45,7 +45,7 @@ const TARGETS = {
   hls: ['media/hls.js', (g) => g.text([PLAYLIST, MASTER], ['#EXTM3U\n', '#EXTINF:', '#EXT-X-KEY:', '#EXT-X-STREAM-INF:', 'URI="', 'BANDWIDTH=', '\n', ',', 'BYTERANGE=']), (m) => (x) => m.parse(x, 'https://a.example/v/index.m3u8')],
   dash: ['media/dash.js', (g) => g.text([MPD], ['<MPD>', '</MPD>', '<Period>', '<S t="0" d="1" r="9999999999"/>', '<SegmentTemplate ', 'media="$Number$"', 'duration="', 'PT', '$Time$', '>']), (m) => (x) => {
     const r = m.parse(x, 'https://a.example/v/m.mpd');
-    for (const rep of [r].flatMap((y) => [...(y?.video || []), ...(y?.audio || [])]).slice(0, 3)) m.segmentsFor(rep);
+    for (const rep of r.periods.flatMap((p) => p.sets).flatMap((s) => s.representations).slice(0, 3)) m.segmentsFor(rep);
   }],
   names: ['util.js', (g) => g.text(['report.pdf', 'attachment; filename="a.txt"', "attachment; filename*=UTF-8''na%C3%AFve.txt", "attachment; filename*=iso-8859-1''caf%E9.txt"], ['filename=', "filename*=UTF-8''", '%', '.exe', 'attachment;']), (m) => (x) => {
     for (const n of [x, m.filenameFromDisposition(x), m.filenameFromUrl(x), m.filenameFromUrl(`https://a.example/${x}`)]) {

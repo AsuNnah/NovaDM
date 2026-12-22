@@ -25,6 +25,9 @@ class SiteIcons {
   /** The icon (a data: URL) for a page's site, or ''. */
   get(url) { const e = this.sites[siteOf(url)]; return e ? e.icon : ''; }
 
+  /** The saved icon of the site, when it still comes from this address. */
+  known(url, src) { const e = this.sites[siteOf(url)]; return e && e.src === src ? e.icon : ''; }
+
   /**
    * A normal tab's page reported its icon. `fetchIcon(iconUrl)` resolves to { type, body } (it goes through the
    * address guard). Fetches only when the site has no icon yet or its icon address changed.

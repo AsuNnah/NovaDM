@@ -7,7 +7,17 @@ const { EventEmitter } = require('events');
 const { app, ipcMain } = require('electron');
 // List downloads go through Chromium's network stack, so a proxy or country profile applies (SEC-111), not Node's fetch;
 // through net.js, which signs in to a proxy that asks (net.fetch has no sign-in and gets 407).
-const fetch = (url) => require('./net').fetchBuffer(url, { timeoutMs: 60000 }).then((r) => new Response(r.body, { status: r.status }));
+const fetch = (url) => require('./net').fetchBuffer(url, { timeoutMs: 60000 }).then((r) => {
+  if (!r.body.length || /^\s*</.test(r.body.subarray(0, 200).toString())) throw new Error(`no list came from ${new URL(url).host}`); // nothing, or an error page
+  return new Response(r.body, { status: r.status });
+});
+/** New lists with far fewer rules than the ones in use are half an answer: keep the good ones, for a month at most. */
+function refuseShrunk(next, now, since, own = 0) { // own: My filters, in the engine in use only
+  if (!now || Date.now() - (since || Date.now()) > 30 * 24 * 3600 * 1000) return;
+  const rules = (e) => { const f = e.getFilters(); return new Set([...f.networkFilters, ...f.cosmeticFilters].map((x) => x.getId())).size; }; // each once: lists overlap
+  const [a, b] = [rules(next), rules(now) - own];
+  if (a < b * 0.7) throw new Error(`the new lists have ${a} rules, the ones in use ${b}`);
+}
 /** A fetch that downloads each list once, however many engines are built from it. A failed one can be tried again. */
 function fetchOnce() {
   const got = new Map();
@@ -113,16 +123,20 @@ class AdBlocker extends EventEmitter {
 
   /** Load the phishing lists (cached for a day). Failure leaves the check off until the next try. */
   async initPhishing() {
+    let since = 0;
     try {
       const c = await readCache(this.phishPath);
       this.phish = ElectronBlocker.deserialize(c.data);
-      if (Date.now() - c.mtimeMs < PHISHING_REFRESH_MS) return;
+      since = c.mtimeMs;
+      if (Date.now() - since < PHISHING_REFRESH_MS) return;
     } catch {}
     try {
       const lists = await Promise.all(PHISHING_LISTS.map((u) => fetchWithRetry(fetch, u).then((r) => r.text()).catch(() => null)));
       const up = lists.filter((t) => t !== null); const all = up.length === lists.length;
       if (!up.length || (!all && this.phish)) throw new Error('a list server did not answer'); // what is loaded is better
-      this.phish = ElectronBlocker.parse(up.join('\n'), { loadCosmeticFilters: false });
+      const next = ElectronBlocker.parse(up.join('\n'), { loadCosmeticFilters: false });
+      refuseShrunk(next, this.phish, since);
+      this.phish = next;
       if (all) await fs.promises.writeFile(this.phishPath, this.phish.serialize());
     } catch (err) {
       console.error('phishing lists: could not load', err.message);
@@ -146,6 +160,7 @@ class AdBlocker extends EventEmitter {
       console.error('adblock: extra lists failed, using preset only', err.message);
       engine = await ElectronBlocker.fromLists(get, adsAndTrackingLists);
     }
+    refuseShrunk(engine, this.engine, this.settings.data.adblockUpdatedAt, this.myApplied.length);
     // A full disk must not cost the blocking itself: the lists are then loaded again at the next start.
     await fs.promises.writeFile(this.cachePath, engine.serialize()).catch((err) => console.error('adblock: cache not saved', err.message));
     return engine;

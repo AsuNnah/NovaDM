@@ -1,7 +1,7 @@
 {
   "name": "novadm",
   "productName": "NovaDM",
-  "version": "1.10.4",
+  "version": "1.10.5",
   "description": "Browser + download manager for Windows with ad blocker, pop-up guard and media grabber",
   "author": "NovaDM",
   "license": "GPL-3.0-or-later",
@@ -62,7 +62,10 @@
     "files": [
       "src/**/*",
       "assets/**/*",
-      "package.json"
+      "package.json",
+      "!**/*.{map,ts,cts,mts,tsx,flow}",
+      "!**/{CHANGELOG,CODE_OF_CONDUCT,CONTRIBUTING,CONTRIBUTION,HISTORY,README,Readme,SECURITY}*",
+      "!**/node_modules/**/{docs,doc,examples,example,.github}/**"
     ],
     "win": {
       "icon": "assets/icon.ico",

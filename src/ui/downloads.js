@@ -90,7 +90,8 @@ function updateRow(el, d) {
 function drawList() {
   const list = $('list'); const vis = shown();
   const had = document.activeElement && document.activeElement.closest('.r') ? document.activeElement : null;
-  for (const [id, el] of rows) if (!vis.some((d) => d.id === id)) { el.remove(); rows.delete(id); }
+  const visible = new Set(vis.map((d) => d.id));
+  for (const [id, el] of rows) if (!visible.has(id)) { el.remove(); rows.delete(id); }
   if (!vis.some((d) => d.id === current)) current = '';
   const want = [];
   const order = GROUPS.map(([key, title]) => [key, title, vis.filter((d) => groupOf(d) === key)]).filter(([, , l]) => l.length);

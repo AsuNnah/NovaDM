@@ -144,6 +144,7 @@ class Aria2 extends EventEmitter {
       this.proc = proc;
       let err = '';
       if (proc.stderr) proc.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
+      proc.on('error', (e) => { err = e.message; if (this.proc === proc) this.proc = null; }); // not a program, or blocked
       proc.on('exit', (code) => {
         this.proc = null;
         this.emit('exit', code, err.trim());

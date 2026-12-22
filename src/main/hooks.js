@@ -6,7 +6,6 @@
 //  - The webhook gets a POST with JSON: { event: 'finished' | 'failed', name, file, size, url, page, error }.
 const path = require('path');
 const { spawn } = require('child_process');
-const { words } = require('./curl');
 
 function sourceOf(rec) {
   if (rec.kind === 'hls' || rec.kind === 'dash') return rec.playlistUrl || '';
@@ -17,7 +16,9 @@ function sourceOf(rec) {
 /** Arguments with the placeholders filled in (each argument stays one argument). */
 function buildArgs(template, rec) {
   const values = { file: rec.savePath, folder: path.dirname(rec.savePath), name: rec.name, url: sourceOf(rec), page: rec.pageUrl || '' };
-  return words(String(template || '')).map((a) => a.replace(/\{(file|folder|name|url|page)\}/g, (m, k) => values[k]));
+  // Words, with quotes around what has spaces; a backslash is part of a Windows path, not an escape.
+  const words = String(template || '').match(/(?:"[^"]*"|'[^']*'|[^\s"']|["'])+/g) || [];
+  return words.map((a) => a.replace(/"([^"]*)"|'([^']*)'/g, (m, x, y) => x ?? y).replace(/\{(file|folder|name|url|page)\}/g, (m, k) => values[k]));
 }
 
 // Windows shells and script hosts, and (1.9.0) Linux shells and interpreters that run a -c / -e string.

@@ -53,6 +53,13 @@ async function nvd(fetchJson, product, version) {
   return tidy(out);
 }
 
+/** Recent problems of a program that NVD has not matched to versions yet, so a lookup by version misses them. */
+async function unmatched(fetchJson, word) {
+  const at = (ms) => new Date(ms).toISOString().slice(0, 23);
+  const j = await fetchJson(`https://services.nvd.nist.gov/rest/json/cves/2.0?keywordSearch=${encodeURIComponent(word)}&pubStartDate=${at(Date.now() - 119 * 864e5)}&pubEndDate=${at(Date.now())}`);
+  return (j.vulnerabilities || []).filter(({ cve }) => !cve.configurations && cve.vulnStatus !== 'Rejected' && new RegExp(`\\b${word}\\b`, 'i').test(cve.descriptions[0].value)).map(({ cve }) => cve.id);
+}
+
 /** The lookup for one add-on version; null when there is no exact version to ask about. */
 function lookupFor(id, version) {
   const v = String(version || '');
@@ -78,6 +85,8 @@ async function addSecurity(items, fetchJson) {
       const a = it.installed && lookupFor(it.id, it.installed);
       const b = it.latest && it.latest !== it.installed && lookupFor(it.id, it.latest);
       [sec.installed, sec.latest] = await Promise.all([a ? a(fetchJson) : null, b ? b(fetchJson) : null]);
+      // After the two above: NVD answers 5 questions in 30 seconds. null: no answer.
+      if (a && sec.source === 'NVD') sec.unmatched = await unmatched(fetchJson, it.id).then((l) => l.length, () => null);
       // The database goes by release number. When the installed release is the newest one, none has a fix yet;
       // fixes made after it on the same branch (the daily builds) are not in the database's picture.
       const base = it.id === 'ffmpeg' && sec.installed && sec.installed.length && it.newestRelease && (/^n?(\d+\.\d+\.\d+)/.exec(it.installed) || [])[1];
@@ -92,4 +101,4 @@ async function addSecurity(items, fetchJson) {
   return items;
 }
 
-module.exports = { addSecurity, osv, nvd, lookupFor, pypiVersion };
+module.exports = { addSecurity, osv, nvd, unmatched, lookupFor, pypiVersion };

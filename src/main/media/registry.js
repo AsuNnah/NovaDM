@@ -4,6 +4,7 @@
 const { EventEmitter } = require('events');
 const hls = require('./hls');
 const dash = require('./dash');
+const { headersFor } = require('../net');
 const { classify, dedupeKey, mirrorKey } = require('./classify');
 const { sanitizeFilename, siteOf, hostOf, uid } = require('../util');
 
@@ -46,7 +47,7 @@ class MediaRegistry extends EventEmitter {
     let t = this.tabs.get(tabId);
     if (!t) {
       t = {
-        pageUrl: '', pageTitle: '', thumbnail: '', eme: '',
+        pageUrl: '', pageTitle: '', thumbnail: '', eme: '', page: 0, // page: raised at each new page
         items: new Map(), byKey: new Map(), children: new Map(), segDirs: new Map(), pending: new Set(), copies: [], copiesTried: new Set(),
       };
       this.tabs.set(tabId, t);
@@ -57,7 +58,7 @@ class MediaRegistry extends EventEmitter {
   resetTab(tabId, pageUrl = '') {
     const t = this.tab(tabId);
     t.items.clear(); t.byKey.clear(); t.children.clear(); t.segDirs.clear(); t.pending.clear(); t.copies = []; t.copiesTried.clear();
-    t.pageUrl = pageUrl; t.pageTitle = ''; t.thumbnail = ''; t.eme = '';
+    t.pageUrl = pageUrl; t.pageTitle = ''; t.thumbnail = ''; t.eme = ''; t.page++;
     this.notify(tabId);
   }
 
@@ -88,7 +89,7 @@ class MediaRegistry extends EventEmitter {
     const nk = dedupeKey(next);
     t.copiesTried.add(nk);
     t.pending.add(nk);
-    this.analyzeHls(tabId, next, headers, now).finally(() => t.pending.delete(nk));
+    this.analyzeHls(tabId, next, headersFor(headers || {}, url, next), now).finally(() => t.pending.delete(nk));
   }
 
   /** The other copies of this stream that the page lists. The download checks that they really are the same video. */
@@ -246,14 +247,16 @@ class MediaRegistry extends EventEmitter {
 
   async analyzeHls(tabId, url, headers, now) {
     const t = this.tab(tabId);
+    const page = t.page;
+    const left = () => this.tabs.get(tabId) !== t || t.page !== page; // the tab closed or shows another page by now
     let res;
     try {
       res = await this.fetchText(url, { headers, tabId });
     } catch {
-      this.tryNextCopy(tabId, url, headers, now);
+      if (!left()) this.tryNextCopy(tabId, url, headers, now);
       return;
     }
-    if (!this.tabs.has(tabId)) return;
+    if (left()) return;
     let p;
     try { p = hls.parse(res.text, res.finalUrl || url); } catch { this.tryNextCopy(tabId, url, headers, now); return; }
     const dk = dedupeKey(url);
@@ -282,7 +285,7 @@ class MediaRegistry extends EventEmitter {
       for (const r of p.renditions) if (r.url) t.children.set(dedupeKey(r.url), { itemId: item.id, variantUrl: '' });
       this.notify(tabId);
       // Details (duration, parts, encryption) come from the best variant's media playlist.
-      await this.registerVariantSegments(tabId, item, item.variants[0].url, headers).catch(() => {});
+      await this.registerVariantSegments(tabId, item, item.variants[0].url, {}).catch(() => {});
       return;
     }
 
@@ -301,7 +304,8 @@ class MediaRegistry extends EventEmitter {
     const variant = item.variants.find((v) => v.url === variantUrl);
     if (!variant || variant.analyzed) return;
     variant.analyzed = true;
-    const res = await this.fetchText(variantUrl, { headers: { ...item.headers, ...headers }, tabId });
+    const res = await this.fetchText(variantUrl, { headers: { ...headersFor(item.headers || {}, item.url, variantUrl), ...headers }, tabId });
+    if (t.items.get(item.id) !== item) return; // the tab shows another page by now
     const p = hls.parse(res.text, res.finalUrl || variantUrl);
     if (p.type !== 'media') return;
     this.applyMediaInfo(t, item, variant, p);
@@ -348,8 +352,9 @@ class MediaRegistry extends EventEmitter {
   async analyzeDash(tabId, url, headers, now) {
     const t = this.tab(tabId);
     let res;
+    const page = t.page;
     try { res = await this.fetchText(url, { headers, tabId }); } catch { return; }
-    if (!this.tabs.has(tabId)) return;
+    if (this.tabs.get(tabId) !== t || t.page !== page) return; // the tab closed or shows another page by now
     let mpd;
     try { mpd = dash.parse(res.text, res.finalUrl || url); } catch { return; }
     const period = mpd.periods.find((p) => p.sets.length) || mpd.periods[0];

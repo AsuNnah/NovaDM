@@ -42,6 +42,7 @@ class DownloadManager extends EventEmitter {
     this.seeders = new Map(); // id -> TorrentDownload still seeding after it finished
     this.optimizing = new Set(); // ids of finished videos being made into a normal MP4 (optimizeVideo)
     this._finishedSinceIdle = false;
+    this.wrapping = new Set(); // ids of finished downloads still being checked, scanned or unpacked
     this.limiter = new RateLimiter((settings.get('speedLimitKBps') || 0) * 1024);
     this.store = new JsonStore(path.join(app.getPath('userData'), 'downloads.json'), { items: [] });
     this.records = new Map(); // id -> record (serialisable)
@@ -260,13 +261,16 @@ class DownloadManager extends EventEmitter {
     this.checkAllDone();
   }
 
-  // "When all downloads finish": nothing running or waiting, after at least one finished.
+  /** Is anything running, waiting, or still being checked, scanned or unpacked? */
+  busy() { return this.activeCount() > 0 || this.queue.length > 0 || this.wrapping.size > 0; }
+
+  // "When all downloads finish": nothing left to do, after at least one finished.
   checkAllDone() {
-    if (!this._finishedSinceIdle || this.activeCount() > 0 || this.queue.length) return;
+    if (!this._finishedSinceIdle || this.busy()) return;
     for (const r of this.records.values()) if (r.state === 'connecting' || r._pausing) return;
     clearTimeout(this._allDoneTimer);
     this._allDoneTimer = setTimeout(() => {
-      if (this.activeCount() > 0 || this.queue.length) return;
+      if (this.busy()) return;
       this._finishedSinceIdle = false;
       this.emit('all-done');
     }, 1500);
@@ -394,6 +398,7 @@ class DownloadManager extends EventEmitter {
     engine.on('renamed', (p) => {
       if (!current()) return; // a paused engine's late answer must not move the record (AU-03)
       rec.savePath = p; rec.name = path.basename(p); rec.allowRename = false;
+      if (rec.category === 'other') rec.category = util.categoryOf(rec.name); // the address alone didn't tell (get?id=5)
       this.persist(); this.emitRecord(rec);
     });
     engine.on('progress', (p) => {
@@ -411,7 +416,10 @@ class DownloadManager extends EventEmitter {
     });
     engine.on('done', () => {
       this.addActiveTime(rec);
+      // Its 'renamed' was ignored when a pause or cancel came just before: the file is where the engine put it.
+      if (engine.savePath && rec.kind !== 'torrent') { rec.savePath = engine.savePath; rec.name = path.basename(rec.savePath); }
       rec.state = 'done'; rec.completedAt = Date.now(); rec.speed = 0; rec.percent = 100;
+      if (this.records.get(rec.id) !== rec) return; // cancelled in its last moment: cancel() deletes the file
       // The last progress event comes after 'done' and is dropped as late, so take the final count here.
       const fin = engine.progress ? engine.progress() : null;
       if (fin && fin.segments) { rec.segments = fin.segments; rec.doneSegments = fin.doneSegments; }
@@ -419,12 +427,7 @@ class DownloadManager extends EventEmitter {
       if (rec.kind === 'torrent') { rec.received = rec.size; this.seeders.set(rec.id, engine); }
       this.engines.delete(rec.id);
       this.taskLimiters.delete(rec.id);
-      this.persist(); this.emitRecord(rec);
-      this.finishVerify(rec).then(() => this.postProcess(rec)).catch(() => {}).finally(() => {
-        this._finishedSinceIdle = true;
-        this.emit('completed', rec);
-        this.pump();
-      });
+      this.wrapUp(rec);
     });
     engine.on('error', (err) => {
       if (!current()) return;
@@ -454,6 +457,18 @@ class DownloadManager extends EventEmitter {
       this.pump();
     });
     engine.start();
+  }
+
+  /** A finished file: checksum, mark, scan and unpacking; after that the download counts as finished. */
+  wrapUp(rec) {
+    this.wrapping.add(rec.id);
+    this.persist(); this.emitRecord(rec);
+    this.finishVerify(rec).then(() => this.postProcess(rec)).catch(() => {}).finally(() => {
+      this.wrapping.delete(rec.id);
+      this._finishedSinceIdle = true;
+      this.emit('completed', rec);
+      this.pump();
+    });
   }
 
   /** Pause, keeping progress. toState 'scheduled' = paused by the scheduler until the next window. */
@@ -520,12 +535,14 @@ class DownloadManager extends EventEmitter {
       try { rec.size = fs.statSync(savePath).size; rec.received = rec.size; } catch {}
       this.persist(); this.emitRecord(rec);
       this.emit('completed', rec);
+      this.pump(); // it took a place among the running ones
     }, (err) => {
       this.addActiveTime(rec);
       rec.state = 'error'; rec.error = String(err.message || err);
       try { fs.rmSync(savePath, { force: true }); } catch {}
       this.persist(); this.emitRecord(rec);
       this.emit('failed', rec);
+      this.pump();
     });
     return rec;
   }
@@ -593,7 +610,8 @@ class DownloadManager extends EventEmitter {
     if (rec._pausing) await rec._pausing;
     if (deleteFile) {
       if (rec.kind === 'torrent') removeTorrentFiles(rec);
-      else for (const f of [rec.savePath, rec.savePath + '.part', rec.savePath + '.part.meta', rec.savePath + '.part.m3u8', rec.savePath + '.part.tracks', rec.savePath + '.video.part', rec.savePath + '.audio.part']) {
+      // The name itself only when that file is this download's: another program may have saved one there meanwhile.
+      else for (const f of [...(rec.state === 'done' || rec.kind === 'convert' || rec.native ? [rec.savePath] : []), rec.savePath + '.part', rec.savePath + '.part.meta', rec.savePath + '.part.m3u8', rec.savePath + '.part.tracks', rec.savePath + '.video.part', rec.savePath + '.audio.part']) {
         try { fs.rmSync(f, { force: true }); } catch {}
       }
     }
@@ -605,6 +623,7 @@ class DownloadManager extends EventEmitter {
     const rec = this.records.get(id);
     if (!rec) return;
     if (rec.state !== 'done') return this.cancel(id, true);
+    if (this.seeders.has(id)) this.stopSeeding(id).catch(() => {});
     this.records.delete(id);
     this.persist(); this.emitList();
   }
@@ -612,7 +631,7 @@ class DownloadManager extends EventEmitter {
   // Start the same download again as a new entry (new file name if the old file still exists).
   redownload(id, dir) {
     const r = this.records.get(id);
-    if (!r) return null;
+    if (!r || r.kind === 'convert') return null; // made from another file, there is no address
     return this.add({
       kind: r.kind, name: r.name, url: r.sources[0], sources: r.sources, playlistUrl: r.playlistUrl,
       mirrors: r.mirrors, copies: r.copies, headers: r.headers, pageUrl: r.pageUrl, category: r.category,
@@ -638,7 +657,11 @@ class DownloadManager extends EventEmitter {
   }
 
   clearCompleted() {
-    for (const [id, r] of [...this.records]) if (r.state === 'done') this.records.delete(id);
+    for (const [id, r] of [...this.records]) {
+      if (r.state !== 'done') continue;
+      if (this.seeders.has(id)) this.stopSeeding(id).catch(() => {});
+      this.records.delete(id);
+    }
     this.persist(); this.emitList();
   }
 
@@ -648,22 +671,26 @@ class DownloadManager extends EventEmitter {
   async postProcess(rec) {
     await this.optimizeVideo(rec); // first: the mark and the scan apply to the final file
     const mark = this.motw(rec);
+    // A torrent whose name holds a slash is saved elsewhere than its name says: the files aria2 reported.
+    const files = fs.existsSync(rec.savePath) ? [rec.savePath] : (rec.btPaths || []).filter((f) => fs.existsSync(f));
     // A folder (a torrent with several files): every file in it, since Windows reads the mark on each file (AU-09).
-    if (mark) { let dir = false; try { dir = fs.statSync(rec.savePath).isDirectory(); } catch {} if (dir) post.markTree(rec.savePath, mark); else post.markOfTheWeb(rec.savePath, mark); }
-    if (post.wantsScan(this.settings.get('scanDownloads'), rec.category)) {
+    if (mark) for (const f of files) { if (fs.statSync(f).isDirectory()) post.markTree(f, mark); else post.markOfTheWeb(f, mark); }
+    const setting = this.settings.get('scanDownloads');
+    if ([rec.category, ...files.map((f) => util.categoryOf(path.basename(f)))].some((c) => post.wantsScan(setting, c))) {
       rec.scan = 'scanning'; this.emitRecord(rec);
-      const r = await this.scanFile(rec.savePath);
+      let r = { result: 'error', detail: 'The file is gone' };
+      for (const f of files) { const one = await this.scanFile(f); if (f === files[0] || one.result !== 'clean') r = one; if (r.result === 'threat') break; }
       rec.scan = r.result; rec.scanDetail = r.detail || '';
       if (r.result === 'threat') this.emit('threat', rec);
       this.persist(); this.emitRecord(rec);
     }
     // Unpack archives (never one Defender reported).
-    if (this.settings.get('extractArchives') && rec.scan !== 'threat' && post.isArchive(rec.savePath)) await this.extract(rec.id);
+    if (this.settings.get('extractArchives') && rec.scan !== 'threat' && rec.verify !== 'mismatch' && post.isArchive(rec.savePath)) await this.extract(rec.id);
   }
 
   /** What the Mark of the Web records for this download, or null when it gets none. */
   motw(rec) {
-    if (this.settings.get('markOfTheWeb') === false || rec.native) return null;
+    if (this.settings.get('markOfTheWeb') === false) return null;
     const from = rec.kind === 'merge' ? (rec.mergeSource && rec.mergeSource.tracks[0] && rec.mergeSource.tracks[0].url) : rec.kind === 'hls' || rec.kind === 'dash' ? rec.playlistUrl : rec.sources[0];
     return { url: from || '', referrer: rec.pageUrl, incognito: rec.incognito };
   }
@@ -717,6 +744,8 @@ class DownloadManager extends EventEmitter {
     // overwrite, any file on the PC. Those are saved in the download folder under their name instead.
     const rel = path.relative(this.settings.get('downloadDir'), rec.savePath);
     if (!rec.savePath || !path.isAbsolute(rec.savePath) || !rel || rel.startsWith('..') || path.isAbsolute(rel)) rec.savePath = path.join(this.categoryDir(rec.category), util.sanitizeFilename(rec.name));
+    // Two unfinished ones must not write into one file. (Torrents continue in their own folder.)
+    if (!done && rec.kind !== 'torrent' && this.reservedPaths().has(rec.savePath.toLowerCase())) { rec.savePath = util.uniquePath(rec.savePath, this.reservedPaths()); rec.name = path.basename(rec.savePath); }
     this.records.set(id, rec);
     this.persist(); this.emitList();
     return rec;
@@ -840,12 +869,12 @@ class DownloadManager extends EventEmitter {
       rec.speed = 0;
       if (state === 'completed') {
         rec.state = 'done'; rec.completedAt = Date.now(); rec.received = item.getReceivedBytes(); rec.size = rec.received;
-        this.persist(); this.emitRecord(rec);
-        this.emit('completed', rec);
+        if (this.records.has(id)) this.wrapUp(rec);
       } else if (this.records.has(id)) {
         rec.state = 'error'; rec.error = state === 'cancelled' ? 'Cancelled' : 'Download interrupted';
         this.persist(); this.emitRecord(rec);
         if (state !== 'cancelled') this.emit('failed', rec);
+        this.pump();
       }
     });
     this.persist();

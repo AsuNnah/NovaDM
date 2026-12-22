@@ -31,7 +31,7 @@ function parseHtml(html) {
   const root = { children: [] };
   const stack = [root];
   let pending = null;
-  const re = /<(\/?)(DL|H3|A)\b([^>]*)>([^<]*)/gi;
+  const re = /<(\/?)(DL|H3|A)\b([^<>]*)>([^<]*)/gi; // no "<" inside a tag: a file of unclosed ones took minutes
   let m;
   while ((m = re.exec(String(html || '')))) {
     const [, close, tag, attrs, text] = m;

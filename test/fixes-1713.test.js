@@ -13,6 +13,7 @@ function fakeManager() {
   const settings = { data: {}, get: (k) => ({ downloadDir: DL, categoryFolders: false })[k] };
   const m = { records, settings, queueIds: () => ['main'], persist() {}, emitList() {} };
   m.categoryDir = DownloadManager.prototype.categoryDir.bind(m);
+  m.reservedPaths = DownloadManager.prototype.reservedPaths.bind(m);
   m.importRecord = DownloadManager.prototype.importRecord.bind(m);
   return m;
 }

@@ -4,11 +4,13 @@
 // are refused (any http/https Origin), and the Host header must be the local address (no DNS
 // rebinding). Downloads it adds show the New download dialog unless the caller asks to start.
 //
-//   GET    /api/v1/ping                        -> { app, version }            (no key needed)
+//   GET    /api/v1/ping[?nonce=]               -> { app, version, proof }     (no key needed; proof: HMAC-SHA256 of
+//                                                "port:nonce" with the key, so a caller knows it is NovaDM before it
+//                                                sends anything)
 //   GET    /api/v1/status                      -> { active, speed, total }
 //   GET    /api/v1/downloads                   -> { downloads: [...] }
 //   POST   /api/v1/downloads                   <- { url | urls, name, referer, pageUrl, cookies,
-//                                                  headers, dir, start }  -> { ok, ids | pending }
+//                                                  headers, start }  -> { ok, ids | pending }
 //   GET    /api/v1/downloads/:id               -> { download }
 //   POST   /api/v1/downloads/:id/pause | resume | stop-recording
 //   DELETE /api/v1/downloads/:id[?deleteFile=1]
@@ -16,8 +18,10 @@
 //                                                assistants can add and manage downloads (same key)
 const http = require('http');
 const crypto = require('crypto');
+const { fileURLToPath } = require('url');
 const { EventEmitter } = require('events');
 const { specFromUrl } = require('./add-flow');
+const { refererFor } = require('./net');
 const { encryptPassword, decryptPassword } = require('./proxy');
 
 const MAX_BODY = 1024 * 1024;
@@ -102,7 +106,11 @@ class LocalApi extends EventEmitter {
     if (parts[0] !== 'api' || parts[1] !== 'v1') return send(res, 404, { error: 'Not found' });
     const route = parts.slice(2);
     if (req.method === 'OPTIONS') return send(res, 204, null);
-    if (req.method === 'GET' && route[0] === 'ping') return send(res, 200, { app: 'NovaDM', version: this.version });
+    if (req.method === 'GET' && route[0] === 'ping') {
+      const nonce = url.searchParams.get('nonce') || '';
+      const proof = this.key() && /^[0-9a-f]{32,64}$/.test(nonce) ? crypto.createHmac('sha256', this.key()).update(`${this.port}:${nonce}`).digest('hex') : undefined;
+      return send(res, 200, { app: 'NovaDM', version: this.version, proof });
+    }
     if (!this.authorized(req)) return send(res, 401, { error: 'Missing or wrong key' });
 
     const d = this.downloads;
@@ -196,11 +204,11 @@ class LocalApi extends EventEmitter {
     if (!urls.length) return { ok: false, error: 'No http(s) or magnet link given' };
     const headers = {};
     for (const [k, v] of Object.entries(body.headers || {})) if (typeof v === 'string' && /^[a-z0-9-]+$/i.test(k)) headers[k.toLowerCase()] = v;
-    if (typeof body.referer === 'string' && /^https?:/i.test(body.referer)) headers.referer = body.referer;
+    const referer = typeof body.referer === 'string' && /^https?:/i.test(body.referer) ? body.referer : '';
     if (typeof body.cookies === 'string' && body.cookies) headers.cookie = body.cookies;
-    const pageUrl = typeof body.pageUrl === 'string' ? body.pageUrl : headers.referer || '';
+    const pageUrl = typeof body.pageUrl === 'string' ? body.pageUrl : referer || headers.referer || '';
     const specs = urls.map((u) => {
-      const s = { ...specFromUrl(u, { pageUrl }), headers: { ...headers } };
+      const s = { ...specFromUrl(u, { pageUrl }), headers: { ...headers, ...(referer ? { referer: refererFor(referer, u) } : {}) } };
       if (urls.length === 1 && typeof body.name === 'string' && body.name) s.name = body.name;
       if (typeof body.size === 'number' && urls.length === 1) s.size = body.size;
       return s;
@@ -252,14 +260,17 @@ function readJson(req) {
  * What NovaDM was started with (or what a second start passed on):
  *   NovaDM.exe --add <url> [--name <name>] [--start]   NovaDM.exe <url | magnet | file.torrent>
  *   novadm://add?url=<url>&name=<name>&referer=<page>
- * Returns [{ url | torrentFile, name, referer, start }]. novadm:// links never start by themselves.
+ * Returns [{ url | torrentFile, name, referer, start } | { page }] (page: open it in a tab). novadm:// links never start by themselves.
  */
-function parseLaunchArgs(argv) {
+function parseLaunchArgs(argv, platform = process.platform) {
   const out = [];
-  const args = argv.slice();
+  // A link from another app must not bring start arguments of its own (a quote in it could end the argument).
+  const linked = argv.some((a, i) => /^novadm:/i.test(a) || (/^magnet:/i.test(a) && argv[i - 1] !== '--add'));
+  const args = argv.map((a) => { if (/^file:\/\/.*\.torrent$/i.test(a)) { try { return fileURLToPath(a); } catch {} } return a; });
   for (let i = 0; i < args.length; i++) {
     const a = String(args[i]);
     if (a === '--add' && args[i + 1]) {
+      if (linked) { i++; continue; }
       const item = { url: String(args[++i]), name: '', start: false };
       while (args[i + 1] && /^--(name|start)$/.test(args[i + 1])) {
         if (args[i + 1] === '--start') { item.start = true; i++; } else { item.name = String(args[i + 2] || ''); i += 2; }
@@ -271,6 +282,8 @@ function parseLaunchArgs(argv) {
         const url = u.searchParams.get('url') || '';
         if (/^(https?:\/\/|magnet:\?)/i.test(url)) out.push({ url, name: u.searchParams.get('name') || '', referer: u.searchParams.get('referer') || '', start: false });
       } catch {}
+    } else if (platform === 'linux' && /^(https?:\/\/|file:\/\/.*\.x?html?$)/i.test(a)) {
+      out.push({ page: a }); // the .deb is registered as a browser: a link in another app opens as a page
     } else if (/^magnet:\?/i.test(a) || /^https?:\/\//i.test(a)) {
       out.push({ url: a, name: '', start: false });
     } else if (/\.torrent$/i.test(a)) {

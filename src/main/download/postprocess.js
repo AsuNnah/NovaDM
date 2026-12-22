@@ -164,7 +164,7 @@ function extractArchive(file, { tarPath } = {}) {
   return new Promise((resolve) => {
     execFile(tar, ['-xf', file, '-C', dest], { windowsHide: true, timeout: 30 * 60 * 1000 }, (err, _out, errOut) => {
       if (err) {
-        try { if (!fs.readdirSync(dest).length) fs.rmdirSync(dest); } catch {}
+        try { fs.rmSync(dest, { recursive: true, force: true }); } catch {} // made for this unpacking only; what came out is half and unmarked
         return resolve({ ok: false, folder: '', error: String(errOut || err.message).trim().split(/\r?\n/).pop() || 'Could not unpack this archive' });
       }
       resolve({ ok: true, folder: dest });

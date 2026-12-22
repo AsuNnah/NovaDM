@@ -46,8 +46,13 @@ function makeBox(type, ...parts) {
 function tkhdTrackIdPos(buf, box) { return box.start + box.header + (buf[box.start + box.header] === 1 ? 20 : 12); }
 function mdhdTimescale(buf, box) { return buf.readUInt32BE(box.start + box.header + (buf[box.start + box.header] === 1 ? 20 : 12)); }
 
+/** Cut or wrong sizes read past the end of the data: said as what it is. */
+const whole = (read) => (...args) => {
+  try { return read(...args); } catch (e) { if (e instanceof RangeError) throw new Error('The stream has a damaged MP4 header'); throw e; }
+};
+
 /** Read an init segment (ftyp + moov). */
-function parseInit(buf) {
+const parseInit = whole((buf) => {
   const top = readBoxes(buf);
   const ftyp = top.find((b) => b.type === 'ftyp');
   const moov = top.find((b) => b.type === 'moov');
@@ -58,6 +63,7 @@ function parseInit(buf) {
   const trexes = mvex ? children(buf, mvex).filter((b) => b.type === 'trex').map((b) => ({ id: buf.readUInt32BE(b.start + 12), buf: buf.subarray(b.start, b.end) })) : [];
   const tracks = kids.filter((b) => b.type === 'trak').map((t) => {
     const tkhd = child(buf, t, 'tkhd');
+    if (!tkhd) throw new Error('The stream has a damaged MP4 header');
     const mdhd = path(buf, t, 'mdia', 'mdhd');
     const hdlr = path(buf, t, 'mdia', 'hdlr');
     const stsd = path(buf, t, 'mdia', 'minf', 'stbl', 'stsd');
@@ -72,7 +78,7 @@ function parseInit(buf) {
   });
   const encrypted = kids.some((b) => b.type === 'pssh') || tracks.some((t) => ['encv', 'enca', 'enct'].includes(t.sampleType));
   return { buf, ftyp, mvhd, tracks, trexes, encrypted };
-}
+});
 
 class Mp4Merger {
   /** inits: one init segment (Buffer) per input stream. */
@@ -212,7 +218,7 @@ function firstTfdt(buf, boxes) {
 }
 
 /** Parse a sidx box: segment byte ranges (relative to the end of the sidx + first_offset) and durations. */
-function parseSidx(buf, box) {
+const parseSidx = whole((buf, box) => {
   const p0 = box.start + box.header;
   const v = buf[p0];
   let p = p0 + 4 + 4; // version/flags, reference_ID
@@ -235,7 +241,7 @@ function parseSidx(buf, box) {
     time += duration;
   }
   return { timescale, refs };
-}
+});
 
 /**
  * Write the real length into the header of a finished fragmented MP4 (open file `fd`, in place).

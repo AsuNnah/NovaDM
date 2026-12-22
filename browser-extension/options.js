@@ -13,7 +13,7 @@ $('save').onclick = async () => {
   const next = {};
   for (const f of FIELDS) {
     if ($(f).type === 'checkbox') next[f] = $(f).checked;
-    else if ($(f).type === 'number') next[f] = Number($(f).value) || DEFAULTS[f];
+    else if ($(f).type === 'number') next[f] = $(f).value === '' ? DEFAULTS[f] : Number($(f).value);
     else next[f] = $(f).value.trim();
   }
   await chrome.storage.local.set(next);

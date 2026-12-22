@@ -65,9 +65,11 @@ function fillTemplate(tpl, vars) {
     const v = vars[name];
     if (v === undefined) return m;
     const s = String(v);
-    return width ? s.padStart(Number(width), '0') : s;
+    return width ? s.padStart(Math.min(Number(width), 20), '0') : s;
   });
 }
+
+const MAX_SEGMENTS = 200000; // more than 100 hours of 2-second parts: a manifest can ask for billions
 
 function parseRange(s) {
   const m = /^(\d+)-(\d+)$/.exec(String(s || '').trim());
@@ -104,6 +106,7 @@ function parse(text, mpdUrl) {
   if (!/<MPD[\s>]/.test(text || '')) throw new Error('Not a DASH manifest');
   const doc = parseXml(text);
   const mpd = kid(doc, 'MPD');
+  if (!mpd) throw new Error('Not a DASH manifest');
   const live = (mpd.attrs.type || 'static') === 'dynamic';
   const duration = parseDuration(mpd.attrs.mediaPresentationDuration);
   // Live timing: when segment numbers count from, and how far back the server keeps them.
@@ -184,7 +187,7 @@ function segmentsFor(rep, { now = Date.now() } = {}) {
           if (toEdge) r = d > 0 && Number.isFinite(nextT) ? Math.floor((nextT - t) / d + 1e-9) - 1 : 0; // complete segments only
           else r = d > 0 && Number.isFinite(nextT) ? Math.ceil((nextT - t) / d) - 1 : 0;
         }
-        for (let k = 0; k <= r && d > 0; k++) {
+        for (let k = 0; k <= r && d > 0 && segments.length < MAX_SEGMENTS; k++) {
           segments.push({ url: resolveUrl(fillTemplate(a.media, { ...vars, Number: n, Time: t }), base), range: null, time: (t - pto) / timescale, duration: d / timescale });
           t += d; n++;
         }
@@ -204,7 +207,7 @@ function segmentsFor(rep, { now = Date.now() } = {}) {
     } else if (a.duration) {
       const d = Number(a.duration);
       const count = Math.max(1, Math.ceil((rep._periodDuration * timescale) / d - 1e-9));
-      for (let k = 0; k < count && k < 200000; k++) {
+      for (let k = 0; k < count && k < MAX_SEGMENTS; k++) {
         segments.push({ url: resolveUrl(fillTemplate(a.media, { ...vars, Number: startNumber + k, Time: k * d }), base), range: null, time: (k * d) / timescale, duration: d / timescale });
       }
     }

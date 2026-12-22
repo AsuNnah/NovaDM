@@ -229,7 +229,7 @@ function specFromUrl(url, opts = {}) {
   return {
     kind: hls ? 'hls' : isDash ? 'dash' : 'http', url: stream ? undefined : url, sources: stream ? undefined : [url],
     playlistUrl: stream ? url : '', name: '', pageUrl: opts.pageUrl || '',
-    headers: opts.pageUrl ? { referer: opts.pageUrl } : {}, incognito: !!opts.incognito,
+    headers: { referer: net.refererFor(opts.pageUrl, url) }, incognito: !!opts.incognito,
     category: stream ? 'video' : undefined,
   };
 }

@@ -45,7 +45,7 @@ function debounce(url) {
   for (const r of DEBOUNCE_RULES) {
     if (!r.host.test(host) || !r.path.test(u.pathname)) continue;
     let target = '';
-    if (r.query) target = decodeURIComponent(u.search.slice(1));
+    if (r.query) { try { target = decodeURIComponent(u.search.slice(1)); } catch { return null; } } // a lone % is not an address
     else for (const p of r.params) { const v = u.searchParams.get(p); if (v) { target = v; break; } }
     if (r.bing && target.startsWith('a1')) {
       try { target = Buffer.from(target.slice(2).replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'); } catch { target = ''; }
@@ -61,14 +61,13 @@ function debounce(url) {
 function stripTrackingParams(url) {
   const u = parse(url);
   if (!isWeb(u) || !u.search) return null;
-  let removed = false;
-  for (const k of [...u.searchParams.keys()]) {
-    if (TRACKING_PARAMS.has(k.toLowerCase())) { u.searchParams.delete(k); removed = true; }
-  }
-  if (!removed) return null;
-  let out = u.href;
-  if (!u.searchParams.toString()) out = out.replace('?', '');
-  return out;
+  // Piece by piece: the other parameters stay exactly as the site wrote them.
+  const parts = u.search.slice(1).split('&');
+  const name = (p) => { try { return decodeURIComponent(p.split('=')[0]).toLowerCase(); } catch { return ''; } };
+  const kept = parts.filter((p) => !TRACKING_PARAMS.has(name(p)));
+  if (kept.length === parts.length) return null;
+  u.search = kept.join('&');
+  return u.href;
 }
 
 /** The publisher's address for a Google AMP cache / viewer address, or null. */
@@ -101,6 +100,9 @@ function isLocalHost(host) {
   if (h.includes(':')) return true; // IPv6 literal
   return false;
 }
+
+// Chromium's errors for: closed, reset, refused, failed, no https there (SSL protocol error), unreachable, timed out, nothing sent.
+const NO_HTTPS = new Set([-100, -101, -102, -104, -107, -109, -118, -324]);
 
 class Shields {
   constructor(settings) {
@@ -152,8 +154,9 @@ class Shields {
    * An upgraded page failed to load over HTTPS: remember the host and return the http:// address
    * to load instead (or null if this wasn't an upgrade).
    */
-  fallback(httpsUrl) {
-    const orig = this.upgraded.get(httpsUrl);
+  fallback(httpsUrl, code, typed = false) {
+    // typed: just typed without http(s)://. Only when nothing answers https: a bad certificate is shown, as for an address with https://.
+    const orig = this.upgraded.get(httpsUrl) || (typed && NO_HTTPS.has(code) ? httpsUrl.replace(/^https:/, 'http:') : null);
     if (!orig) return null;
     this.upgraded.delete(httpsUrl);
     const u = parse(orig);

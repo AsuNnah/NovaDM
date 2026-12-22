@@ -3,6 +3,7 @@
 const { Menu } = require('electron');
 const { copyText } = require('./clipboard-watch');
 const { menuText } = require('./util');
+const { specFromUrl } = require('./add-flow');
 
 function isHttp(u) { return /^https?:\/\//i.test(u || ''); }
 
@@ -16,11 +17,10 @@ function buildContextMenuTemplate({ tab, params, browser, downloads, settings, e
   const items = [];
   const sep = () => { if (items.length && items[items.length - 1].type !== 'separator') items.push({ type: 'separator' }); };
   const download = (url, kind) => {
-    const hls = /\.m3u8(\?|#|$)/i.test(url);
+    const from = specFromUrl(url, { pageUrl: tab.url, incognito: !!tab.incognito }); // knows playlists
     const spec = {
-      kind: hls ? 'hls' : 'http', url: hls ? undefined : url, sources: hls ? undefined : [url], playlistUrl: hls ? url : '', name: '',
-      headers: { referer: tab.url }, pageUrl: tab.url, tabId: tab.id, incognito: !!tab.incognito,
-      category: kind === 'image' ? 'images' : kind === 'video' ? 'video' : kind === 'audio' ? 'music' : undefined,
+      ...from, tabId: tab.id,
+      category: from.category || (kind === 'image' ? 'images' : kind === 'video' ? 'video' : kind === 'audio' ? 'music' : undefined),
       convertTs: settings.get('convertTsToMp4') !== false,
     };
     if (addDownload) addDownload(spec, { origin: 'menu' }); else downloads.add(spec);

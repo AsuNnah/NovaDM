@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { lookupFor } = require('../src/main/addon-vulns');
+const { lookupFor, unmatched } = require('../src/main/addon-vulns');
 const { cmp } = require('../src/main/addon-updates');
 const { git, arg } = require('./qc');
 
@@ -72,13 +72,6 @@ function nodeProblems(index, version) {
   return Object.values(index).filter((v) => parts(v.vulnerable).some((x) => x.replace(/^[\^~=v]+/, '').split('.')[0] === major))
     .filter((v) => { const fix = parts(v.patched).map((x) => x.replace(/^[\^~>=v]+/, '')).find((x) => x.split('.')[0] === major); return !fix || cmp(fix, version) > 0; })
     .flatMap((v) => (v.cve || []).map((id) => ({ id, severity: String(v.severity || '').toUpperCase().replace('UNKNOWN', ''), about: v.description || v.overview || '' })));
-}
-
-/** Recent problems of a program that NVD has not matched to versions yet, so a lookup by version misses them. */
-async function unmatched(word) {
-  const at = (ms) => new Date(ms).toISOString().slice(0, 23);
-  const j = await fetchJson(`https://services.nvd.nist.gov/rest/json/cves/2.0?keywordSearch=${encodeURIComponent(word)}&pubStartDate=${at(Date.now() - 119 * 864e5)}&pubEndDate=${at(Date.now())}`);
-  return (j.vulnerabilities || []).filter(({ cve }) => !cve.configurations && cve.vulnStatus !== 'Rejected' && new RegExp(`\\b${word}\\b`, 'i').test(cve.descriptions[0].value)).map(({ cve }) => cve.id);
 }
 
 /** Is this version inside one of the advisory's ranges? For ecosystems OSV can't compare versions of itself. */
@@ -156,7 +149,7 @@ async function check(ref) {
     for (const x of await look(fetchJson)) findings.push({ ...x, what: `${name} ${v}`, where: 'add-on', fix: id === 'aria2' ? 'a newer aria2 in src/main/torrent/aria2.js' : 'users get the fix with the add-on\'s next release', about: '' });
     await sleep(7000);
     if (id !== 'ytdlp') { // OSV answers for yt-dlp; NVD for these
-      const open = await unmatched(name);
+      const open = await unmatched(fetchJson, name);
       if (open.length) notes.push(`${name}: ${open.length} problem(s) of the last 4 months are not matched to versions yet, so look at them by hand: ${open.slice(0, 12).map((x) => `[${x}](https://nvd.nist.gov/vuln/detail/${x})`).join(', ')}${open.length > 12 ? ', …' : ''}.`);
       await sleep(7000);
     }

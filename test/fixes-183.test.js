@@ -138,7 +138,7 @@ test('AU-09: a torrent folder gets the Mark of the Web on every file inside, not
   post.markTree = (p) => { calls.push(['tree', path.basename(p)]); return 1; };
   post.markOfTheWeb = (p) => { calls.push(['file', path.basename(p)]); return true; };
   try {
-    const m = { optimizeVideo: async () => {}, motw: () => ({ url: 'magnet:' }), settings: { get: () => false } };
+    const m = { optimizeVideo: async () => {}, motw: () => ({ url: 'magnet:' }), settings: { get: (k) => (k === 'scanDownloads' ? 'off' : false) } };
     await DownloadManager.prototype.postProcess.call(m, { kind: 'torrent', savePath: path.join(dir, 'Pack') });
     await DownloadManager.prototype.postProcess.call(m, { kind: 'torrent', savePath: path.join(dir, 'one.iso') });
   } finally { post.markTree = real.tree; post.markOfTheWeb = real.file; }
