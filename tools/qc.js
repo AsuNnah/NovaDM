@@ -280,28 +280,46 @@ function screens(dir, out, ref) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
+// Unchanged code redraws up to one pixel of an icon's edge differently.
+const looksChanged = (r) => r.diff > 3;
+
 /** Findings from compare-ui.js results; `before` (the base branch's) takes out what was already there. */
 function uiFindings(now, before) {
+  const broken = new Set((before || []).filter((r) => r.error).map((r) => r.screen));
+  // A place without what only says its position (the third row, tab 7): a problem that moved is not a new one.
+  const place = (w) => w.replace(/:nth-child\(\d+\)/g, '').replace(/\[data-id="[^"]*"\]/g, '');
+  /** key -> { problem, on: screens, most: how many of it on one screen }. */
   const collect = (rows) => {
     const by = new Map();
-    for (const r of rows) for (const p of r.problems || []) {
-      const key = `${p.rule}|${p.file}|${p.where}`;
-      if (!by.has(key)) by.set(key, { ...p, on: new Set() });
-      by.get(key).on.add(r.screen.replace(/^(light|dark)-/, ''));
+    for (const r of rows) {
+      const here = new Map();
+      for (const p of r.problems || []) {
+        const key = `${p.rule}|${p.file}|${place(p.where)}`;
+        here.set(key, (here.get(key) || 0) + 1);
+        if (!by.has(key)) by.set(key, { ...p, on: new Set(), most: 0 });
+        by.get(key).on.add(r.screen.replace(/^(light|dark)-/, ''));
+      }
+      for (const [key, n] of here) by.get(key).most = Math.max(by.get(key).most, n);
     }
     return by;
   };
-  const old = before ? collect(before) : new Map();
-  const out = [...collect(now)].filter(([k]) => !old.has(k)).map(([, p]) => finding('accessibility', p.rule, p.file, 1, `\`${p.where}\`: ${p.message} (screens: ${[...p.on].slice(0, 6).join(', ')}${p.on.size > 6 ? ', …' : ''})`));
-  for (const r of now) if (r.error) out.push(finding('screens', 'broken', 'tools/compare-screens.js', 1, `Screen ${r.screen || ''} did not open: ${r.error.split('\n')[0]}`));
-  const changed = now.filter((r) => r.percent);
-  if (changed.length) out.push(finding('screens', 'changed', 'src/ui/theme.css', 1, `${changed.length} picture(s) look different: ${changed.map((r) => `${r.screen} (${r.percent} %)`).join(', ')}. Meant? The run's "screens" file shows before, after and the difference.`));
+  const old = collect(before || []);
+  const out = [...collect(now.filter((r) => !broken.has(r.screen)))].filter(([k, p]) => p.most > (old.get(k)?.most || 0))
+    .map(([, p]) => finding('accessibility', p.rule, p.file, 1, `\`${p.where}\`${p.most > 1 ? ` and ${p.most - 1} more like it` : ''}: ${p.message} (screens: ${[...p.on].slice(0, 6).join(', ')}${p.on.size > 6 ? ', …' : ''})`));
+  for (const r of now) if (r.error && !broken.has(r.screen)) out.push(finding('screens', 'broken', 'tools/compare-screens.js', 1, `Screen ${r.screen || ''} did not open: ${r.error.split('\n')[0]}`));
+  const changed = now.filter(looksChanged);
+  if (changed.length) out.push(finding('screens', 'changed', 'src/ui/theme.css', 1, `${changed.length} picture(s) look different: ${changed.map((r) => `${r.screen} (${r.percent || '<0.01'} %)`).join(', ')}. Meant? The run's "screens" file shows before, after and the difference.`));
   return out;
 }
 
+/** { findings, text, whole }; whole: every screen opened, so what wasn't found is gone. */
 function ui(base, out) {
   const now = path.join(out, 'after');
-  if (!base) return { findings: uiFindings(screens(root, now)), text: 'Every screen in both themes.' };
+  for (const d of ['before', 'after']) fs.rmSync(path.join(out, d), { recursive: true, force: true }); // never an earlier run's result
+  if (!base) {
+    const rows = screens(root, now);
+    return { findings: uiFindings(rows), text: `${rows.length} screens.`, whole: !rows.some((r) => r.error) };
+  }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-base-'));
   const old = path.join(dir, 'app');
   git('worktree', 'add', '--detach', old, git('merge-base', base, 'HEAD').trim());
@@ -312,8 +330,10 @@ function ui(base, out) {
     const before = screens(old, path.join(out, 'before'));
     const after = screens(root, now, path.join(out, 'before'));
     // Only the pictures of what changed are worth keeping.
-    for (const r of after) if (!r.percent) fs.rmSync(path.join(now, `${r.screen}-diff.png`), { force: true });
-    return { findings: uiFindings(after, before), text: `${after.length} pictures compared, ${after.filter((r) => r.percent).length} different.` };
+    for (const r of after) if (!looksChanged(r)) fs.rmSync(path.join(now, `${r.screen}-diff.png`), { force: true });
+    const compared = after.filter((r) => r.diff !== undefined);
+    const missed = after.filter((r) => r.diff === undefined).map((r) => r.screen || 'all');
+    return { findings: uiFindings(after, before), text: `${compared.length} pictures compared, ${compared.filter(looksChanged).length} different.${missed.length ? ` Not compared (did not open before or after): ${missed.join(', ')}.` : ''}` };
   } finally {
     git('worktree', 'remove', '--force', old);
     fs.rmSync(dir, { recursive: true, force: true });
@@ -332,9 +352,10 @@ const WORDING = [
 /** Wording findings in [file, content] pairs; in scripts only quoted text counts. */
 function wording(files) {
   const out = [];
+  const blank = (c) => c.replace(/[^\n]/g, ' ');
   for (const [file, body] of files) {
-    body.split('\n').forEach((line, i) => {
-      const said = file.endsWith('.js') ? (line.replace(/\/\/ .*$/, '').match(/'[^']*'|"[^"]*"|`[^`]*`/g) || []).join(' ') : line.replace(/<!--.*?-->/g, '');
+    (file.endsWith('.html') ? body.replace(/<!--[\s\S]*?-->/g, blank) : body).split('\n').forEach((line, i) => {
+      const said = file.endsWith('.js') ? (line.replace(/\/\/ .*$/, '').match(/'(\\.|[^'\\])*'|"(\\.|[^"\\])*"|`(\\.|[^`\\])*`/g) || []).join(' ') : line;
       for (const [re, why] of WORDING) { const m = re.exec(said); if (m) out.push(finding('wording', 'plain-words', file, i + 1, `"${m[0]}": ${why}`)); }
     });
   }
@@ -395,7 +416,7 @@ async function main() {
   } else if (cmd === 'ui') {
     const r = ui(base, path.resolve(arg('--pictures') || path.join(os.tmpdir(), 'novadm-screens')));
     const words = text().filter((f) => !base || touches(f, changed));
-    report([...r.findings, ...words], base ? 'Screens and wording this change alters' : 'Accessibility and wording of the UI', r.text, out, { group: 'ui', checks: ['accessibility', 'screens', 'wording'] });
+    report([...r.findings, ...words], base ? 'Screens and wording this change alters' : 'Accessibility and wording of the UI', r.text, out, { group: 'ui', checks: [...(r.whole ? ['accessibility'] : []), 'screens', 'wording'] }); // a screen that didn't open hides its problems
   } else if (cmd === 'shards') {
     console.log(JSON.stringify(shards()));
   } else if (cmd === 'mutation' && (base || arg('--files'))) {

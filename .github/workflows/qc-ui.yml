@@ -6,7 +6,7 @@ name: UI checks
 
 on:
   pull_request:
-    paths: ['src/ui/**', 'src/main/**', 'tools/compare-*.js', 'tools/ui-audit.js', 'tools/qc.js', '.github/workflows/qc-ui.yml']
+    paths: ['src/ui/**', 'src/main/**', 'CHANGELOG.md', 'tools/compare-*.js', 'tools/shoot-window.js', 'tools/ui-audit.js', 'tools/qc.js', '.github/workflows/qc-ui.yml']
   schedule:
     - cron: '17 5 * * 0'
   workflow_dispatch:
