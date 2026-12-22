@@ -13,6 +13,8 @@ const { findings: privateHits } = require('./check-private');
 const MAX = 20;
 const ROWS = 150; // GitHub takes 65,536 characters in an issue
 const KIND = { lint: 'Lint findings', unused: 'Unused code', duplicate: 'Copied code', slop: 'Unfinished code',
+  'downloads-content': 'Wrong content saved as a download:', 'downloads-sizes': 'Cut downloads:', 'downloads-versions': 'Mixed versions of a file:',
+  'downloads-compression': 'Compressed downloads:', 'downloads-disk': 'Disk trouble during a download:', 'downloads-kills': 'Resuming after a crash:', 'downloads-limits': 'Speed limits:',
   fuzz: 'Broken input is not handled:', trend: 'Slower or bigger than the last release:', flaky: 'Unstable test', install: 'Install, update or uninstall problems', package: 'Files the app does not need', accessibility: 'Accessibility problems', screens: 'Broken screens', wording: 'Unclear wording', coverage: 'Untested code', mutation: 'Tests that miss broken code' };
 const FIX = {
   lint: 'Fix each line as its rule describes (https://eslint.org/docs/latest/rules/ followed by the rule name): rename a '
@@ -24,6 +26,9 @@ const FIX = {
     + 'one-line comment above one of them.',
   slop: 'Delete commented-out code (git keeps it), turn a TODO into an issue or do it, give an empty `catch` a one-line '
     + 'reason, and give each test an assert on the result the user sees.',
+  downloads: 'Run the group again with `node tools/qc-downloads.js --group <name>` (the server for each case is in that file). A '
+    + 'download may end only as the exact file or with a clear error, and an unfinished file that can still be resumed is '
+    + 'never thrown away for an answer that is not the file.',
   fuzz: 'Run the command at the end of the finding, make the parser answer that input with a clear error (or a safe '
     + 'result) at the place where the value is first read, and add the input to `test/` as a normal test. For "took … ms": '
     + 'the time grows much faster than the input, usually a regular expression that backtracks.',
@@ -47,6 +52,7 @@ const FIX = {
 };
 // What each group of checks runs: its label and how to rerun it locally.
 const GROUP = {
+  downloads: { label: 'qc:downloads', name: 'download checks', run: 'node tools/qc-downloads.js' },
   hostile: { label: 'qc:hostile', name: 'hostile-input checks', run: 'node tools/qc-fuzz.js' },
   speed: { label: 'qc:speed', name: 'nightly trends', run: 'node tools/qc-trends.js measure --old <last tag>' },
   release: { label: 'qc:release', name: 'release checks', run: 'node tools/check-package.js <app.asar>` (the install test needs GitHub Actions: workflow `qc-release.yml' },
@@ -80,7 +86,7 @@ function issuesFor(findings, { repo, commit, group = 'code' }) {
       ...list.slice(0, ROWS).map((f) => `| ${link(f)} | ${cell(f.rule)} | ${cell(f.message).slice(0, 220)} |`),
       ...(list.length > ROWS ? ['', `… and ${list.length - ROWS} more; the command below lists them all.`] : []),
       '',
-      `**Suggested fix:** ${FIX[check]}`,
+      `**Suggested fix:** ${FIX[check] || FIX[check.split('-')[0]]}`,
       '',
       `**How to check:** \`npm ci\`, then \`${GROUP[group].run}\` lists every finding; this file's are the ones above.`,
       '',
