@@ -2,7 +2,7 @@
 // tools/qc-issues.js: one issue per check and file; known ones updated, gone ones closed, at most MAX new ones.
 const test = require('node:test');
 const assert = require('node:assert');
-const { issuesFor, plan, keyOf } = require('../tools/qc-issues');
+const { issuesFor, plan, keyOf, complete } = require('../tools/qc-issues');
 
 const f = (check, file, line, severity = 'low') => ({ check, rule: 'r', file, line, message: 'm', severity });
 const opts = { repo: 'o/r', commit: 'abcdef1234' };
@@ -33,4 +33,26 @@ test('qc-issues: an issue left out for personal data is not closed as fixed', ()
   const open = all.map((w, i) => ({ number: i + 1, body: w.body }));
   const sendable = all.filter((w) => w.key !== 'lint:b.js'); // b.js's text matched check-private
   assert.deepStrictEqual(plan(sendable, open, 20, all).close, []);
+});
+
+test('qc-issues: a run closes only issues of the checks it ran', () => {
+  const open = [
+    ...issuesFor([f('coverage', 'a.js', 1)], { ...opts, group: 'tests' }),
+    ...issuesFor([f('mutation', 'b.js', 1)], { ...opts, group: 'tests' }),
+  ].map((w, i) => ({ number: i + 1, body: w.body }));
+  const coverageOnly = (k) => k.startsWith('coverage:');
+  assert.deepStrictEqual(plan([], open, 20, [], coverageOnly, 'summary:coverage').close.map((i) => i.number), [1]);
+  const onlyA = (k) => k === 'mutation:a.js'; // b.js's mutation job failed: its issue stays open
+  assert.deepStrictEqual(plan([], open, 20, [], onlyA).close.map((i) => i.number), []);
+});
+
+test('qc-issues: a file counts as checked only when all its pieces reported', () => {
+  assert.deepStrictEqual(complete(['a.js:1-150', 'b.js:1-150', 'b.js:151-200'], ['a.js:1-150', 'a.js:151-300', 'b.js:1-150', 'b.js:151-200']), ['b.js']);
+});
+
+test('qc-issues: a long list fits in an issue (GitHub takes 65,536 characters)', () => {
+  const many = Array.from({ length: 3000 }, (_, i) => ({ ...f('mutation', 'src/main/download/manager.js', i + 1), message: 'x'.repeat(200) }));
+  const [w] = issuesFor(many, { ...opts, group: 'tests' });
+  assert.ok(w.body.length < 60000, `${w.body.length} characters`);
+  assert.match(w.body, /and 2\d\d\d more/);
 });
