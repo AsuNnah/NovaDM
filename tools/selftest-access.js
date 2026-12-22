@@ -38,9 +38,10 @@ module.exports = async ({ app, browser, browsing, downloads, chromeView, overlay
       fs.writeFileSync(path.join(os.tmpdir(), `novadm-access-${page.replace('/', '-')}.png`), (await tab.wc.capturePage()).toPNG());
       // The page itself can hide what doesn't fit, which the audit doesn't see: the names in the list must have room.
       if (page === 'downloads') result.nameWidth = await tab.wc.executeJavaScript("Math.min(...[...document.querySelectorAll('.r .nm')].map((e) => e.clientWidth))");
+      if (page === 'newtab') { result.rows = await tab.wc.executeJavaScript("(() => { const r = [...document.querySelectorAll('.nr')]; return { n: r.length, inside: r.every((x) => x.querySelector('button').getBoundingClientRect().bottom <= x.getBoundingClientRect().bottom + 1) }; })()"); }
       tab.wc.setZoomFactor(1);
     }
-    result.ok = !result.problems.length && result.menu && result['tab search'] && result.names[0] === 'Downloads, 3' && result.names[1] === 'Videos on this page, 99+ found' && result.plain === 'Downloads' && result.nameWidth > 100 && result.nameWidth < 1000;
+    result.ok = !result.problems.length && result.menu && result['tab search'] && result.names[0] === 'Downloads, 3' && result.names[1] === 'Videos on this page, 99+ found' && result.plain === 'Downloads' && result.rows.n > 0 && result.rows.inside && result.nameWidth > 100 && result.nameWidth < 1000;
   } catch (err) { result.error = String((err && err.stack) || err); }
   fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
   app.exit(result.ok ? 0 : 1);

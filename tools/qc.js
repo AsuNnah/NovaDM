@@ -30,8 +30,9 @@ async function lint(files) {
 
 /** An export used as a member (`const net = require('./net'); net.probe(…)`), which Knip doesn't count for CommonJS. */
 function usedAsMember(file, name, texts) {
-  const base = path.basename(file, '.js');
-  return Object.entries(texts).some(([f, t]) => f !== file && new RegExp(`require\\([^)]*[/'"]${base}(\\.js)?['"]\\)`).test(t) && new RegExp(`\\.${name}\\b`).test(t));
+  const load = `require\\(['"]\\.[^'"]*/${path.basename(file, '.js')}(?:\\.js)?['"]\\)`; // a relative path: 'net' alone is Node's own
+  return Object.entries(texts).some(([f, t]) => f !== file && (new RegExp(`${load}\\.${name}\\b`).test(t)
+    || [...t.matchAll(new RegExp(`(\\w+) = ${load}`, 'g'))].some((m) => new RegExp(`(?<![\\w.])${m[1]}\\.${name}\\b`).test(t))));
 }
 
 function knip() {
