@@ -42,7 +42,7 @@ test('a saved password goes out over https, or plain http only where the user sa
 test('a backup brings only filters that block or hide', () => {
   const { importData } = require('../src/main/backup');
   const good = ['! my list', '||ads.example^', '||ads.example^$script,third-party,domain=a.example|b.example', 'site.example##.banner', '##.ad:has(> img)', '/banner/*/img^'];
-  const bad = ['site.example##+js(trusted-rpnt, a, b)', '##^script:has-text(x)', 'a.example#$#body { background: url(https://x.example) }', 'a.example#?#.x', 'a.example##.x:style(color: red)', '||a.example^$redirect=noop.js', '||a.example^$csp=script-src *', '||a.example^$removeparam=x', '||a.example^$replace=/a/b/', '@@||a.example^', 'a.example#@#.x', 'a.example#%#alert(1)', '||a.example^$script,redirect-rule=x', "*$csp=img-src 'none'; report-uri https://x.example/r?\\$script", '*$csp=x$script'];
+  const bad = ['site.example##+js(trusted-rpnt, a, b)', '##^script:has-text(x)', 'a.example#$#body { background: url(https://x.example) }', 'a.example#?#.x', 'a.example##.x:style(color: red)', '||a.example^$redirect=noop.js', '||a.example^$csp=script-src *', '||a.example^$removeparam=x', '||a.example^$replace=/a/b/', '@@||a.example^', 'a.example#@#.x', 'a.example#%#alert(1)', '||a.example^$script,redirect-rule=x', "*$csp=img-src 'none'; report-uri https://x.example/r?\\$script", '*$csp=x$script', "*$csp=img-src 'none'; report-uri https://x.example/r##x"];
   const settings = { data: {}, set(p) { Object.assign(this.data, p); return p; } };
   importData({ app: 'NovaDM', format: 1, settings: { myFilters: [...good, ...bad].join('\n') } }, { settings, downloads: { records: new Map() } });
   assert.deepStrictEqual(settings.data.myFilters.split('\n'), good);
@@ -147,7 +147,12 @@ test('a playlist on one site that names a video on another does not get it the s
   await m.analyzeHls(1, 'https://site.example/m.m3u8', { authorization: 'Bearer X' }, Date.now());
   assert.deepStrictEqual(seen, [['https://site.example/m.m3u8', 'Bearer X'], ['https://other.example/v.m3u8', undefined]]);
   const item = [...m.tabs.get(1).items.values()][0];
-  assert.strictEqual(downloadSpec({ ...item, headers: { authorization: 'Bearer X' } }, {}).headers.authorization, undefined);
+  const spec = downloadSpec({ ...item, headers: { authorization: 'Bearer X' }, pageUrl: 'https://site.example/' }, {});
+  assert.deepStrictEqual([spec.headers.authorization, spec.pageUrl, spec.size], [undefined, 'https://site.example/', item.variants[0].sizeEstimate]);
+  m.tabs.get(1).copies.push(['https://site.example/gone.m3u8', 'https://other.example/v2.m3u8']); seen.length = 0;
+  m.tryNextCopy(1, 'https://site.example/gone.m3u8', { authorization: 'Bearer X' }, Date.now());
+  assert.deepStrictEqual(seen, [['https://other.example/v2.m3u8', undefined]], 'the next copy the page lists');
+  assert.match(src('main/main.js'), /net\.headersFor\(full\.headers/, '"Refresh link"');
 });
 
 test('the grabber and the local API name only the site a link comes from', () => {

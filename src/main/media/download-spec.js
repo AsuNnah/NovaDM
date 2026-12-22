@@ -30,9 +30,9 @@ function downloadSpec(item, view, variantUrl, { convertTs = true } = {}) {
     };
   }
   if (item.kind === 'hls') {
-    return {
+    return { // the playlist names the chosen address, which may be on another site
       kind: 'hls', name, playlistUrl: chosen ? chosen.url : item.url, mirrors: item.mirrors,
-      headers: chosen ? headersFor(item.headers || {}, item.url, chosen.url) : item.headers, // the playlist names the address pageUrl: item.pageUrl, size: (chosen && chosen.sizeEstimate) || item.sizeEstimate,
+      headers: chosen ? headersFor(item.headers || {}, item.url, chosen.url) : item.headers, pageUrl: item.pageUrl, size: (chosen && chosen.sizeEstimate) || item.sizeEstimate,
       convertTs, category: 'video',
       meta: { duration: (chosen && chosen.duration) || item.duration || 0, ...dims },
     };

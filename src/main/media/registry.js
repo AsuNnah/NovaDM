@@ -89,7 +89,7 @@ class MediaRegistry extends EventEmitter {
     const nk = dedupeKey(next);
     t.copiesTried.add(nk);
     t.pending.add(nk);
-    this.analyzeHls(tabId, next, headers, now).finally(() => t.pending.delete(nk));
+    this.analyzeHls(tabId, next, headersFor(headers || {}, url, next), now).finally(() => t.pending.delete(nk));
   }
 
   /** The other copies of this stream that the page lists. The download checks that they really are the same video. */

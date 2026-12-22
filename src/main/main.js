@@ -719,7 +719,7 @@ function refreshFromMedia(tabId) {
   const full = media.get(tabId, item.id);
   const want = rec.meta && rec.meta.height;
   const variant = (full.variants || []).find((v) => v.resolution && v.resolution.height === want) || (full.variants || [])[0];
-  addFlow.request({ kind: 'hls', playlistUrl: variant ? variant.url : full.url, copies: media.copiesOf(tabId, full), headers: full.headers, tabId }, { origin: 'media' });
+  addFlow.request({ kind: 'hls', playlistUrl: variant ? variant.url : full.url, copies: media.copiesOf(tabId, full), headers: variant ? net.headersFor(full.headers || {}, full.url, variant.url) : full.headers, tabId }, { origin: 'media' });
 }
 
 let pendingPermission = null;
