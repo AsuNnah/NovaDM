@@ -1,0 +1,52 @@
+# Hostile input (tools/qc-fuzz.js): random and broken input for every parser that reads what a website, a server or a file
+# says. Report only. On a pull request: the parsers it changes. Nightly: all of them, with a new seed, filed as qc:hostile
+# issues. The hostile tests inside the app (injection in every field, random clicks, bad pages: tools/selftest-hostile*.js
+# and selftest-monkey.js) run with the other in-app tests in nightly.yml, on Windows and Linux.
+name: Hostile input
+
+on:
+  pull_request:
+    paths: ['src/main/**', 'tools/qc-fuzz.js', '.github/workflows/qc-hostile.yml']
+  schedule:
+    - cron: '47 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write # on main only: the qc:hostile issues
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - name: The parsers this change touches
+        if: github.event_name == 'pull_request'
+        run: node tools/qc-fuzz.js --seconds 60 --base "origin/$BASE"
+        env:
+          BASE: ${{ github.base_ref }}
+      - name: Every parser
+        if: github.event_name != 'pull_request'
+        run: node tools/qc-fuzz.js --seconds 300 --out "$RUNNER_TEMP/findings.json"
+      - name: File the findings as issues
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: node tools/qc-issues.js "$RUNNER_TEMP/findings.json"
+        env:
+          GH_TOKEN: ${{ github.token }}

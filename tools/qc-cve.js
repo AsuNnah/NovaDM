@@ -6,14 +6,11 @@
 // Only names and versions of public packages are sent, to OSV.dev and the US NVD;
 // Electron's, Node's and Chromium's own release lists are read as well.
 const fs = require('fs');
-const path = require('path');
 const { execFileSync } = require('child_process');
 const { lookupFor } = require('../src/main/addon-vulns');
 const { cmp } = require('../src/main/addon-updates');
+const { git, arg } = require('./qc');
 
-const root = path.join(__dirname, '..');
-const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
-const arg = (n) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
 const DAYS = { CRITICAL: 7, HIGH: 30, MODERATE: 90, MEDIUM: 90 }; // to fix it in; lower or unrated: with the next release
 const RANK = { CRITICAL: 4, HIGH: 3, MODERATE: 2, MEDIUM: 2, LOW: 1 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

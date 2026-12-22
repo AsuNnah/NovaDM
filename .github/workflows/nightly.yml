@@ -18,6 +18,8 @@ concurrency:
 
 jobs:
   selftests:
+    env:
+      MONKEY_SECONDS: 90 # selftest-monkey.js: random clicks, another seed every night
     strategy:
       fail-fast: false
       matrix:

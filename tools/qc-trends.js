@@ -8,10 +8,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
+const { git, arg, annotation } = require('./qc');
 
 const root = path.join(__dirname, '..');
-const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8' });
-const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
 const median = (a) => { const s = a.filter((x) => typeof x === 'number').sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
 
 // What each number is, where a change of it starts, and the smallest difference worth a word.
@@ -84,7 +83,6 @@ function flakyFindings(reports) {
 }
 
 function finish(findings, text, checks) {
-  const { annotation } = require('./qc');
   for (const f of findings) console.log(annotation(f));
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`); else console.log(text);
   if (arg('--out')) fs.writeFileSync(arg('--out'), JSON.stringify({ commit: git('rev-parse', 'HEAD').trim(), group: 'speed', checks, findings }));
