@@ -6,6 +6,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7 # a hijacked new version is usually found within days; security updates don't wait
     groups:
       minor-and-patch:
         update-types: [minor, patch]
@@ -13,6 +15,8 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7 # a hijacked new version is usually found within days; security updates don't wait
     groups:
       # Every github/codeql-action step in a workflow must run the same version (CodeQL refuses a mix).
       codeql-action:
