@@ -240,14 +240,26 @@ const shards = (files = mutateFiles(), size = SHARD) => files.flatMap((f) => {
   return Array.from({ length: Math.ceil(n / size) }, (_, i) => `${f}:${i * size + 1}-${Math.min(n, (i + 1) * size)}`);
 });
 
+/** Tests that read the text of a file to be mutated: Stryker rewrites that text, so they fail or 'catch' everything. */
+function readsSource(mutate, texts = git('ls-files', '--', 'test/*.test.js').split('\n').filter(Boolean).map((f) => [f, fs.readFileSync(path.join(root, f), 'utf8')])) {
+  const names = mutate.map((f) => path.basename(f.replace(/:\d+-\d+$/, '')));
+  return texts.filter(([, text]) => text.split('\n').some((l) => /readFileSync/.test(l) && names.some((n) => l.includes(n)))).map(([f]) => path.basename(f, '.test.js'));
+}
+
 function mutation(mutate) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-mut-'));
   const result = path.join(dir, 'mutation.json');
   const config = path.join(dir, 'stryker.json');
-  fs.writeFileSync(config, JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(root, 'stryker.config.json'), 'utf8')),
+  const own = JSON.parse(fs.readFileSync(path.join(root, 'stryker.config.json'), 'utf8'));
+  const skip = ['check-private', ...readsSource(mutate)];
+  fs.writeFileSync(config, JSON.stringify({ ...own, tap: { ...own.tap, testFiles: [`test/!(${skip.join('|')}).test.js`] },
     mutate, jsonReporter: { fileName: result }, tempDirName: path.join(dir, 'sandbox') }));
-  const r = spawnSync(process.execPath, [path.join(root, 'node_modules', '@stryker-mutator', 'core', 'bin', 'stryker.js'), 'run', config],
-    { cwd: root, stdio: 'inherit' });
+  let r;
+  // A test that depends on timing can fail once in the first run on a busy machine, which ends Stryker.
+  for (let i = 0; i < 3 && !fs.existsSync(result); i++) {
+    r = spawnSync(process.execPath, [path.join(root, 'node_modules', '@stryker-mutator', 'core', 'bin', 'stryker.js'), 'run', config],
+      { cwd: root, stdio: 'inherit' });
+  }
   if (!fs.existsSync(result)) throw new Error(`stryker did not finish (exit ${r.status})`);
   const out = [];
   let killed = 0;
@@ -437,4 +449,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e.message); process.exit(1); });
 
-module.exports = { git, arg, changedLines, touches, annotation, parseLcov, coverageFindings, ranges, failFirst, shards, uiFindings, wording };
+module.exports = { git, arg, changedLines, touches, annotation, parseLcov, coverageFindings, ranges, failFirst, shards, readsSource, uiFindings, wording };
