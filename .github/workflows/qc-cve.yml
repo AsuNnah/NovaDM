@@ -34,7 +34,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          package-manager-cache: false # nothing is installed
+          cache: npm
+      - run: npm ci --ignore-scripts
       - name: What this pull request would release
         if: github.event_name == 'pull_request'
         run: node tools/qc-cve.js --ref HEAD

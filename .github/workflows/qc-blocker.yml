@@ -15,6 +15,9 @@ on:
 permissions:
   contents: read
 
+env:
+  ELECTRON_OVERRIDE_DIST_PATH: /none # the code runs without the app: don't download Electron
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
@@ -35,8 +38,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 # the lists' sizes of the last run
         with:
           path: lists.json

@@ -46,16 +46,18 @@ module.exports = async ({ app, browser }) => {
     browser.on('popup-ask', () => { asked++; });
     for (const [i, name] of names.entries()) {
       const [, want, ctrl] = CASES[name];
+      const before = new Set(browser.order); asked = 0; // from the first moment: some open at once
       const id = browser.createTab({ url: `${site}/case${i}` });
+      before.add(id);
       const wc = browser.tabs.get(id).wc;
       for (let k = 0; k < 60 && wc.getTitle() !== name; k++) await sleep(50);
-      const before = new Set(browser.order); asked = 0;
       await sleep(300);
       if (await wc.executeJavaScript('Boolean(document.getElementById("x"))')) {
         const at = { x: 100, y: 70, ...(ctrl ? { modifiers: ['control'] } : {}) };
         wc.sendInputEvent({ type: 'mouseMove', ...at });
         wc.sendInputEvent({ type: 'mouseDown', ...at, button: 'left', clickCount: 1 });
         wc.sendInputEvent({ type: 'mouseUp', ...at, button: 'left', clickCount: 1 });
+        if (!want) for (const type of ['keyDown', 'keyUp']) wc.sendInputEvent({ type, keyCode: 'a' });
       }
       await sleep(want ? 1200 : 2600);
       const opened = browser.order.filter((x) => !before.has(x));

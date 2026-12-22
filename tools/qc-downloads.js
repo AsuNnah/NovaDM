@@ -23,7 +23,7 @@ const PAGE = Buffer.from('<!doctype html><title>Sign in</title><p>Please sign in
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** A server: `answer(req, res, n)` may take over a request (return true); the rest get the file, with ranges. */
-function serve(answer = () => false, { body = FILE, etag = '"one"', type = 'application/zip' } = {}) {
+function serve(answer = () => false, { body = FILE, etag = '"one"', type = 'application/zip', pause = 1 } = {}) {
   let n = 0;
   const server = http.createServer((req, res) => {
     n++;
@@ -41,7 +41,7 @@ function serve(answer = () => false, { body = FILE, etag = '"one"', type = 'appl
       if (res.destroyed) return;
       if (at > b) { res.end(); return; }
       const next = Math.min(at + 65536, b + 1);
-      res.write(body.subarray(at, next)); at = next; setTimeout(step, 1);
+      res.write(body.subarray(at, next)); at = next; setTimeout(step, pause);
     };
     step();
   });
@@ -64,22 +64,24 @@ function finish(dl, ms = 45000) {
   });
 }
 
-/** '' when the end is right. `allow`: contents that are right for this case; the file by default. */
-function judge(r, allow = [FILE]) {
+/** '' when the end is right. allow: contents that are right for this case, the file by default; must: nothing is wrong enough here to give up. */
+function judge(r, allow = [FILE], must = false) {
   if (r.state === 'hang') return r.error;
-  if (r.state === 'error') return r.error ? '' : 'it stopped without saying why';
+  if (r.state === 'error') return !r.error ? 'it stopped without saying why' : must ? `it gave up although the file could be had (${r.error})` : '';
   const got = fs.existsSync(r.file) ? fs.readFileSync(r.file) : null;
   if (!got) return 'marked as finished, but there is no file';
   if (allow.some((x) => x.equals(got))) return '';
   return got.equals(PAGE) ? 'a sign-in page was saved as the file and marked as finished' : `a wrong file was marked as finished (${got.length} of ${FILE.length} bytes)`;
 }
 
-const simple = (answer, opts, allow) => async (dir) => {
+/** Marks a case whose download has to succeed: an error is wrong too. */
+const must = (run) => Object.assign((dir) => run(dir, true), { must: true });
+const simple = (answer, opts, allow) => async (dir, sure) => {
   const s = await serve(answer, opts);
-  try { return judge(await finish(engine(s.url, path.join(dir, 'file.zip'))), allow); } finally { s.end(); }
+  try { return judge(await finish(engine(s.url, path.join(dir, 'file.zip'))), allow, sure); } finally { s.end(); }
 };
 /** Stops a download in the middle, lets `change` happen, and goes on with a new engine, as after a restart. */
-const resumed = (change, opts = {}, allow) => async (dir) => {
+const resumed = (change, opts = {}, allow) => async (dir, sure) => {
   const state = { answer: () => false };
   const s = await serve((...a) => state.answer(...a), opts);
   try {
@@ -91,7 +93,7 @@ const resumed = (change, opts = {}, allow) => async (dir) => {
     change(state, dir, save);
     const second = engine(s.url, save);
     const r = await finish(second);
-    return judge(r, allow);
+    return judge(r, allow, sure);
   } finally { s.end(); }
 };
 const page = (status = 200, body = PAGE, type = 'text/html; charset=utf-8') => (req, res) => { res.writeHead(status, { 'content-type': type, 'content-length': body.length }); res.end(body); return true; };
@@ -103,26 +105,26 @@ const GROUPS = {
     'a sign-in page instead of the file': simple(page()),
     'a JSON error instead of the file': simple(page(200, Buffer.from('{"error":"limit reached"}'), 'application/json'), {}, []),
     'a sign-in page when the download is resumed': resumed((s) => { s.answer = page(); }),
-    'a sign-in page for one part': simple(later(2, (req, res, n) => (n === 3 ? page()(req, res) : false))),
-    'a sign-in page labelled as a part': simple(later(1, (req, res, n) => { if (n !== 3) return false; const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range); res.writeHead(206, { 'content-type': 'text/html', 'content-range': `bytes ${m[1]}-${Number(m[1]) + PAGE.length - 1}/${PAGE.length}`, 'content-length': PAGE.length }); res.end(PAGE); return true; })),
+    'a sign-in page for one part': must(simple(later(2, (req, res, n) => (n === 3 ? page()(req, res) : false)))),
+    'a sign-in page labelled as a part': must(simple(later(1, (req, res, n) => { if (n !== 3) return false; const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range); res.writeHead(206, { 'content-type': 'text/html', 'content-range': `bytes ${m[1]}-${Number(m[1]) + PAGE.length - 1}/${PAGE.length}`, 'content-length': PAGE.length }); res.end(PAGE); return true; }))),
   },
   sizes: {
-    'no size, sent whole': simple((req, res) => { res.writeHead(200, { 'content-type': 'application/zip' }); res.end(FILE); return true; }),
+    'no size, sent whole': must(simple((req, res) => { res.writeHead(200, { 'content-type': 'application/zip' }); res.end(FILE); return true; })),
     'no size, cut in the middle': simple((req, res) => { res.writeHead(200, { 'content-type': 'application/zip' }); res.write(FILE.subarray(0, 2 * MB), () => setTimeout(() => res.destroy(), 50)); return true; }),
     'size given, connection closed early every time': simple((req, res) => { res.writeHead(200, { 'content-type': 'application/zip', 'content-length': FILE.length }); res.write(FILE.subarray(0, MB), () => setTimeout(() => res.destroy(), 50)); return true; }),
     'more bytes than the size says': simple((req, res) => { const { socket } = res; socket.write(`HTTP/1.1 200 OK\r\ncontent-type: application/zip\r\ncontent-length: ${FILE.length}\r\nconnection: close\r\n\r\n`); socket.write(FILE); socket.end(Buffer.alloc(5000)); return true; }),
-    'every third part cut short': simple((req, res, n) => { if (n % 3) return false; const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || 'bytes=0-'); const a = Number(m[1]); const b = Number(m[2] || FILE.length - 1); res.writeHead(206, { 'content-range': `bytes ${a}-${b}/${FILE.length}`, 'content-length': b - a + 1 }); res.write(FILE.subarray(a, a + 20000), () => setTimeout(() => res.destroy(), 10)); return true; }),
+    'every third part cut short': must(simple((req, res, n) => { if (n % 3) return false; const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || 'bytes=0-'); const a = Number(m[1]); const b = Number(m[2] || FILE.length - 1); res.writeHead(206, { 'content-range': `bytes ${a}-${b}/${FILE.length}`, 'content-length': b - a + 1 }); res.write(FILE.subarray(a, a + 20000), () => setTimeout(() => res.destroy(), 10)); return true; })),
   },
   versions: {
-    'no ETag and no date': simple(undefined, { etag: '' }),
-    'a new ETag on every answer, the same file': simple((req, res) => { res.setHeader('etag', `"${Math.random()}"`); return false; }, { etag: '' }),
+    'no ETag and no date': must(simple(undefined, { etag: '' })),
+    'a new ETag on every answer, the same file': must(simple((req, res) => { res.setHeader('etag', `"${Math.random()}"`); return false; }, { etag: '' })),
     // A different ETag alone counts as the same file on another server of a CDN (http.js isNewVersion); a different date too is another file.
     'another file of the same size on every second server': simple((req, res, n) => { if (n % 2) { res.setHeader('last-modified', 'Mon, 01 Jun 2026 10:00:00 GMT'); return false; } const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || 'bytes=0-'); const a = Number(m[1]); const b = Number(m[2] || OTHER.length - 1); res.writeHead(206, { etag: '"two"', 'last-modified': 'Tue, 02 Jun 2026 10:00:00 GMT', 'content-range': `bytes ${a}-${b}/${OTHER.length}`, 'content-length': b - a + 1 }); res.end(OTHER.subarray(a, b + 1)); return true; }, {}, [FILE, OTHER]),
-    'the file was replaced before the resume': resumed((s) => { s.answer = (req, res) => { const m = req.headers['if-range'] === '"two"' || !req.headers['if-range'] ? /bytes=(\d+)-(\d*)/.exec(req.headers.range || '') : null; const a = m ? Number(m[1]) : 0; const b = m && m[2] ? Number(m[2]) : OTHER.length - 1; res.writeHead(m ? 206 : 200, { etag: '"two"', 'accept-ranges': 'bytes', 'content-length': b - a + 1, ...(m ? { 'content-range': `bytes ${a}-${b}/${OTHER.length}` } : {}) }); res.end(OTHER.subarray(a, b + 1)); return true; }; }, {}, [FILE, OTHER]),
+    'the file was replaced before the resume': must(resumed((s) => { s.answer = (req, res) => { const m = req.headers['if-range'] === '"two"' || !req.headers['if-range'] ? /bytes=(\d+)-(\d*)/.exec(req.headers.range || '') : null; const a = m ? Number(m[1]) : 0; const b = m && m[2] ? Number(m[2]) : OTHER.length - 1; res.writeHead(m ? 206 : 200, { etag: '"two"', 'accept-ranges': 'bytes', 'content-length': b - a + 1, ...(m ? { 'content-range': `bytes ${a}-${b}/${OTHER.length}` } : {}) }); res.end(OTHER.subarray(a, b + 1)); return true; }; }, {}, [FILE, OTHER])),
   },
   compression: {
     // Asked for the plain file, a server may still compress: the saved file must be one or the other, whole.
-    'compressed although not asked for': simple((req, res) => { res.writeHead(200, { 'content-type': 'application/zip', 'content-encoding': 'gzip', 'content-length': zipped.length }); res.end(zipped); return true; }, {}, [FILE, zipped]),
+    'compressed although not asked for': must(simple((req, res) => { res.writeHead(200, { 'content-type': 'application/zip', 'content-encoding': 'gzip', 'content-length': zipped.length }); res.end(zipped); return true; }, {}, [FILE, zipped])),
     'compressed and cut': simple((req, res) => { res.writeHead(200, { 'content-type': 'application/zip', 'content-encoding': 'gzip' }); res.write(zipped.subarray(0, MB), () => setTimeout(() => res.destroy(), 30)); return true; }),
   },
   disk: {
@@ -134,42 +136,49 @@ const GROUPS = {
       const s = await serve(); const file = path.join(dir, 'a-file'); fs.writeFileSync(file, 'x'); // a file where the folder should be
       try { return judge(await finish(engine(s.url, path.join(file, 'sub', 'file.zip')))); } finally { s.end(); }
     },
-    'a very long name from the server': async (dir) => {
+    'a very long name from the server': must(async (dir, sure) => {
       const s = await serve((req, res) => { res.setHeader('content-disposition', `attachment; filename="${'long name '.repeat(80)}.zip"`); return false; });
-      try { const r = await finish(engine(s.url, path.join(dir, 'file.zip'), { allowRename: true })); return judge(r) || (r.state === 'done' && path.dirname(r.file) !== dir ? 'the file left its folder' : ''); } finally { s.end(); }
-    },
-    'a name that leads out of the folder': async (dir) => {
+      try { const r = await finish(engine(s.url, path.join(dir, 'file.zip'), { allowRename: true })); return judge(r, [FILE], sure) || (r.state === 'done' && path.dirname(r.file) !== dir ? 'the file left its folder' : ''); } finally { s.end(); }
+    }),
+    'a name that leads out of the folder': must(async (dir, sure) => {
       const s = await serve((req, res) => { res.setHeader('content-disposition', 'attachment; filename="../../../outside.zip"'); return false; });
-      try { const r = await finish(engine(s.url, path.join(dir, 'file.zip'), { allowRename: true })); return judge(r) || (r.state === 'done' && path.dirname(r.file) !== dir ? 'the file left its folder' : ''); } finally { s.end(); }
-    },
-    'the progress file is damaged': resumed((s, dir) => { for (const f of fs.readdirSync(dir)) if (f.endsWith('.meta')) fs.writeFileSync(path.join(dir, f), '{"segments":[{"start":0,"end":999'); }),
-    'the half-finished file was cut': resumed((s, dir) => { for (const f of fs.readdirSync(dir)) if (f.endsWith('.part')) fs.truncateSync(path.join(dir, f), 1000); }),
+      try { const r = await finish(engine(s.url, path.join(dir, 'file.zip'), { allowRename: true })); return judge(r, [FILE], sure) || (r.state === 'done' && path.dirname(r.file) !== dir ? 'the file left its folder' : ''); } finally { s.end(); }
+    }),
+    'the progress file is damaged': must(resumed((s, dir) => { for (const f of fs.readdirSync(dir)) if (f.endsWith('.meta')) fs.writeFileSync(path.join(dir, f), '{"segments":[{"start":0,"end":999'); })),
+    'the half-finished file was cut': must(resumed((s, dir) => { for (const f of fs.readdirSync(dir)) if (f.endsWith('.part')) fs.truncateSync(path.join(dir, f), 1000); })),
   },
   kills: {
-    'killed at 25 random moments, then finished': async (dir) => {
-      const s = await serve(); const save = path.join(dir, 'file.zip');
+    'killed again and again while it runs, then finished': must(async (dir, sure) => {
+      const s = await serve(undefined, { pause: 250 }); const save = path.join(dir, 'file.zip'); // slow enough to be caught in the middle
+      const saved = () => { try { return JSON.parse(fs.readFileSync(`${save}.part.meta`, 'utf8')).segments.reduce((n, x) => n + x.done, 0); } catch { return 0; } }; // none yet
       try {
-        for (let i = 0; i < 25 && !fs.existsSync(save); i++) {
+        let caught = 0; let kills = 0;
+        while (kills < 25 && !fs.existsSync(save)) {
           const p = spawn(process.execPath, [__filename, '--child', s.url, save], { cwd: root, stdio: 'ignore' });
           const ended = new Promise((r) => { p.on('exit', r); });
-          await sleep(120 + Math.random() * 500);
-          p.kill('SIGKILL'); await ended;
+          const before = saved();
+          await Promise.race([ended, sleep(600 + Math.random() * 900)]);
+          p.kill('SIGKILL'); await ended; kills++;
+          if (saved() > before) caught++; // this one got further before it was killed
         }
-        return judge(await finish(engine(s.url, save)));
+        // The file as the last program left it, or finished now from what is there.
+        const why = fs.existsSync(save) ? judge({ state: 'done', file: save }) : judge(await finish(engine(s.url, save)), [FILE], sure);
+        console.log(`      ${caught} of ${kills} kills came after new progress`);
+        return why || (caught < 3 ? `the test itself caught only ${caught} of ${kills} kills after some progress` : '');
       } finally { s.end(); }
-    },
+    }),
   },
   limits: {
-    'a speed limit of 2 MB/s, kept within 15 %': async (dir) => {
+    'a speed limit of 2 MB/s, kept within 15 %': must(async (dir, sure) => {
       const s = await serve(); const limiter = new RateLimiter(2 * MB);
-      try { const t0 = Date.now(); const why = judge(await finish(engine(s.url, path.join(dir, 'file.zip'), { limiter }))); const took = (Date.now() - t0) / 1000; // the first second's worth comes at once
+      try { const t0 = Date.now(); const why = judge(await finish(engine(s.url, path.join(dir, 'file.zip'), { limiter })), [FILE], sure); const took = (Date.now() - t0) / 1000; // the first second's worth comes at once
         return why || (took < 2 * 0.85 || took > 3 * 1.15 ? `6 MB took ${took.toFixed(1)} s, expected 2 to 3 s` : ''); } finally { s.end(); }
-    },
-    'the limit is changed during the download': async (dir) => {
+    }),
+    'the limit is changed during the download': must(async (dir, sure) => {
       const s = await serve(); const limiter = new RateLimiter(256 * 1024);
-      try { const dl = engine(s.url, path.join(dir, 'file.zip'), { limiter }); const r = finish(dl); await sleep(1500); const slow = dl.received; limiter.setRate(0); const t0 = Date.now(); const why = judge(await r); const took = Date.now() - t0;
+      try { const dl = engine(s.url, path.join(dir, 'file.zip'), { limiter }); const r = finish(dl); await sleep(1500); const slow = dl.received; limiter.setRate(0); const t0 = Date.now(); const why = judge(await r, [FILE], sure); const took = Date.now() - t0;
         return why || (slow > 1.2 * MB ? `${Math.round(slow / 1024)} KB in 1.5 s at a limit of 256 KB/s` : took > 8000 ? `still slow after the limit was removed (${took} ms)` : ''); } finally { s.end(); }
-    },
+    }),
   },
 };
 
@@ -183,7 +192,7 @@ async function main() {
       const t0 = Date.now();
       let why;
       try { why = await run(dir); } catch (e) { why = `the engine threw: ${e.message}`; }
-      fs.rmSync(dir, { recursive: true, force: true });
+      try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch {} // Windows may still hold a file; the runner is thrown away
       rows.push(`| ${g} | ${name} | ${why || 'right'} | ${((Date.now() - t0) / 1000).toFixed(1)} s |`);
       console.log(`${why ? 'WRONG' : 'ok   '} ${g}: ${name}${why ? `: ${why}` : ''}`);
       if (why) findings.push({ check: `downloads-${g}`, rule: name, file: 'src/main/download/http.js', line: 1, severity: 'medium', message: `${process.platform === 'win32' ? 'Windows' : 'Linux'}, ${name}: ${why}.` });

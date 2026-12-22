@@ -56,3 +56,11 @@ test('qc-issues: a long list fits in an issue (GitHub takes 65,536 characters)',
   assert.ok(w.body.length < 60000, `${w.body.length} characters`);
   assert.match(w.body, /and 2\d\d\d more/);
 });
+
+test('qc-issues: a fuzz issue is one per parser and keeps its first input', () => {
+  const fz = (rule, message) => ({ ...f('fuzz', 'src/main/media/hls.js', 1), rule, message });
+  const o = { ...opts, group: 'hostile' };
+  const open = issuesFor([fz('hls', 'input one')], o).map((w) => ({ number: 1, body: w.body }));
+  const p = plan(issuesFor([fz('picture', 'x'), fz('hls', 'input two')], o), open);
+  assert.deepStrictEqual([p.create.map((w) => w.key), p.update], [['fuzz-picture:src/main/media/hls.js'], []]);
+});

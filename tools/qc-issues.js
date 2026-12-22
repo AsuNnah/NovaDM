@@ -72,7 +72,7 @@ const cell = (s) => String(s).replace(/\|/g, '\\|').replace(/\n/g, ' ');
 function issuesFor(findings, { repo, commit, group = 'code' }) {
   const groups = new Map();
   for (const f of findings) {
-    const key = `${f.check}:${f.file}`;
+    const key = f.check === 'fuzz' ? `fuzz-${f.rule}:${f.file}` : `${f.check}:${f.file}`; // one per parser: two can share a file
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(f);
   }
@@ -99,7 +99,7 @@ function issuesFor(findings, { repo, commit, group = 'code' }) {
       '',
       'Fix it as a normal NovaDM change: its own pull request, and a test that fails first wherever behaviour changes.',
     ].join('\n');
-    return { key, title: `${KIND[check]} in ${file}`, body, severity, count: list.length };
+    return { key, title: `${KIND[check]}${check === 'fuzz' ? ` ${list[0].rule}` : ''} in ${file}`, body, severity, count: list.length };
   });
 }
 
@@ -115,7 +115,8 @@ function plan(wanted, open, max = MAX, all = wanted, ours = () => true, summaryK
   const byKey = new Map(open.filter((i) => keyOf(i.body)).map((i) => [keyOf(i.body), i]));
   const fresh = wanted.filter((w) => !byKey.has(w.key))
     .sort((a, b) => (a.severity === b.severity ? b.count - a.count : a.severity === 'medium' ? -1 : 1));
-  const update = wanted.filter((w) => byKey.has(w.key) && !same(byKey.get(w.key).body, w.body)).map((w) => ({ ...w, number: byKey.get(w.key).number }));
+  // A fuzz issue keeps the input it was opened with: another night finds another one.
+  const update = wanted.filter((w) => byKey.has(w.key) && !w.key.startsWith('fuzz-') && !same(byKey.get(w.key).body, w.body)).map((w) => ({ ...w, number: byKey.get(w.key).number }));
   const keys = new Set(all.map((w) => w.key));
   const close = open.filter((i) => keyOf(i.body) && !keyOf(i.body).startsWith('summary') && ours(keyOf(i.body)) && !keys.has(keyOf(i.body)));
   const waiting = fresh.slice(max);

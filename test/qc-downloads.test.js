@@ -17,5 +17,6 @@ test('qc downloads: a wrong, short or missing file marked as finished is found',
   assert.match(judge({ state: 'done', file }), /no file/);
   assert.strictEqual(judge({ state: 'error', error: 'HTTP 403' }), '');
   assert.match(judge({ state: 'error' }), /without saying why/);
+  assert.match(judge({ state: 'error', error: 'x' }, [FILE], true), /gave up/, 'where the file could be had');
   assert.match(judge({ state: 'hang', error: 'not finished' }), /not finished/);
 });

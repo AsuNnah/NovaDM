@@ -15,6 +15,9 @@ on:
 permissions:
   contents: read
 
+env:
+  ELECTRON_OVERRIDE_DIST_PATH: /none # the code runs without the app: don't download Electron
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
@@ -40,8 +43,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: 1 # the engine runs without the app
       - name: Downloads when things go wrong
         run: mkdir -p out && node tools/qc-downloads.js --group "$GROUP" --out out/findings.json
         env:

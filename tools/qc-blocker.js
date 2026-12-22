@@ -46,12 +46,13 @@ async function badLists() {
   const net = require('../src/main/net');
   const real = net.fetchBuffer; const realError = console.error;
   const out = [];
-  const answers = { 'a web page': '<!DOCTYPE html><title>502</title>Bad gateway', 'half a list': '! Title: list\n||other.example^\n', 'an empty answer': '' };
+  const goodRules = Array.from({ length: 500 }, (_, i) => `||ads${i}.example^`);
+  const answers = { 'a web page': '<!DOCTYPE html><title>502</title>Bad gateway', 'half a list': `! Title: list\n${goodRules.slice(250).join('\n')}\n`, 'an empty answer': '' };
   for (const [name, body] of Object.entries(answers)) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-lists-'));
     net.fetchBuffer = async (url) => ({ status: 200, body: Buffer.from(/resources\.json/.test(url) ? '{"redirects":[],"scriptlets":[]}' : body) });
     const b = Object.create(AdBlocker.prototype);
-    const good = ElectronBlocker.parse(Array.from({ length: 500 }, (_, i) => `||ads${i}.example^`).join('\n'));
+    const good = ElectronBlocker.parse(goodRules.join('\n'));
     Object.assign(b, { settings: { get: () => undefined, data: {}, store: { save() {} } }, cachePath: path.join(dir, 'e.bin'), myApplied: [], engine: good, ready: true, emit() {} });
     console.error = () => {}; // NovaDM may log the refusal
     try { await b.refresh(); } finally { console.error = realError; net.fetchBuffer = real; fs.rmSync(dir, { recursive: true, force: true }); }
@@ -65,7 +66,7 @@ async function main() {
   const add = (check, rule, message, severity = 'medium') => { findings.push({ check, rule, file: SRC, line: 1, message, severity }); };
 
   const bad = await badLists();
-  for (const name of bad) add('blocker-badlists', name, `When the list servers answer with ${name}, a refresh throws the good lists away and blocks nothing (or almost nothing) until the next one.`);
+  for (const name of bad) add('blocker-badlists', name, `When the list servers answer with ${name}, a refresh throws the good lists away: ads they blocked get through until the next one.`);
   say.push(`| Bad list answers | ${bad.length ? `lost the good lists: ${bad.join(', ')}` : 'the good lists stay'} |`);
 
   // Today's lists, each once.
@@ -80,7 +81,7 @@ async function main() {
     if (why) add('blocker-lists', name, `The filter list ${u}: ${why}.`);
     else if (before[u] && sizes[u] < before[u] / 2) add('blocker-lists', name, `The filter list ${u} shrank from ${before[u]} to ${sizes[u]} lines since the last run.`);
   }));
-  if (arg('--history')) fs.writeFileSync(arg('--history'), JSON.stringify({ ...before, ...sizes }));
+  if (arg('--history')) fs.writeFileSync(arg('--history'), JSON.stringify({ ...before, ...Object.fromEntries(Object.entries(sizes).filter(([u, n]) => !(n < before[u] / 2))) })); // a shrunken list is measured against its old size until it is back
   say.push(`| Filter lists | ${texts.size} of ${new Set([...adsAndTrackingLists, ...EXTRA]).size} fine, ${Object.values(sizes).reduce((a, b) => a + b, 0)} lines |`);
 
   // The engine as NovaDM builds it, from the same texts.

@@ -30,8 +30,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: 1 # the checks read code, they don't start the app
       - name: Code checks on the lines this change adds
         run: node tools/qc.js code --base "origin/$BASE"
         env:
@@ -52,8 +50,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
       - name: Code checks on the whole repository
         run: node tools/qc.js code --out "$RUNNER_TEMP/findings.json"
       - name: File the findings as issues
