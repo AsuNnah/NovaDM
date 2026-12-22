@@ -186,9 +186,14 @@ function coverageFindings(cov, files, changed, text = readSrc) {
 // --no-renames: a test that is renamed and extended is a changed test.
 const changedTests = (base, pattern = /^test\/.*\.test\.js$/) => git('diff', '--name-only', '--no-renames', '--diff-filter=AM', `${base}...HEAD`).split('\n').filter((f) => pattern.test(f));
 /** Runs one test file and returns { ok, ran, log }. Force-exit: a test that fails before it closes its server would hang. */
+/** What failed in a TAP report: each test's name and its first error line. */
+function failedTests(tap) {
+  return [...tap.matchAll(/^ *not ok \d+ - (.*)\n(?:(?! *(?:not )?ok ).*\n)*? *error: (.*(?:\n.*\S.*)?)/gm)].map((m) => `${m[1]}: ${m[2].replace(/\s+/g, ' ')}`.slice(0, 300));
+}
+
 function runTest(file, cwd) {
   const r = spawnSync(process.execPath, ['--test', '--test-timeout=120000', '--test-force-exit', '--test-reporter=tap', file], { cwd, encoding: 'utf8', maxBuffer: 1 << 28, env: testEnv() });
-  return { ok: r.status === 0, ran: /^# tests [1-9]/m.test(r.stdout), log: (r.stderr || r.stdout).slice(0, 500) };
+  return { ok: r.status === 0, ran: /^# tests [1-9]/m.test(r.stdout), log: (r.stderr || r.stdout).slice(0, 500), failed: failedTests(r.stdout) };
 }
 
 function failFirst(base) {
@@ -226,10 +231,11 @@ function repeat(base, runs = 10) {
   const failed = new Map();
   for (let i = 0; i < runs && tests.length; i++) {
     for (const t of tests) {
-      if (!runTest(t, root).ok) failed.set(t, (failed.get(t) || 0) + 1);
+      const r = runTest(t, root);
+      if (!r.ok) failed.set(t, [...(failed.get(t) || []), r.failed.join('; ') || r.log]);
     }
   }
-  return { findings: [...failed].map(([t, n]) => finding('repeat', 'unstable', t, 1, `Failed ${n} of ${runs} runs in a row on the same code.`)),
+  return { findings: [...failed].map(([t, n]) => finding('repeat', 'unstable', t, 1, `Failed ${n.length} of ${runs} runs in a row on the same code. ${[...new Set(n)].join(' | ')}`)),
     text: tests.length ? `${tests.length} new or changed test file(s), ${runs} runs each.` : 'No new or changed test.' };
 }
 
@@ -458,4 +464,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e.message); process.exit(1); });
 
-module.exports = { git, arg, changedLines, touches, annotation, parseLcov, coverageFindings, ranges, failFirst, shards, readsSource, usedAsMember, uiFindings, wording };
+module.exports = { git, arg, changedLines, touches, annotation, parseLcov, coverageFindings, ranges, failFirst, shards, readsSource, usedAsMember, failedTests, uiFindings, wording };
