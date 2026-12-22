@@ -1,5 +1,5 @@
 'use strict';
-// Code checks for GitHub (qc-code.yml). Strict on purpose: unused and unreachable code, silent mistakes.
+// Code checks for GitHub (pull-request.yml, findings.yml). Strict on purpose: unused and unreachable code, silent mistakes.
 const fs = require('fs');
 const path = require('path');
 const js = require('@eslint/js');

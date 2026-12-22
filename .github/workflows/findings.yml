@@ -27,9 +27,6 @@ concurrency:
   group: findings-${{ github.event_name }}-${{ github.event.schedule || inputs.what }}
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
-env:
-  GH_TOKEN: ${{ github.token }}
-
 jobs:
   # ---- after a merge ----
   code:
@@ -49,9 +46,20 @@ jobs:
         with:
           apt: libarchive-tools
           electron: 'true'
-      - run: node tools/qc.js code --out "$RUNNER_TEMP/code.json" && node tools/qc-issues.js "$RUNNER_TEMP/code.json"
+      # The token only where issues are filed: not for install scripts, tests or fuzzers.
+      - run: node tools/qc.js code --out "$RUNNER_TEMP/code.json"
       - if: ${{ !cancelled() }}
-        run: node tools/qc.js tests --out "$RUNNER_TEMP/tests.json" && node tools/qc-issues.js "$RUNNER_TEMP/tests.json"
+        env: &token
+          GH_TOKEN: ${{ github.token }}
+        run: test ! -f "$RUNNER_TEMP/code.json" || node tools/qc-issues.js "$RUNNER_TEMP/code.json"
+      - if: ${{ !cancelled() }}
+        run: node tools/qc.js tests --out "$RUNNER_TEMP/tests.json"
+      - if: ${{ !cancelled() }}
+        env: *token
+        run: test ! -f "$RUNNER_TEMP/tests.json" || node tools/qc-issues.js "$RUNNER_TEMP/tests.json"
+      - name: Unit tests of what was merged # two pull requests can each pass and still break each other
+        if: ${{ !cancelled() }}
+        run: npm test
 
   # ---- every night ----
   app:
@@ -77,6 +85,7 @@ jobs:
     timeout-minutes: 10
     permissions: *file-issues
     env:
+      GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TITLE: Nightly tests need attention
       RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -102,10 +111,14 @@ jobs:
       - *checkout
       - uses: ./.github/actions/setup
       - name: Known security problems in the version users have
+        env: *token
         run: node tools/qc-cve.js --ref "$(git tag --list 'v[0-9]*' | sort -V | tail -1)" --issue
       - name: Broken input for every parser
         if: ${{ !cancelled() }}
-        run: node tools/qc-fuzz.js --seconds 300 --out "$RUNNER_TEMP/fuzz.json"; test ! -f "$RUNNER_TEMP/fuzz.json" || node tools/qc-issues.js "$RUNNER_TEMP/fuzz.json"
+        run: node tools/qc-fuzz.js --seconds 300 --out "$RUNNER_TEMP/fuzz.json"
+      - if: ${{ !cancelled() }}
+        env: *token
+        run: test ! -f "$RUNNER_TEMP/fuzz.json" || node tools/qc-issues.js "$RUNNER_TEMP/fuzz.json"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ !cancelled() }}
         with: # the lists' sizes of the last run
@@ -114,7 +127,10 @@ jobs:
           restore-keys: lists-
       - name: The ad blocker with today's lists
         if: ${{ !cancelled() }}
-        run: node tools/qc-blocker.js --history lists.json --out "$RUNNER_TEMP/blocker.json" && node tools/qc-issues.js "$RUNNER_TEMP/blocker.json"
+        run: node tools/qc-blocker.js --history lists.json --out "$RUNNER_TEMP/blocker.json"
+      - if: ${{ !cancelled() }}
+        env: *token
+        run: test ! -f "$RUNNER_TEMP/blocker.json" || node tools/qc-issues.js "$RUNNER_TEMP/blocker.json"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ !cancelled() && hashFiles('lists.json') != '' }}
         with:
@@ -157,7 +173,7 @@ jobs:
           path: trends.json
           key: trends-${{ github.run_id }}
           restore-keys: trends-
-      - run: node tools/qc-trends.js measure --old "$(git tag --list 'v[0-9]*' | sort -V | tail -1)" --history trends.json --out "$RUNNER_TEMP/speed.json" && node tools/qc-issues.js "$RUNNER_TEMP/speed.json"
+      - run: node tools/qc-trends.js measure --old "$(git tag --list 'v[0-9]*' | sort -V | tail -1)" --history trends.json --out "$RUNNER_TEMP/speed.json"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: trends.json
@@ -167,6 +183,9 @@ jobs:
           name: trends
           path: trends.json
           retention-days: 90
+      - if: ${{ !cancelled() }}
+        env: *token
+        run: test ! -f "$RUNNER_TEMP/speed.json" || node tools/qc-issues.js "$RUNNER_TEMP/speed.json"
 
   # ---- every week ----
   screens:
@@ -184,10 +203,20 @@ jobs:
           apt: libarchive-tools xvfb
           electron: 'true'
       - name: Every screen, accessibility, wording
-        run: node tools/qc.js ui --out "$RUNNER_TEMP/ui.json" --pictures "$RUNNER_TEMP/screens" && node tools/qc-issues.js "$RUNNER_TEMP/ui.json"
+        run: node tools/qc.js ui --out "$RUNNER_TEMP/ui.json" --pictures "$RUNNER_TEMP/screens"
+      - if: ${{ !cancelled() }}
+        env: *token
+        run: test ! -f "$RUNNER_TEMP/ui.json" || node tools/qc-issues.js "$RUNNER_TEMP/ui.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: screens
+          path: ${{ runner.temp }}/screens
+          retention-days: 14
       - name: Tests that pass only sometimes
         if: ${{ !cancelled() }}
         env:
+          GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           mkdir -p "$RUNNER_TEMP/nights"
@@ -260,7 +289,8 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ${{ runner.temp }}/all
-      - run: |
+      - env: *token
+        run: |
           file() { # <name of the results> <how many parts there must be>
             mkdir -p "$RUNNER_TEMP/$1"; mv "$RUNNER_TEMP/all/$1-"* "$RUNNER_TEMP/$1/" 2>/dev/null || { echo "$1: no results in this run"; return 0; }
             node tools/qc-issues.js --merge "$RUNNER_TEMP/$1" --expect "$2"

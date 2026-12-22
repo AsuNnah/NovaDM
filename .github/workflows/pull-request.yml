@@ -6,7 +6,7 @@
 name: Pull request
 
 on:
-  pull_request:
+  pull_request: # a "bug" label added later counts from the next push on
 
 permissions:
   contents: read
