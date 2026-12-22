@@ -173,7 +173,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && (github.event.schedule == '47 4 * * 6' || inputs.what == 'weekly' || inputs.what == 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    permissions: &file-issues-read-runs
+    permissions:
       contents: read
       issues: write
       actions: read # the reports of the nightly runs
