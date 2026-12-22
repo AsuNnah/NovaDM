@@ -416,6 +416,8 @@ class DownloadManager extends EventEmitter {
     });
     engine.on('done', () => {
       this.addActiveTime(rec);
+      // Its 'renamed' was ignored when a pause or cancel came just before: the file is where the engine put it.
+      if (engine.savePath && rec.kind !== 'torrent') { rec.savePath = engine.savePath; rec.name = path.basename(rec.savePath); }
       rec.state = 'done'; rec.completedAt = Date.now(); rec.speed = 0; rec.percent = 100;
       if (this.records.get(rec.id) !== rec) return; // cancelled in its last moment: cancel() deletes the file
       // The last progress event comes after 'done' and is dropped as late, so take the final count here.

@@ -21,6 +21,7 @@ const crypto = require('crypto');
 const { fileURLToPath } = require('url');
 const { EventEmitter } = require('events');
 const { specFromUrl } = require('./add-flow');
+const { refererFor } = require('./net');
 const { encryptPassword, decryptPassword } = require('./proxy');
 
 const MAX_BODY = 1024 * 1024;
@@ -203,11 +204,11 @@ class LocalApi extends EventEmitter {
     if (!urls.length) return { ok: false, error: 'No http(s) or magnet link given' };
     const headers = {};
     for (const [k, v] of Object.entries(body.headers || {})) if (typeof v === 'string' && /^[a-z0-9-]+$/i.test(k)) headers[k.toLowerCase()] = v;
-    if (typeof body.referer === 'string' && /^https?:/i.test(body.referer)) headers.referer = body.referer;
+    const referer = typeof body.referer === 'string' && /^https?:/i.test(body.referer) ? body.referer : '';
     if (typeof body.cookies === 'string' && body.cookies) headers.cookie = body.cookies;
-    const pageUrl = typeof body.pageUrl === 'string' ? body.pageUrl : headers.referer || '';
+    const pageUrl = typeof body.pageUrl === 'string' ? body.pageUrl : referer || headers.referer || '';
     const specs = urls.map((u) => {
-      const s = { ...specFromUrl(u, { pageUrl }), headers: { ...headers } };
+      const s = { ...specFromUrl(u, { pageUrl }), headers: { ...headers, ...(referer ? { referer: refererFor(referer, u) } : {}) } };
       if (urls.length === 1 && typeof body.name === 'string' && body.name) s.name = body.name;
       if (typeof body.size === 'number' && urls.length === 1) s.size = body.size;
       return s;
@@ -264,7 +265,7 @@ function readJson(req) {
 function parseLaunchArgs(argv, platform = process.platform) {
   const out = [];
   // A link from another app must not bring start arguments of its own (a quote in it could end the argument).
-  const linked = argv.some((a) => /^novadm:/i.test(a));
+  const linked = argv.some((a, i) => /^novadm:/i.test(a) || (/^magnet:/i.test(a) && argv[i - 1] !== '--add'));
   const args = argv.map((a) => { if (/^file:\/\/.*\.torrent$/i.test(a)) { try { return fileURLToPath(a); } catch {} } return a; });
   for (let i = 0; i < args.length; i++) {
     const a = String(args[i]);

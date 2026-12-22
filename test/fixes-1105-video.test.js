@@ -136,3 +136,23 @@ test('cancelled while picture and sound are joined: no file, no "ready"', async 
   dl.start(); await started; await dl.cancel(); await sleep(700);
   assert.deepStrictEqual(seen, []); assert.deepStrictEqual(fs.readdirSync(path.dirname(dl.savePath)), []);
 });
+
+test('live: a recording that got nothing is an error, not an empty file', async (t) => {
+  const s = await serve(t, (u) => (u === '/l.m3u8' ? list(['p0.ts', 'p1.ts'], { end: false }) : 403));
+  const dl = hls(`${s.url}/l.m3u8`, save(t)); const end = outcome(dl);
+  while (dl.liveGaps < 2) await sleep(50);
+  dl.stopRecording();
+  assert.match(String(await end), /403/); assert.ok(!fs.existsSync(dl.savePath));
+});
+
+test('live DASH: starting again keeps the recording a crash left; a failed join leaves no half file', async (t) => {
+  const dl = new MergeDownload({ id: 'm', source: { type: 'dash' }, savePath: save(t), ffmpeg: { available: () => true, merge: async (_v, _a, out) => { fs.writeFileSync(out, 'half'); throw new Error('no'); } } });
+  dl.live = true; dl.writeOut = async () => {}; dl.saveMeta = () => {}; dl.fetchPart = async () => Buffer.alloc(8);
+  const dir = path.dirname(dl.savePath);
+  Object.assign(dl, { tracks: [{ kind: 'video', ready: new Map([[0, Buffer.alloc(8)]]) }, { kind: 'audio', ready: new Map([[0, Buffer.alloc(8)]]) }], writeTrack: async () => {} });
+  fs.writeFileSync(`${dl.savePath}.video.part`, 'an earlier picture');
+  await dl.prepareFiles();
+  assert.ok(fs.readdirSync(dir).some((f) => fs.readFileSync(path.join(dir, f)).toString() === 'an earlier picture'));
+  await assert.rejects(dl.finishFiles(), /no/);
+  assert.ok(!fs.existsSync(dl.savePath));
+});

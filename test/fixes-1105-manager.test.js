@@ -185,3 +185,18 @@ test('"Refresh link" is not offered where it can not work', () => {
   assert.ok(labels({ kind: 'http' }).some((l) => /^Refresh link/.test(l))); assert.ok(!labels({ kind: 'merge' }).some((l) => /^Refresh link/.test(l)));
   assert.ok(!labels({ kind: 'convert', state: 'done' }).includes('Download again'));
 });
+
+test('paused in its last moment, a download still knows the name it got, and never another program\'s file', async () => {
+  const { m, dir } = manager(); const engine = new EventEmitter(); m.makeEngine = () => engine; engine.progress = () => ({}); engine.start = () => {};
+  const rec = { id: 'p', kind: 'http', state: 'queued', name: 'a.pdf', savePath: path.join(dir, 'a.pdf'), sources: ['https://a.example/a.pdf'], category: 'documents' }; m.records.set('p', rec);
+  await m.run(rec); m.engines.delete('p'); fs.writeFileSync(rec.savePath, 'of another program');
+  engine.savePath = path.join(dir, 'a (1).pdf'); fs.writeFileSync(engine.savePath, 'ours'); engine.emit('renamed', engine.savePath); engine.emit('done');
+  assert.strictEqual(rec.name, 'a (1).pdf');
+  await m.cancel('p', true);
+  assert.deepStrictEqual([fs.existsSync(path.join(dir, 'a.pdf')), fs.existsSync(engine.savePath)], [true, false]);
+});
+
+test('a magnet: link brings no start arguments either; --add with a magnet link still works', () => {
+  assert.deepStrictEqual(parseLaunchArgs(['magnet:?xt=urn:btih:a', '--add', 'https://e.example/x.exe', '--start'], 'win32').map((x) => x.url), ['magnet:?xt=urn:btih:a']);
+  assert.deepStrictEqual(parseLaunchArgs(['--add', 'magnet:?xt=urn:btih:a', '--start'], 'win32'), [{ url: 'magnet:?xt=urn:btih:a', name: '', start: true }]);
+});

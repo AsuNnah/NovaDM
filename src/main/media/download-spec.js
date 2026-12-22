@@ -2,6 +2,7 @@
 // What to download for a video, sound or file the page played: a DASH manifest, an HLS stream (one playlist, or
 // picture and sound in separate playlists), or a plain file. Moved out of main.js (TD-010); main.js adds the tab.
 const { specFromUrl } = require('../add-flow');
+const { headersFor } = require('../net');
 
 /**
  * item: the detected media (registry); view: its listed form (names per variant); variantUrl: the quality picked
@@ -31,7 +32,7 @@ function downloadSpec(item, view, variantUrl, { convertTs = true } = {}) {
   if (item.kind === 'hls') {
     return {
       kind: 'hls', name, playlistUrl: chosen ? chosen.url : item.url, mirrors: item.mirrors,
-      headers: item.headers, pageUrl: item.pageUrl, size: (chosen && chosen.sizeEstimate) || item.sizeEstimate,
+      headers: chosen ? headersFor(item.headers || {}, item.url, chosen.url) : item.headers, // the playlist names the address pageUrl: item.pageUrl, size: (chosen && chosen.sizeEstimate) || item.sizeEstimate,
       convertTs, category: 'video',
       meta: { duration: (chosen && chosen.duration) || item.duration || 0, ...dims },
     };

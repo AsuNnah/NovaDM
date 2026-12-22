@@ -23,8 +23,8 @@ A version of fixes: everything found by a full check of 1.10.4.
 - An archive that can't be unpacked completely, or whose checksum is wrong, leaves no unpacked files.
 - An imported backup can only bring ad-block rules that block or hide things.
 - An extension update that wants more permissions asks you first. "No" keeps the version you have.
-- Site extensions, extension updates, the webhook and the icons NovaDM loads all use the country profile's connection, or wait
-  while it can't be used.
+- Site extensions, extension updates, the webhook and the icons NovaDM loads all use the country profile's connection, or
+  wait while it can't be used.
 - NovaDM's browser extension (0.8.0) makes sure it is talking to NovaDM before it sends a link, a cookie or its key. It
   needs NovaDM 1.10.5: load the new `browser-extension` folder.
 - A page can no longer stop NovaDM with a broken link or a huge video list.
@@ -47,8 +47,8 @@ A version of fixes: everything found by a full check of 1.10.4.
 - Playlists that always come compressed are found, and a video of the page before is no longer listed on the next page.
 - "Save sound only (.m4a)" works for videos with Opus sound.
 - The PC no longer shuts down while an archive is being unpacked or after you started another download.
-- Torrents: a removed one stops uploading, one slow answer is not a failure, and one paused while its details load still asks
-  which files you want.
+- Torrents: a removed one stops uploading, one slow answer is not a failure, and one paused while its details load still
+  asks which files you want.
 - Linux: very long names in Japanese, Chinese or Thai are shortened to what the disk accepts.
 - Downloads tell other sites only which site they come from, not the full page address.
 
@@ -56,7 +56,7 @@ A version of fixes: everything found by a full check of 1.10.4.
 - `localhost:3000`, `192.168.1.1` and other addresses on your own network open without https when you type them. A public
   site that has no https opens too.
 - A link in brackets, or with brackets in it, is pasted whole.
-- A form that opens a new tab sends what you filled in.
+- A form that opens a new tab on the same site sends what you filled in.
 - An error page or half an answer from an ad-block list server no longer replaces the good lists.
 - A muted tab stays muted after it was unloaded, and new proxy settings work at once.
 - Linux: links from other apps open as pages, and double-clicked `.torrent` and `.html` files open.

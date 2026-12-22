@@ -151,26 +151,39 @@ function uid() {
   return Date.now().toString(36) + require('crypto').randomBytes(4).toString('hex').slice(0, 6);
 }
 
+/** Where the address that starts at `from` ends: at a space or quote, or a bracket that was opened before it. */
+function linkEnd(s, from, magnet) {
+  let open = 0; let i = from;
+  for (; i < s.length; i++) {
+    const c = s[i];
+    if (/[\s"'<>]/.test(c)) break;
+    if (c === '(') open++;
+    else if (c === ')' && --open < 0) break;
+    else if (!magnet && /[\]{}]/.test(c)) break;
+    else if (!magnet && c === '[') { // only a whole [...] belongs to it: img[001-120].jpg
+      let j = i + 1;
+      while (j < s.length && !/[\s[\]"'<>]/.test(s[j])) j++;
+      if (s[j] !== ']') break;
+      i = j;
+    }
+  }
+  while (i > from && /[.,;:!?]/.test(s[i - 1])) i--; // a full stop after it
+  return i;
+}
+
 // http(s) links in a piece of text (clipboard, pasted lists), in order, without duplicates.
 function extractLinks(text, max = 1000) {
-  const out = [];
-  const seen = new Set();
-  const re = /magnet:\?[^\s"'<>]+|https?:\/\/[^\s"'<>\[\]{}]+(?:\[[^\s\]]*\][^\s"'<>\[\]{}]*)*/gi;
-  // Not part of the address: a full stop after it, and a bracket that was opened before it.
-  const trim = (u) => {
-    for (;;) {
-      const cut = u.replace(/[.,;:!?]+$/, '');
-      const next = cut.endsWith(')') && cut.split(')').length > cut.split('(').length ? cut.slice(0, -1) : cut;
-      if (next === u) return u;
-      u = next;
-    }
-  };
+  const s = String(text || '');
+  const out = new Set();
+  const re = /magnet:\?|https?:\/\//gi;
   let m;
-  while ((m = re.exec(String(text || ''))) && out.length < max) {
-    const u = trim(m[0]);
-    if (!seen.has(u)) { seen.add(u); out.push(u); }
+  while ((m = re.exec(s)) && out.size < max) {
+    const start = re.lastIndex;
+    const end = linkEnd(s, start, m[0][0].toLowerCase() === 'm');
+    if (end > start) out.add(s.slice(m.index, end));
+    re.lastIndex = Math.max(start, end);
   }
-  return out;
+  return [...out];
 }
 
 /**
@@ -295,8 +308,13 @@ function speedOf(samples, now = Date.now()) {
   return recent.length ? Math.round((recent.reduce((s, x) => s + x[1], 0) * 1000) / Math.max(1000, now - recent[0][0])) : 0;
 }
 
+/** A recording that broke off (NovaDM closed, disk full) is kept under its own name before a new one starts. */
+function keepRecording(part, savePath) {
+  try { if (fs.statSync(part).size > 0) moveInPlace(part, uniquePath(savePath.replace(/(\.\w+)?$/, ' (earlier)$1'))); } catch {} // there is none
+}
+
 module.exports = {
-  tarPath, exeName, dropMimeDefault,
+  tarPath, keepRecording, exeName, dropMimeDefault,
   CATEGORIES, CATEGORY_LABELS, extOf, categoryOf, sanitizeFilename, filenameFromDisposition,
   filenameFromUrl, ensureExt, uniquePath, moveInPlace, hostOf, retryAfterMs, siteOf, menuText, delay, uid,
   extractLinks, expandPattern, hashKind, keepPrevious, previousVersion, restorePrevious, speedOf, syncFile,

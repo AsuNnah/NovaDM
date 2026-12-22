@@ -15,7 +15,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const net = require('../net');
-const { retryAfterMs, speedOf, syncFile, uniquePath, moveInPlace } = require('../util');
+const { retryAfterMs, speedOf, syncFile, moveInPlace, keepRecording } = require('../util');
 const { readAll } = require('./merge-dl'); // the same reader, speed limits included
 const hls = require('../media/hls');
 const diagnostics = require('../diagnostics');
@@ -149,7 +149,7 @@ class HlsDownload extends EventEmitter {
       fs.mkdirSync(path.dirname(this.savePath), { recursive: true });
       if (!this.tryResume()) {
         this._reset();
-        this.keepOldRecording();
+        if (this.live) keepRecording(this.partPath, this.savePath);
         this._out = fs.openSync(this.partPath, 'w');
       }
       this.savePlaylistCopy();
@@ -171,18 +171,11 @@ class HlsDownload extends EventEmitter {
   /** A live recording can't be fetched again: when it fails, what there is becomes the finished file. */
   async keepRecording(err) {
     if (!this.live || this._cancelled || this._out === null || !this.writtenBytes || err.syscall === 'write') return false;
-    diagnostics.add('note', [`video download ${this.id}: the recording ended early: ${err.message}`]);
+    diagnostics.add('note', [`video download ${this.id}: the recording ended early: ${err.code || err.status || err.name}`]);
     this.liveEnded = true;
     await this._writerIdle;
     this.finish();
     return this.state === 'done';
-  }
-
-  /** NovaDM was closed in the middle of a recording: that part is kept under its own name before a new one starts. */
-  keepOldRecording() {
-    try {
-      if (this.live && fs.statSync(this.partPath).size > 0) moveInPlace(this.partPath, uniquePath(this.savePath.replace(/(\.\w+)?$/, ' (earlier)$1')));
-    } catch {} // there is none
   }
 
   /** The first reads: a server's hiccup is waited out, as for the parts. */
@@ -468,7 +461,7 @@ class HlsDownload extends EventEmitter {
       } catch (err) {
         if (this._stopping) return;
         if (this.live && err instanceof HttpError && err.fatal) { // gone from the server: a gap, the recording goes on
-          this.liveGaps++;
+          this.liveGaps++; this._gapError = err;
           this._ready.set(idx, null);
           this.pumpWriter();
           continue;
@@ -857,6 +850,7 @@ class HlsDownload extends EventEmitter {
   }
 
   finish() {
+    if (this.live && !this.writtenBytes && this._gapError) { this.closeOut(); this.fail(this._gapError); return; } // nothing could be recorded
     try {
       if (this._container === 'ts' && this._tx) this._tx.end();
       this.closeOut();

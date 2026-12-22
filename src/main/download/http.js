@@ -208,7 +208,7 @@ class HttpDownload extends EventEmitter {
     const h = conn.headers;
     if (!/^\s*(text\/html|application\/(xhtml|json|problem\+json))/i.test(h['content-type'] || '') || /attachment|filename/i.test(h['content-disposition'] || '')) return;
     const ext = util.extOf(path.basename(this.savePath));
-    if (!ext || TEXT_PAGE.test(ext)) return; // a page is what was asked for, or could be
+    if (TEXT_PAGE.test(ext) || util.categoryOf('x.' + ext) === 'other') return; // a page or JSON is what was asked for, or could be (.geojson, .ipynb)
     conn.abort();
     throw Object.assign(new Error('The server sent a web page instead of the file: it may want you to sign in, or the link is no longer valid. Open the download page and use “Refresh link”.'), { code: 'LINK_EXPIRED' });
   }

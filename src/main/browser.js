@@ -12,6 +12,7 @@ const { normalizeOrder, nextColor, cleanGroup, stepTab, COLOR_HEX } = require('.
 const DETECT_PRELOAD = path.join(__dirname, 'detect-preload.js');
 const SHIELD_PRELOAD = path.join(__dirname, 'shield-preload.js');
 const { normalizeUrl, NEWTAB } = require('./address');
+const { siteOf } = require('./util');
 const { streamsIn } = require('./media/page-streams');
 const { uiUrl } = require('./app-scheme');
 const { Hsts } = require('./hsts');
@@ -375,6 +376,7 @@ class Browser extends EventEmitter {
       this.emit('page-changed', tab.id);
     });
     wc.on('did-navigate', (_e, url) => {
+      tab.typed = '';
       const internal = internalUrl(url);
       // The error page keeps showing the address that failed, so Reload/Enter retries it.
       tab.url = internal === 'novadm://error' && tab.failed ? tab.failed.url : (internal || url);
@@ -398,7 +400,7 @@ class Browser extends EventEmitter {
       if (isMain && code !== -3 && !tab.incognito) diagnostics.add('load', [`tab: ${desc} (${code}) ${url}`]); // the report keeps the site only
       if (!isMain || code === -3 || !/^https?:/i.test(url)) return;
       // A link NovaDM upgraded to HTTPS, and the site has no working HTTPS: open it as it was.
-      const plain = this.shields ? this.shields.fallback(url, code) : null;
+      const plain = this.shields ? this.shields.fallback(url, code, tab.typed === url) : null;
       if (plain) { tab.wc.loadURL(plain).catch(() => {}); return; }
       tab.failed = { url, code, desc };
       tab.loading = false;
@@ -577,8 +579,9 @@ class Browser extends EventEmitter {
     if (!this.tabs.has(tab.id)) return;
     const click = this.takeClick(tab, url);
     const isAd = !!(this.adblock && /^https?:/i.test(url) && this.adblock.isAdUrl(url, tab.url, tab.incognito));
-    // A form that opens a new tab: what was filled in goes along.
-    const load = postBody ? { postData: postBody.data, extraHeaders: `Content-Type: ${postBody.contentType}${postBody.boundary ? `; boundary=${postBody.boundary}` : ''}`, httpReferrer: referrer } : undefined;
+    // A form that opens a new tab: what was filled in goes along, within one site only. The new tab loads as if the user went
+    // there, with every cookie, so another site's form must not send data that way (CSRF).
+    const load = postBody && referrer && siteOf(referrer.url || '') && siteOf(referrer.url) === siteOf(url) ? { postData: postBody.data, extraHeaders: `Content-Type: ${postBody.contentType}${postBody.boundary ? `; boundary=${postBody.boundary}` : ''}`, httpReferrer: referrer } : undefined;
     const decision = this.popup.decideRequest({ pageUrl: tab.url, url, click, isAd, incognito: !!tab.incognito });
     if (decision === 'open') {
       if (/^https?:|^novadm:/i.test(url)) {
@@ -645,7 +648,7 @@ class Browser extends EventEmitter {
   loadInTab(tab, url, load) {
     if (!tab.wc) { tab.saved = null; this.makeView(tab); } // an unloaded tab told to go somewhere else
     const target = normalizeUrl(url, this.settings);
-    if (this.shields && target === `https://${String(url).trim()}`) this.shields.typedAddress(target);
+    tab.typed = target === `https://${String(url).trim()}` && URL.canParse(target) ? new URL(target).href : ''; // typed without http(s)://, until a page is there
     if (target.startsWith('novadm://')) {
       const rest = target.slice('novadm://'.length);
       const [page, section] = (rest.split(/[?#]/)[0] || 'newtab').toLowerCase().split('/'); // novadm://settings/privacy

@@ -405,6 +405,7 @@ class MergeDownload extends EventEmitter {
     const min = Math.min(...starts.map((s) => s.seconds));
     this.shifts = this.tracks.map((t, i) => -Math.round(min * this.merger.tracks.find((x) => x.input === i).timescale));
     this.merger.timeShift = this.shifts.slice();
+    if (this.live) util.keepRecording(this.partPath, this.savePath);
     this.out = fs.openSync(this.partPath, 'w');
     await this.writeOut(this.merger.init);
     this._lastCheckpoint = Date.now();
@@ -422,6 +423,7 @@ class MergeDownload extends EventEmitter {
     this.files = this.tracks.map((t) => ({ path: `${this.savePath}.${t.kind}.part`, fd: null, written: 0 }));
     for (const [i, t] of this.tracks.entries()) {
       const f = this.files[i];
+      if (this.live) util.keepRecording(f.path, this.savePath.replace(/(\.\w+)?$/, ` ${t.kind}$1`));
       f.fd = fs.openSync(f.path, 'w');
       if (t.init && t.ready.get(0) !== t.init) await this.writeTrack(i, t.init);
     }
@@ -809,7 +811,7 @@ class MergeDownload extends EventEmitter {
       if (video && audio) await this.ffmpeg.merge(video.path, audio.path, out);
       else fs.copyFileSync((video || audio).path, out);
     } catch (e) {
-      if (out !== this.savePath || this._cancelled) { try { fs.rmSync(out, { force: true }); } catch {} } // no half-written .mkv per Retry
+      try { fs.rmSync(out, { force: true }); } catch {} // half written; the name was free, so it is ours
       if (this._cancelled) return;
       throw e;
     }

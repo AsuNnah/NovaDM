@@ -33,16 +33,16 @@ test('NovaDM\'s own windows load no picture from a site themselves', () => {
 
 test('a saved password goes out over https, or plain http only where the user said so', () => {
   const { signInFor } = require('../src/main/rules');
-  const list = [{ site: 'bank.example', user: 'me' }, { site: 'http://old.example', user: 'me' }, { site: '192.168.1.1', user: 'admin' }];
+  const list = [{ site: 'bank.example', user: 'me' }, { site: 'http://old.example', user: 'me' }, { site: '192.168.1.1', user: 'admin' }, { site: '8.8.4.4', user: 'me' }];
   const ok = (url, host = new URL(url).hostname) => !!signInFor(list, url, host);
-  assert.deepStrictEqual([ok('https://bank.example/'), ok('http://bank.example/'), ok('http://www.bank.example/'), ok('https://other.example/', 'bank.example'), ok('http://old.example/'), ok('http://192.168.1.1/')],
-    [true, false, false, false, true, true]);
+  assert.deepStrictEqual([ok('https://bank.example/'), ok('http://bank.example/'), ok('http://www.bank.example/'), ok('https://other.example/', 'bank.example'), ok('http://old.example/'), ok('http://192.168.1.1/'), ok('http://8.8.4.4/')],
+    [true, false, false, false, true, true, false]);
 });
 
 test('a backup brings only filters that block or hide', () => {
   const { importData } = require('../src/main/backup');
   const good = ['! my list', '||ads.example^', '||ads.example^$script,third-party,domain=a.example|b.example', 'site.example##.banner', '##.ad:has(> img)', '/banner/*/img^'];
-  const bad = ['site.example##+js(trusted-rpnt, a, b)', '##^script:has-text(x)', 'a.example#$#body { background: url(https://x.example) }', 'a.example#?#.x', 'a.example##.x:style(color: red)', '||a.example^$redirect=noop.js', '||a.example^$csp=script-src *', '||a.example^$removeparam=x', '||a.example^$replace=/a/b/', '@@||a.example^', 'a.example#@#.x', 'a.example#%#alert(1)', '||a.example^$script,redirect-rule=x'];
+  const bad = ['site.example##+js(trusted-rpnt, a, b)', '##^script:has-text(x)', 'a.example#$#body { background: url(https://x.example) }', 'a.example#?#.x', 'a.example##.x:style(color: red)', '||a.example^$redirect=noop.js', '||a.example^$csp=script-src *', '||a.example^$removeparam=x', '||a.example^$replace=/a/b/', '@@||a.example^', 'a.example#@#.x', 'a.example#%#alert(1)', '||a.example^$script,redirect-rule=x', "*$csp=img-src 'none'; report-uri https://x.example/r?\\$script", '*$csp=x$script'];
   const settings = { data: {}, set(p) { Object.assign(this.data, p); return p; } };
   importData({ app: 'NovaDM', format: 1, settings: { myFilters: [...good, ...bad].join('\n') } }, { settings, downloads: { records: new Map() } });
   assert.deepStrictEqual(settings.data.myFilters.split('\n'), good);
@@ -56,7 +56,7 @@ test('an extension update that asks for more waits for the user; a declined one 
   const did = []; const asked = [];
   const api = { getAllExtensions: () => [old], getExtension: () => old, removeExtension: () => did.push('remove'), loadExtension: async (d) => did.push(path.basename(d)) };
   let answer = false;
-  const s = askingUpdates(api, async (_o, m, more) => { asked.push(more); return answer; });
+  const s = askingUpdates(api, async (_o, m, more) => { asked.push(more); assert.deepStrictEqual(fs.readdirSync(dir).filter((x) => x === m.version), [], 'not where the next start would load it'); return answer; }, path.join(dir, 'waiting'));
   const update = async (d) => { s.extensions.removeExtension('a'); await s.extensions.loadExtension(d); }; // what the library does
   await update(pack('2', { permissions: ['storage'] })); assert.deepStrictEqual([did, asked], [['remove', '2'], []]);
   const greedy = pack('3', { permissions: ['storage', 'cookies'], host_permissions: ['<all_urls>'] });
@@ -137,4 +137,26 @@ test('the local API proves itself: HMAC of the caller\'s number, bound to its po
   const nonce = 'ab'.repeat(16); const ping = await (await fetch(`http://127.0.0.1:${port}/api/v1/ping?nonce=${nonce}`)).json();
   assert.strictEqual(ping.proof, require('crypto').createHmac('sha256', 'pair-key').update(`${port}:${nonce}`).digest('hex'));
   assert.strictEqual((await (await fetch(`http://127.0.0.1:${port}/api/v1/ping?nonce=x`)).json()).proof, undefined);
+});
+
+test('a playlist on one site that names a video on another does not get it the sign-in header', async () => {
+  const { MediaRegistry } = require('../src/main/media/registry'); const { downloadSpec } = require('../src/main/media/download-spec'); const seen = [];
+  const body = { 'https://site.example/m.m3u8': '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttps://other.example/v.m3u8\n', 'https://other.example/v.m3u8': '#EXTM3U\n#EXTINF:5,\na.ts\n#EXT-X-ENDLIST\n' };
+  const m = new MediaRegistry({ getSetting: () => 0, fetchText: async (u, o) => { seen.push([u, o.headers.authorization]); return { text: body[u], finalUrl: u }; } });
+  m.resetTab(1, 'https://site.example/');
+  await m.analyzeHls(1, 'https://site.example/m.m3u8', { authorization: 'Bearer X' }, Date.now());
+  assert.deepStrictEqual(seen, [['https://site.example/m.m3u8', 'Bearer X'], ['https://other.example/v.m3u8', undefined]]);
+  const item = [...m.tabs.get(1).items.values()][0];
+  assert.strictEqual(downloadSpec({ ...item, headers: { authorization: 'Bearer X' } }, {}).headers.authorization, undefined);
+});
+
+test('the grabber and the local API name only the site a link comes from', () => {
+  assert.match(src('main/ipc.js'), /referer: net\.refererFor\(it\.pageUrl, it\.url\)/);
+  const { LocalApi } = require('../src/main/api'); const got = [];
+  LocalApi.prototype.add.call({ downloads: { add: (s) => { got.push(s.headers.referer); return { id: '1' }; } } }, { urls: ['https://a.example/x', 'https://b.example/x'], referer: 'https://a.example/page?id=1', start: true });
+  assert.deepStrictEqual(got, ['https://a.example/page?id=1', 'https://a.example/']);
+});
+
+test('the problem report leaves out what went wrong in a private download, which can name the site', () => {
+  assert.strictEqual((src('main/diagnostics.js').match(/d\.error(?!Code)/g) || []).length, (src('main/diagnostics.js').match(/!d\.incognito \? ' ' \+ d\.error|d\.error && !d\.incognito|d\.incognito \? '' : d\.error/g) || []).length + 1);
 });

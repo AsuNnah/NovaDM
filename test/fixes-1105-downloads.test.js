@@ -50,6 +50,8 @@ test('a web page sent instead of the file is an error, not a finished download',
   // A page the user did ask for, and a file the server only labels badly.
   const url = await serve(t, PAGE, page('text/html', PAGE));
   assert.strictEqual(await outcome(make(`${url}/page.html`, path.join(dir, 'page.html'))), 'done');
+  const data = await serve(t, PAGE, page('application/json', Buffer.from('{}')));
+  for (const f of ['map.geojson', 'book.ipynb', 'app.js.map']) assert.strictEqual(await outcome(make(`${data}/${f}`, path.join(dir, f))), 'done', f);
   const named = await serve(t, PAGE, (req, res) => { res.setHeader('content-disposition', 'attachment; filename="file.zip"'); return page('text/html', PAGE)(req, res); });
   assert.strictEqual(await outcome(make(`${named}/file.zip`, path.join(dir, 'file2.zip'))), 'done');
 });

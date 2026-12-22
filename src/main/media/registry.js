@@ -4,6 +4,7 @@
 const { EventEmitter } = require('events');
 const hls = require('./hls');
 const dash = require('./dash');
+const { headersFor } = require('../net');
 const { classify, dedupeKey, mirrorKey } = require('./classify');
 const { sanitizeFilename, siteOf, hostOf, uid } = require('../util');
 
@@ -284,7 +285,7 @@ class MediaRegistry extends EventEmitter {
       for (const r of p.renditions) if (r.url) t.children.set(dedupeKey(r.url), { itemId: item.id, variantUrl: '' });
       this.notify(tabId);
       // Details (duration, parts, encryption) come from the best variant's media playlist.
-      await this.registerVariantSegments(tabId, item, item.variants[0].url, headers).catch(() => {});
+      await this.registerVariantSegments(tabId, item, item.variants[0].url, {}).catch(() => {});
       return;
     }
 
@@ -303,7 +304,7 @@ class MediaRegistry extends EventEmitter {
     const variant = item.variants.find((v) => v.url === variantUrl);
     if (!variant || variant.analyzed) return;
     variant.analyzed = true;
-    const res = await this.fetchText(variantUrl, { headers: { ...item.headers, ...headers }, tabId });
+    const res = await this.fetchText(variantUrl, { headers: { ...headersFor(item.headers || {}, item.url, variantUrl), ...headers }, tabId });
     if (t.items.get(item.id) !== item) return; // the tab shows another page by now
     const p = hls.parse(res.text, res.finalUrl || variantUrl);
     if (p.type !== 'media') return;

@@ -12,10 +12,10 @@ const fetch = (url) => require('./net').fetchBuffer(url, { timeoutMs: 60000 }).t
   return new Response(r.body, { status: r.status });
 });
 /** New lists with far fewer rules than the ones in use are half an answer: keep the good ones, for a month at most. */
-function refuseShrunk(next, now, since) {
+function refuseShrunk(next, now, since, own = 0) { // own: My filters, in the engine in use only
   if (!now || Date.now() - (since || Date.now()) > 30 * 24 * 3600 * 1000) return;
   const rules = (e) => { const f = e.getFilters(); return new Set([...f.networkFilters, ...f.cosmeticFilters].map((x) => x.getId())).size; }; // each once: lists overlap
-  const [a, b] = [rules(next), rules(now)];
+  const [a, b] = [rules(next), rules(now) - own];
   if (a < b * 0.7) throw new Error(`the new lists have ${a} rules, the ones in use ${b}`);
 }
 /** A fetch that downloads each list once, however many engines are built from it. A failed one can be tried again. */
@@ -160,7 +160,7 @@ class AdBlocker extends EventEmitter {
       console.error('adblock: extra lists failed, using preset only', err.message);
       engine = await ElectronBlocker.fromLists(get, adsAndTrackingLists);
     }
-    refuseShrunk(engine, this.engine, this.settings.data.adblockUpdatedAt);
+    refuseShrunk(engine, this.engine, this.settings.data.adblockUpdatedAt, this.myApplied.length);
     // A full disk must not cost the blocking itself: the lists are then loaded again at the next start.
     await fs.promises.writeFile(this.cachePath, engine.serialize()).catch((err) => console.error('adblock: cache not saved', err.message));
     return engine;

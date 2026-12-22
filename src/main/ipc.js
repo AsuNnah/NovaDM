@@ -345,7 +345,7 @@ function registerIpc(ctx) {
         if (!/^https?:\/\//i.test(it.url || '')) continue;
         downloads.add({
           kind: 'http', url: it.url, sources: [it.url], name: '',
-          headers: it.pageUrl ? { referer: it.pageUrl } : {}, pageUrl: it.pageUrl || '',
+          headers: { referer: net.refererFor(it.pageUrl, it.url) }, pageUrl: it.pageUrl || '',
           category: GRAB_CATEGORY[it.kind] || 'other',
           subdir: a.subfolder ? (it.pageTitle || siteOf(it.pageUrl) || 'Page') : undefined,
           incognito: !!it.private || !!(browser.tabs.get(it.tabId) || {}).incognito,

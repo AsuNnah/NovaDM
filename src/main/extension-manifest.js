@@ -18,9 +18,10 @@ function newPermissions(old, next) {
 
 /**
  * The extension functions of a session, for the store library's updater: a new version that may do more than the old one
- * is loaded only after ask(old, manifest, more) says yes. Declined ones keep the old version and are left alone.
+ * is loaded only after ask(old, manifest, more) says yes. Declined ones keep the old version and are left alone. The new
+ * one waits in holdDir: the next start loads the newest version it finds among the extensions, asked or not.
  */
-function askingUpdates(api, ask, declined = new Set()) {
+function askingUpdates(api, ask, holdDir, declined = new Set()) {
   let next = null;
   return {
     extensions: {
@@ -31,10 +32,17 @@ function askingUpdates(api, ask, declined = new Set()) {
         const old = next;
         const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
         const more = newPermissions(old.manifest, manifest);
-        if (more.length && !(await ask(old, manifest, more))) {
-          declined.add(old.id);
-          fs.rmSync(dir, { recursive: true, force: true }); // or the next start would load it
-          throw new Error('the update asks for more permissions and was declined');
+        if (more.length) {
+          const held = path.join(holdDir, old.id);
+          fs.rmSync(held, { recursive: true, force: true });
+          fs.mkdirSync(holdDir, { recursive: true });
+          fs.renameSync(dir, held);
+          if (!(await ask(old, manifest, more))) {
+            declined.add(old.id);
+            fs.rmSync(held, { recursive: true, force: true });
+            throw new Error('the update asks for more permissions and was declined');
+          }
+          fs.renameSync(held, dir);
         }
         api.removeExtension(old.id);
         return api.loadExtension(dir);

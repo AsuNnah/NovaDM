@@ -62,7 +62,7 @@ class Extensions {
       beforeInstall: (details) => this.confirmInstall(details, getWindow()),
     });
     this.ready = true;
-    const updates = askingUpdates(this.ses.extensions || this.ses, (old, m, more) => this.confirmUpdate(old, m, more, getWindow()));
+    const updates = askingUpdates(this.ses.extensions || this.ses, (old, m, more) => this.confirmUpdate(old, m, more, getWindow()), path.join(app.getPath('userData'), 'Extensions waiting'));
     const check = () => { if (!profileActive()) updateExtensions(updates).catch((e) => console.error('extension updates', e.message)); };
     check();
     setInterval(check, UPDATE_EVERY).unref();

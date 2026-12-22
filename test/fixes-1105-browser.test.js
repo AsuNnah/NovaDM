@@ -35,14 +35,18 @@ function browserWith(decision) {
   return { b, made };
 }
 test('a form that opens a new tab sends what was filled in, also after "Open"', () => {
-  const post = { url: 'https://a.example/pay', disposition: 'foreground-tab', referrer: 'https://a.example/', postBody: { data: [{ type: 'rawData', bytes: Buffer.from('a=1') }], contentType: 'multipart/form-data', boundary: 'xx' } };
-  const load = { postData: post.postBody.data, extraHeaders: 'Content-Type: multipart/form-data; boundary=xx', httpReferrer: 'https://a.example/' };
+  const post = { url: 'https://a.example/pay', disposition: 'foreground-tab', referrer: { url: 'https://a.example/', policy: 'strict-origin-when-cross-origin' }, postBody: { data: [{ type: 'rawData', bytes: Buffer.from('a=1') }], contentType: 'multipart/form-data', boundary: 'xx' } };
+  const load = { postData: post.postBody.data, extraHeaders: 'Content-Type: multipart/form-data; boundary=xx', httpReferrer: post.referrer };
   const direct = browserWith('open'); direct.b.decideWindowOpen({ id: 1, url: 'https://a.example/' }, post);
   assert.deepStrictEqual(direct.made[0].load, load);
   const asked = browserWith('ask'); asked.b.decideWindowOpen({ id: 1, url: 'https://a.example/' }, post);
   assert.strictEqual(asked.b.takePost('https://other.example/'), undefined);
   asked.b.decideWindowOpen({ id: 1, url: 'https://a.example/' }, post);
   assert.deepStrictEqual([asked.b.takePost(post.url), asked.b.takePost(post.url)], [load, undefined], 'once');
+  for (const referrer of [{ url: 'https://evil.example/' }, { url: '' }]) {
+    const other = browserWith('open'); other.b.decideWindowOpen({ id: 1, url: 'https://a.example/' }, { ...post, referrer }); // a frame of another site
+    assert.strictEqual(other.made[0].load, undefined, 'the new tab would send the cookies another site must not use');
+  }
 });
 
 test('a site without https opens when its address is typed without http://; a bad certificate still shows', () => {
@@ -51,9 +55,10 @@ test('a site without https opens when its address is typed without http://; a ba
   const b = Object.assign(Object.create(Browser.prototype), { shields, settings: { searchUrl: (s) => s } }); const tab = { wc: { loadURL: async (u) => loaded.push(u) } };
   for (const u of ['plain.example', 'bad.example/x', 'https://typed.example']) b.loadInTab(tab, u);
   assert.deepStrictEqual(loaded, ['https://plain.example', 'https://bad.example/x', 'https://typed.example']);
-  assert.strictEqual(shields.fallback('https://bad.example/x', -202), null);
-  assert.strictEqual(shields.fallback('https://typed.example/', -102), null);
-  assert.strictEqual(shields.fallback('https://plain.example/', -102), 'http://plain.example/');
+  const back = (typed, url, code) => { b.loadInTab(tab, typed); return shields.fallback(url, code, tab.typed === url); };
+  assert.strictEqual(back('bad.example/x', 'https://bad.example/x', -202), null);
+  assert.strictEqual(back('https://typed.example', 'https://typed.example/', -102), null);
+  assert.strictEqual(back('plain.example', 'https://plain.example/', -102), 'http://plain.example/');
   assert.strictEqual(shields.rewrite('http://plain.example/'), null, 'and it is not sent back to https');
 });
 

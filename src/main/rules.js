@@ -5,7 +5,9 @@
 //  - per-site settings: connections, user agent, speed limit and a sign-in for one site
 //    (settings.siteSettings: [{ site, connections, userAgent, speedLimitKBps, user, passEnc }])
 const { extOf, hostOf } = require('./util');
+const net = require('net');
 const { isLocalHost } = require('./shields');
+const { isPrivateIp } = require('./netguard');
 
 const CATEGORIES = ['video', 'music', 'images', 'documents', 'archives', 'programs', 'other'];
 
@@ -45,7 +47,8 @@ function signInFor(list, url, host) {
   const s = siteSettingsFor(list, 'https://' + host);
   if (!s || !s.user) return null;
   const secure = /^https:/i.test(url) && hostOf(url) === String(host).toLowerCase();
-  return secure || isLocalHost(host) || /^\s*http:\/\//i.test(s.site) ? s : null;
+  const ip = String(host).replace(/^\[|\]$/g, '');
+  return secure || (net.isIP(ip) ? isPrivateIp(ip) : isLocalHost(host)) || /^\s*http:\/\//i.test(s.site) ? s : null;
 }
 
 module.exports = { signInFor, categoryFor, siteSettingsFor, CATEGORIES };

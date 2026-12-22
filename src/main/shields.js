@@ -109,7 +109,6 @@ class Shields {
     this.settings = settings;
     this.httpOnly = new Set(); // hosts that failed over HTTPS this session
     this.upgraded = new Map(); // https url -> original http url (to fall back)
-    this.typed = new Set(); // https urls NovaDM made of an address typed without http(s)://
     this.recent = new Map(); // http url -> when it was last upgraded
     this.stats = { debounced: 0, stripped: 0, deAmp: 0, upgraded: 0 };
   }
@@ -151,22 +150,14 @@ class Shields {
     return null;
   }
 
-  /** An address typed without http(s):// opens over https; a site that has none is then opened over http. */
-  typedAddress(httpsUrl) {
-    const u = parse(httpsUrl);
-    if (!u) return;
-    this.typed.add(u.href); capSize(this.typed);
-    this.upgraded.set(u.href, u.href.replace(/^https:/, 'http:'));
-  }
-
   /**
    * An upgraded page failed to load over HTTPS: remember the host and return the http:// address
    * to load instead (or null if this wasn't an upgrade).
    */
-  fallback(httpsUrl, code) {
-    const orig = this.upgraded.get(httpsUrl);
-    // A typed address only when nothing answers https: a bad certificate is shown, as for an address with https://.
-    if (!orig || (this.typed.has(httpsUrl) && !NO_HTTPS.has(code))) return null;
+  fallback(httpsUrl, code, typed = false) {
+    // typed: just typed without http(s)://. Only when nothing answers https: a bad certificate is shown, as for an address with https://.
+    const orig = this.upgraded.get(httpsUrl) || (typed && NO_HTTPS.has(code) ? httpsUrl.replace(/^https:/, 'http:') : null);
+    if (!orig) return null;
     this.upgraded.delete(httpsUrl);
     const u = parse(orig);
     if (u) { this.httpOnly.add(u.hostname); capSize(this.httpOnly); }

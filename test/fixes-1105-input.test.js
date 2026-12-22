@@ -32,6 +32,9 @@ test('links: brackets that belong to an address stay, brackets around it go', ()
   assert.deepStrictEqual(one('https://en.example/wiki/Foo_(bar)'), ['https://en.example/wiki/Foo_(bar)']);
   assert.deepStrictEqual(one('(see https://a.example/x), [text](https://b.example/y).'), ['https://a.example/x', 'https://b.example/y']);
   assert.deepStrictEqual(one('https://a.example/img[01-20].jpg'), ['https://a.example/img[01-20].jpg'], 'patterns as before');
+  assert.deepStrictEqual(one('[a](https://a.example/1)[b](https://b.example/2) (https://c.example/3),(https://d.example/4) url(https://e.example/x.png);x'), ['https://a.example/1', 'https://b.example/2', 'https://c.example/3', 'https://d.example/4', 'https://e.example/x.png']);
+  const t0 = Date.now(); one(`https://a.example/x${')'.repeat(200000)}`); one('https://a.example/['.repeat(20000)); one(`https://a.example/${'.'.repeat(200000)}x`);
+  assert.ok(Date.now() - t0 < 1500, 'a page can put any text on the clipboard');
 });
 
 test('address bar: this computer and the local network open over http', () => {
