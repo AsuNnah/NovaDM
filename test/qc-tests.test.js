@@ -23,6 +23,13 @@ test('qc tests: ranges, lcov and coverage findings', () => {
   // Nightly: a file under half covered, and a file never loaded.
   const all = coverageFindings(cov, files, null);
   assert.deepStrictEqual(all.findings.map((f) => f.rule), ['not-loaded']); // a.js runs 2 of 4 lines: not under half
+  // Deleting lines from a file no test loads is no finding; new code there counts as untested; comments don't count.
+  assert.deepStrictEqual(coverageFindings(cov, files, new Map([['src/main/b.js', new Set()]])).findings, []);
+  assert.strictEqual(pr.unmeasured, 1);
+  const text = () => ['// why', '', 'code();', '/* a', ' * b */', 'more();'].join('\n');
+  const six = parseLcov('SF:src/main/a.js\nDA:1,1\nDA:2,1\nDA:3,0\nDA:4,1\nDA:5,1\nDA:6,1\n');
+  const c = coverageFindings(six, ['src/main/a.js'], new Map([['src/main/a.js', new Set([1, 2, 3, 4, 5, 6])]]), text);
+  assert.deepStrictEqual([c.hit, c.all], [1, 2]);
   const low = coverageFindings(parseLcov('SF:src/main/a.js\nDA:1,0\nDA:2,0\nDA:3,1\n'), ['src/main/a.js'], null);
   assert.match(low.findings[0].message, /run 33 %.*untested: 1-2/);
 });
@@ -51,6 +58,18 @@ test('qc failfirst: a test that passes on the old code is flagged, a real one is
 
   put('test/a.test.js', testOf("require('../src/a')() === 2"));
   git('commit', '-qam', 'real test');
+  assert.deepStrictEqual(failFirst(base).findings, []);
+
+  // One real test does not vouch for a weak one next to it; a renamed test counts; an open server doesn't hang the check.
+  git('mv', 'test/a.test.js', 'test/renamed.test.js');
+  put('test/renamed.test.js', testOf("require('../src/a')() === 2") + "require('http').createServer().listen(0);\n");
+  put('test/weak.test.js', testOf('true'));
+  git('add', '.'); git('commit', '-qm', 'two tests');
+  assert.deepStrictEqual(failFirst(base).findings.map((f) => f.file), ['test/weak.test.js']);
+
+  git('rm', '-q', 'test/weak.test.js', 'test/renamed.test.js');
+  put('tools/selftest-x.js', '');
+  git('add', '.'); git('commit', '-qm', 'an in-app self-test instead');
   assert.deepStrictEqual(failFirst(base).findings, []);
   assert.strictEqual(git('worktree', 'list').trim().split('\n').length, 1);
   fs.rmSync(root, { recursive: true, force: true });

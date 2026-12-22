@@ -121,7 +121,7 @@ function coverage() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-cov-'));
   const lcov = path.join(dir, 'lcov.info');
   // Test failures are the CI test job's to report; coverage is read whatever they are.
-  spawnSync(process.execPath, ['--test', '--test-timeout=120000', '--experimental-test-coverage', '--test-coverage-include=src/main/**',
+  spawnSync(process.execPath, ['--test', '--test-timeout=120000', '--test-force-exit', '--experimental-test-coverage', '--test-coverage-include=src/main/**',
     '--test-reporter=lcov', `--test-reporter-destination=${lcov}`, ...git('ls-files', '--', 'test/*.test.js').split('\n').filter(Boolean)],
   { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'ignore', 'inherit'], env: testEnv() });
   if (!fs.existsSync(lcov)) throw new Error('the unit tests wrote no coverage');
@@ -137,21 +137,28 @@ const ranges = (nums) => nums.sort((a, b) => a - b).reduce((r, n) => {
   return r;
 }, []);
 
-/** Coverage findings. With `changed`, only changed lines, plus the share of them covered. */
-function coverageFindings(cov, files, changed) {
+const isCode = (line) => line === undefined || !/^\s*($|\/\/|\/\*|\*)/.test(line); // Node's lcov lists comments and blank lines too
+const readSrc = (file) => { try { return fs.readFileSync(path.join(root, file), 'utf8'); } catch { return null; } }; // null: a made-up file in the tests
+
+/** Coverage findings. With `changed`, only changed lines, plus how many of them unit tests run. */
+function coverageFindings(cov, files, changed, text = readSrc) {
   const out = [];
   let hit = 0;
   let all = 0;
+  let unmeasured = 0; // changed lines in files no unit test loads
   for (const file of files) {
     const want = changed ? changed.get(file) : null;
-    if (changed && !want) continue;
+    if (changed && !want?.size) continue; // not changed, or only lines taken out
+    const src = (text(file) ?? '').split('\n');
+    if (src.length === 1) src.pop();
     const lines = cov.get(file);
     if (!lines) {
+      if (want) unmeasured += [...want].filter((n) => isCode(src[n - 1])).length;
       out.push(finding('coverage', 'not-loaded', file, want ? Math.min(...want) : 1,
         'No unit test loads this file: it is tested only inside the app, if at all.'));
       continue;
     }
-    const counted = [...lines].filter(([n]) => !want || want.has(n));
+    const counted = [...lines].filter(([n]) => (!want || want.has(n)) && isCode(src[n - 1]));
     const missed = counted.filter(([, c]) => c === 0).map(([n]) => n);
     hit += counted.length - missed.length;
     all += counted.length;
@@ -162,16 +169,26 @@ function coverageFindings(cov, files, changed) {
       out.push(finding('coverage', 'low', file, missed[0], `Unit tests run ${pct} % of this file's lines; untested: ${ranges(missed).map(([a, b]) => (a === b ? a : `${a}-${b}`)).join(', ')}.`));
     }
   }
-  return { findings: out, hit, all };
+  return { findings: out, hit, all, unmeasured };
 }
 
 // ---- failfirst: a fix's new tests must fail on the code before the fix ----
 
-const changedTests = (base) => git('diff', '--name-only', '--diff-filter=AM', `${base}...HEAD`, '--', 'test/').split('\n').filter((f) => /\.test\.js$/.test(f));
+// --no-renames: a test that is renamed and extended is a changed test.
+const changedTests = (base, pattern = /^test\/.*\.test\.js$/) => git('diff', '--name-only', '--no-renames', '--diff-filter=AM', `${base}...HEAD`).split('\n').filter((f) => pattern.test(f));
+/** Runs one test file and returns { ok, ran, log }. Force-exit: a test that fails before it closes its server would hang. */
+function runTest(file, cwd) {
+  const r = spawnSync(process.execPath, ['--test', '--test-timeout=120000', '--test-force-exit', '--test-reporter=tap', file], { cwd, encoding: 'utf8', maxBuffer: 1 << 28, env: testEnv() });
+  return { ok: r.status === 0, ran: /^# tests [1-9]/m.test(r.stdout), log: (r.stderr || r.stdout).slice(0, 500) };
+}
 
 function failFirst(base) {
   const tests = changedTests(base);
-  if (!tests.length) return { findings: [finding('failfirst', 'no-test', 'package.json', 1, 'This fix adds or changes no test: add one that fails without the fix.')], text: 'No new or changed test.' };
+  if (!tests.length) {
+    const inApp = changedTests(base, /^tools\/selftest-.*\.js$/);
+    return inApp.length ? { findings: [], text: `Only in-app self-tests changed (${inApp.join(', ')}): they are not run on the old code here.` }
+      : { findings: [finding('failfirst', 'no-test', 'package.json', 1, 'This fix adds or changes no test: add one that fails without the fix.')], text: 'No new or changed test.' };
+  }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-old-'));
   const old = path.join(dir, 'old');
   git('worktree', 'add', '--detach', old, git('merge-base', base, 'HEAD').trim());
@@ -179,13 +196,14 @@ function failFirst(base) {
     fs.symlinkSync(path.join(root, 'node_modules'), path.join(old, 'node_modules'), 'junction');
     // The change's whole test folder, so helpers and fixtures it added come along; the app code stays old.
     fs.cpSync(path.join(root, 'test'), path.join(old, 'test'), { recursive: true });
-    const r = spawnSync(process.execPath, ['--test', '--test-timeout=120000', '--test-reporter=tap', ...tests], { cwd: old, encoding: 'utf8', maxBuffer: 1 << 28, env: testEnv() });
-    const total = (name) => Number((new RegExp(`^# ${name} (\\d+)`, 'm').exec(r.stdout) || [])[1] || 0);
-    if (!total('tests')) throw new Error(`no test ran on the old code: ${(r.stderr || r.stdout).slice(0, 500)}`);
-    const failed = total('fail');
-    return r.status === 0
-      ? { findings: tests.map((t) => finding('failfirst', 'passes-on-old-code', t, 1, 'This test also passes on the code before the fix, so it doesn\'t prove the fix: make it check what was broken.')), text: `${tests.length} test file(s) pass on the old code too.` }
-      : { findings: [], text: `Good: on the code before the change, ${failed} test(s) in ${tests.join(', ')} fail.` };
+    const weak = [];
+    for (const t of tests) {
+      const r = runTest(t, old);
+      if (!r.ran) throw new Error(`no test ran in ${t} on the old code: ${r.log}`);
+      if (r.ok) weak.push(t);
+    }
+    return { findings: weak.map((t) => finding('failfirst', 'passes-on-old-code', t, 1, 'This test also passes on the code before the fix, so it doesn\'t prove the fix. Fine if it covers something else; otherwise make it check what was broken.')),
+      text: tests.map((t) => `- \`${t}\`: ${weak.includes(t) ? 'also passes' : 'fails, as it should,'} on the code before the change`).join('\n') };
   } finally {
     git('worktree', 'remove', '--force', old);
     fs.rmSync(dir, { recursive: true, force: true });
@@ -199,8 +217,7 @@ function repeat(base, runs = 10) {
   const failed = new Map();
   for (let i = 0; i < runs && tests.length; i++) {
     for (const t of tests) {
-      const r = spawnSync(process.execPath, ['--test', '--test-timeout=120000', t], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28, env: testEnv() });
-      if (r.status !== 0) failed.set(t, (failed.get(t) || 0) + 1);
+      if (!runTest(t, root).ok) failed.set(t, (failed.get(t) || 0) + 1);
     }
   }
   return { findings: [...failed].map(([t, n]) => finding('repeat', 'unstable', t, 1, `Failed ${n} of ${runs} runs in a row on the same code.`)),
@@ -279,8 +296,9 @@ async function main() {
   } else if (cmd === 'tests') {
     const files = git('ls-files', '--', 'src/main/*.js', 'src/main/**/*.js').split('\n').filter(Boolean);
     const r = coverageFindings(coverage(), files, changed);
-    const pct = r.all ? Math.round((100 * r.hit) / r.all) : 100;
-    const line = base ? `Changed lines run by unit tests: ${r.hit} of ${r.all} (${pct} %; the aim is 80 %).` : `Unit tests run ${pct} % of the lines of the files they load.`;
+    const total = r.all + r.unmeasured;
+    const pct = total ? Math.round((100 * r.hit) / total) : 100;
+    const line = base ? (total ? `Changed lines run by unit tests: ${r.hit} of ${total} (${pct} %; the aim is 80 %).${r.unmeasured ? ` ${r.unmeasured} of them are in files no unit test loads.` : ''}` : 'No changed line of src/main to measure.') : `Unit tests run ${pct} % of the lines of the files they load.`;
     if (base && pct < 80) console.log(`::warning title=QC coverage::${line}`);
     report(r.findings, base ? 'Coverage of the lines this change adds' : 'Coverage of src/main', line, out, { group: 'tests', checks: ['coverage'] });
   } else if (cmd === 'failfirst' && base) {
@@ -299,9 +317,8 @@ async function main() {
       if (!mutate.length) return report([], 'Mutation testing of the changed lines', 'The change touches none of the files mutation testing covers.');
     }
     const r = mutation(mutate);
-    const score = r.total ? Math.round((100 * r.killed) / r.total) : 100;
     report(r.findings, base ? 'Mutation testing of the changed lines' : `Mutation testing of ${mutate.join(', ')}`,
-      `Tests caught ${r.killed} of ${r.total} small breaks (${score} %).`, out, { group: 'tests', checks: ['mutation'], files: mutate });
+      r.total ? `Tests caught ${r.killed} of ${r.total} small breaks (${Math.round((100 * r.killed) / r.total)} %).` : 'Nothing here to break: no mutation was possible in these lines.', out, { group: 'tests', checks: ['mutation'], files: mutate });
   } else {
     console.error(USAGE);
     process.exit(2);

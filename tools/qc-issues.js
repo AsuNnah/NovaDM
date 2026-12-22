@@ -11,6 +11,7 @@ const { execFileSync } = require('child_process');
 const { findings: privateHits } = require('./check-private');
 
 const MAX = 20;
+const ROWS = 150; // GitHub takes 65,536 characters in an issue
 const KIND = { lint: 'Lint findings', unused: 'Unused code', duplicate: 'Copied code', slop: 'Unfinished code',
   coverage: 'Untested code', mutation: 'Tests that miss broken code' };
 const FIX = {
@@ -56,7 +57,8 @@ function issuesFor(findings, { repo, commit, group = 'code' }) {
       '',
       '| Line | Rule | Problem |',
       '|---|---|---|',
-      ...list.map((f) => `| ${link(f)} | ${cell(f.rule)} | ${cell(f.message)} |`),
+      ...list.slice(0, ROWS).map((f) => `| ${link(f)} | ${cell(f.rule)} | ${cell(f.message).slice(0, 220)} |`),
+      ...(list.length > ROWS ? ['', `… and ${list.length - ROWS} more; the command below lists them all.`] : []),
       '',
       `**Suggested fix:** ${FIX[check]}`,
       '',
@@ -116,7 +118,8 @@ function main() {
   const dry = process.argv.includes('--dry-run');
   if (!process.argv[2]) { console.error('usage: node tools/qc-issues.js (<findings.json> | --merge <folder>) [--dry-run]'); process.exit(2); }
   const { commit, findings, group = 'code', checks = null, files = null } = load(process.argv);
-  const ours = (key) => { const [check, ...rest] = key.split(':'); return (!checks || checks.includes(check)) && (!files || files.includes(rest.join(':'))); };
+  const ours = (key) => { const [check, ...rest] = key.split(':'); return (!checks || checks.includes(check)) 
+    && (!files || files.includes(rest.join(':')) || !fs.existsSync(path.join(__dirname, '..', rest.join(':')))); }; // a deleted file's issue is done
   const { label, name } = GROUP[group];
   // The first code run named its summary issue 'summary': keep that key so it isn't left open.
   const summaryKey = group === 'code' ? 'summary' : `summary:${(checks || []).join('+')}`;

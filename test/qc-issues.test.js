@@ -49,3 +49,10 @@ test('qc-issues: a run closes only issues of the checks it ran', () => {
 test('qc-issues: a file counts as checked only when all its pieces reported', () => {
   assert.deepStrictEqual(complete(['a.js:1-150', 'b.js:1-150', 'b.js:151-200'], ['a.js:1-150', 'a.js:151-300', 'b.js:1-150', 'b.js:151-200']), ['b.js']);
 });
+
+test('qc-issues: a long list fits in an issue (GitHub takes 65,536 characters)', () => {
+  const many = Array.from({ length: 3000 }, (_, i) => ({ ...f('mutation', 'src/main/download/manager.js', i + 1), message: 'x'.repeat(200) }));
+  const [w] = issuesFor(many, { ...opts, group: 'tests' });
+  assert.ok(w.body.length < 60000, `${w.body.length} characters`);
+  assert.match(w.body, /and 2\d\d\d more/);
+});
