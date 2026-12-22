@@ -15,15 +15,18 @@ const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? pro
 // Findings that can make the app misbehave; the rest is clutter that costs reading time.
 const MEDIUM = new Set(['no-undef', 'no-self-compare', 'no-dupe-else-if', 'no-constant-binary-expression', 'no-constant-condition',
   'no-useless-assignment', 'preserve-caught-error', 'no-unreachable', 'no-unreachable-loop', 'no-fallthrough', 'eqeqeq',
-  'slop/placeholder', 'slop/test-without-assert', 'ipc-missing', 'event-unsent', 'unlisted', 'unresolved']);
+  'placeholder', 'test-without-assert', 'ipc-missing', 'event-unsent', 'unlisted', 'unresolved']);
 const finding = (check, rule, file, line, message, extra = {}) =>
   ({ check, rule, file, line: line || 1, message, severity: MEDIUM.has(rule) ? 'medium' : 'low', ...extra });
 
 async function lint(files) {
   const { ESLint } = require('eslint');
   const results = await new ESLint({ cwd: root, warnIgnored: false }).lintFiles(files);
-  return results.flatMap((r) => r.messages.map((m) => finding(m.ruleId?.startsWith('slop/') ? 'slop' : 'lint', m.ruleId || 'parse-error',
-    path.relative(root, r.filePath), m.line, m.message)));
+  return results.flatMap((r) => r.messages.map((m) => {
+    const slop = m.ruleId?.startsWith('slop/');
+    return finding(slop ? 'slop' : 'lint', slop ? m.ruleId.slice(5) : m.ruleId || 'parse-error',
+      path.relative(root, r.filePath).split(path.sep).join('/'), m.line, m.message); // git's names use /
+  }));
 }
 
 function knip() {
@@ -65,8 +68,17 @@ function unused() {
 function changedLines(base) {
   const out = new Map();
   let file = null;
-  for (const l of git('diff', '-U0', '--no-color', `${base}...HEAD`).split('\n')) {
-    if (l.startsWith('+++ ')) { file = l === '+++ /dev/null' ? null : l.slice(6); if (file) out.set(file, out.get(file) || new Set()); continue; }
+  let prev = '';
+  for (const l of git('-c', 'core.quotePath=false', 'diff', '-U0', '--no-color', `${base}...HEAD`).split('\n')) {
+    const header = l.startsWith('+++ ') && prev.startsWith('--- '); // an added line "++ x" also starts with "+++ "
+    prev = l;
+    if (header) {
+      // git adds a tab after a name with a space, and quotes a name with special characters.
+      const name = l.slice(4).replace(/\t$/, '').replace(/^"(.*)"$/, '$1');
+      file = name === '/dev/null' ? null : name.slice(2);
+      if (file) out.set(file, out.get(file) || new Set());
+      continue;
+    }
     const h = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(l);
     if (h && file) for (let i = 0; i < Number(h[2] ?? 1); i++) out.get(file).add(Number(h[1]) + i);
   }
@@ -77,6 +89,11 @@ function touches(f, changed) {
   const lines = (file, a, b) => { const s = changed.get(file); if (!s) return false; for (let i = a; i <= (b || a); i++) if (s.has(i)) return true; return false; };
   return lines(f.file, f.line, f.end) || (f.other && lines(f.other.file, f.other.line, f.other.end));
 }
+
+// GitHub's escaping for workflow commands: the message, and stricter for property values (file, title).
+const data = (s) => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+const prop = (s) => data(s).replace(/:/g, '%3A').replace(/,/g, '%2C');
+const annotation = (f) => `::warning file=${prop(f.file)},line=${f.line},title=${prop(`QC ${f.check}/${f.rule}`)}::${data(f.message)}`;
 
 function summary(findings, title) {
   const by = {};
@@ -92,10 +109,7 @@ async function main() {
   const js = git('ls-files', '--', '*.js').split('\n').filter(Boolean);
   const all = [...await lint(js), ...knip(), ...unused(), ...duplicates(git('ls-files', '--', '*.js', '*.css', '*.html').split('\n').filter(Boolean))];
   const shown = base ? all.filter((f) => touches(f, changedLines(base))) : all;
-  for (const f of shown) {
-    const msg = f.message.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
-    console.log(`::warning file=${f.file},line=${f.line},title=QC ${f.check}/${f.rule}::${msg}`);
-  }
+  for (const f of shown) console.log(annotation(f));
   const text = summary(shown, base ? 'Code checks on the lines this change adds' : 'Code checks on the whole repository');
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + '\n');
   else console.log(text);
@@ -104,4 +118,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e.message); process.exit(1); });
 
-module.exports = { changedLines, touches };
+module.exports = { changedLines, touches, annotation };

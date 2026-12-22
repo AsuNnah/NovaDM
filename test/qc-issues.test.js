@@ -27,3 +27,10 @@ test('qc-issues: plan creates new, updates changed, leaves same, closes gone, ca
   assert.match(p.summary.body, /d\.js/);
   assert.strictEqual(plan(now, open, 20).summary.body, null);
 });
+
+test('qc-issues: an issue left out for personal data is not closed as fixed', () => {
+  const all = issuesFor([f('lint', 'a.js', 1), f('lint', 'b.js', 1)], opts);
+  const open = all.map((w, i) => ({ number: i + 1, body: w.body }));
+  const sendable = all.filter((w) => w.key !== 'lint:b.js'); // b.js's text matched check-private
+  assert.deepStrictEqual(plan(sendable, open, 20, all).close, []);
+});

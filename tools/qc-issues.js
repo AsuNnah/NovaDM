@@ -3,7 +3,8 @@
 // (nightly or by hand), never on a pull request or on a developer's machine.
 //   node tools/qc-issues.js <findings.json> [--dry-run]
 // One issue per check and file. A finding still there updates its issue; one gone closes it; at most MAX new issues per
-// run, the rest listed in one summary issue. Every text passes tools/check-private.js before it is sent.
+// run, the rest listed in one summary issue. Every text passes check-private.js findings() before it is sent: in CI that
+// means user folders and e-mail addresses (the owner's own patterns file is git-ignored, so code on main passed it locally).
 const fs = require('fs');
 const { execFileSync } = require('child_process');
 const { findings: privateHits } = require('./check-private');
@@ -64,12 +65,12 @@ const plain = (s) => s.replace(/at commit \w+\./, '').replace(/\/blob\/\w+\//g, 
 const same = (a, b) => plain(a) === plain(b);
 
 /** What to do on GitHub, given the wanted issues and the open ones: { create, update, close, summary }. */
-function plan(wanted, open, max = MAX) {
+function plan(wanted, open, max = MAX, all = wanted) { // all: also the ones held back, which aren't fixed
   const byKey = new Map(open.filter((i) => keyOf(i.body)).map((i) => [keyOf(i.body), i]));
   const fresh = wanted.filter((w) => !byKey.has(w.key))
     .sort((a, b) => (a.severity === b.severity ? b.count - a.count : a.severity === 'medium' ? -1 : 1));
   const update = wanted.filter((w) => byKey.has(w.key) && !same(byKey.get(w.key).body, w.body)).map((w) => ({ ...w, number: byKey.get(w.key).number }));
-  const keys = new Set(wanted.map((w) => w.key));
+  const keys = new Set(all.map((w) => w.key));
   const close = open.filter((i) => keyOf(i.body) && keyOf(i.body) !== 'summary' && !keys.has(keyOf(i.body)));
   const waiting = fresh.slice(max);
   const summary = {
@@ -86,7 +87,8 @@ function main() {
   if (!file) { console.error('usage: node tools/qc-issues.js <findings.json> [--dry-run]'); process.exit(2); }
   const { commit, findings } = JSON.parse(fs.readFileSync(file, 'utf8'));
   const repo = process.env.GITHUB_REPOSITORY || 'owner/repo';
-  const wanted = issuesFor(findings, { repo, commit }).filter((w) => {
+  const all = issuesFor(findings, { repo, commit });
+  const wanted = all.filter((w) => {
     const hits = privateHits(w.title + '\n' + w.body);
     if (hits.length) console.log(`::warning::left out an issue whose text has personal data (${w.key.split(':')[0]})`);
     return !hits.length;
@@ -101,9 +103,12 @@ function main() {
   for (const [name, color, text] of [[LABEL, '5319e7', 'Found by the nightly code checks'], ['qc:severity-medium', 'd93f0b', 'Can make the app misbehave'],
     ['qc:severity-low', 'c5def5', 'Clutter: costs reading time']]) gh(['label', 'create', name, '--color', color, '--description', text, '--force']);
   const open = JSON.parse(gh(['issue', 'list', '--label', LABEL, '--state', 'open', '--limit', '1000', '--json', 'number,body']));
-  const p = plan(wanted, open);
+  const p = plan(wanted, open, MAX, all);
   for (const w of p.create) gh(['issue', 'create', '--title', w.title, '--label', `${LABEL},qc:severity-${w.severity}`, '--body-file', '-'], w.body);
-  for (const w of p.update) gh(['issue', 'edit', String(w.number), '--title', w.title, '--body-file', '-'], w.body);
+  for (const w of p.update) {
+    const other = w.severity === 'medium' ? 'low' : 'medium';
+    gh(['issue', 'edit', String(w.number), '--title', w.title, '--add-label', `qc:severity-${w.severity}`, '--remove-label', `qc:severity-${other}`, '--body-file', '-'], w.body);
+  }
   for (const i of p.close) gh(['issue', 'close', String(i.number), '--comment', `No longer found by the code checks at commit ${commit.slice(0, 7)}.`]);
   if (p.summary.body && p.summary.number) gh(['issue', 'edit', String(p.summary.number), '--body-file', '-'], p.summary.body);
   else if (p.summary.body) gh(['issue', 'create', '--title', 'Code checks: more problems waiting for an issue', '--label', LABEL, '--body-file', '-'], p.summary.body);

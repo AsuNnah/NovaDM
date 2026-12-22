@@ -15,6 +15,9 @@ test('qc: changedLines lists added lines; touches matches them and copied blocks
   git('add', '.'); git('commit', '-qm', 'base');
   fs.writeFileSync(path.join(root, 'a.js'), 'one\nTWO\nthree\nfour\nfive\n');
   fs.writeFileSync(path.join(root, 'b.js'), 'new\n');
+  fs.writeFileSync(path.join(root, 'with space.js'), 'x\n');
+  fs.writeFileSync(path.join(root, '\u00fc.js'), 'x\n');
+  fs.writeFileSync(path.join(root, 'c.js'), '++ x\ny\n'); // an added line "++ x" shows as "+++ x" in the diff
   git('add', '.'); git('commit', '-qm', 'change');
   // qc.js runs git in the repository it lives in: run it from a copy placed in the throwaway one.
   fs.mkdirSync(path.join(root, 'tools'));
@@ -24,9 +27,20 @@ test('qc: changedLines lists added lines; touches matches them and copied blocks
   fs.rmSync(root, { recursive: true, force: true });
   assert.deepStrictEqual([...changed.get('a.js')], [2, 5]);
   assert.deepStrictEqual([...changed.get('b.js')], [1]);
+  assert.deepStrictEqual([...(changed.get('with space.js') || [])], [1], 'a name with a space');
+  assert.deepStrictEqual([...(changed.get('\u00fc.js') || [])], [1], 'a non-ASCII name');
+  assert.deepStrictEqual([...(changed.get('c.js') || [])], [1, 2], 'a line that looks like a file header');
   assert.ok(touches({ file: 'a.js', line: 2 }, changed));
   assert.ok(!touches({ file: 'a.js', line: 3 }, changed), 'an old line is not shown');
   assert.ok(touches({ file: 'a.js', line: 3, end: 5 }, changed), 'a block that reaches a new line is shown');
   assert.ok(touches({ file: 'c.js', line: 9, other: { file: 'a.js', line: 4, end: 5 } }, changed), 'a copy of new code is shown');
-  assert.ok(!touches({ file: 'c.js', line: 1 }, changed));
+  assert.ok(!touches({ file: 'd.js', line: 1 }, changed));
+});
+
+test('qc: a file name with commas or colons stays one property of the warning', () => {
+  const { annotation } = require('../tools/qc');
+  const line = annotation({ check: 'lint', rule: 'r', file: 'x,title=pwn.js', line: 3, message: 'a::b\nc' });
+  assert.strictEqual(line, '::warning file=x%2Ctitle=pwn.js,line=3,title=QC lint/r::a::b%0Ac');
+  assert.strictEqual(annotation({ check: 'slop', rule: 'placeholder', file: 'a::b.js', line: 1, message: 'm' }),
+    '::warning file=a%3A%3Ab.js,line=1,title=QC slop/placeholder::m');
 });
