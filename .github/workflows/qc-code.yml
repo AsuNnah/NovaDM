@@ -37,6 +37,26 @@ jobs:
         env:
           BASE: ${{ github.base_ref }}
 
+  # What a poisoned change would bring, looked for by the base branch's own copy of the scanner. The pull request is
+  # fetched as git data and never checked out or run here.
+  supply-chain:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+      - name: Look through what the pull request adds
+        run: |
+          git fetch -q origin "$HEAD"
+          if [ ! -f tools/check-supply.js ]; then echo "The base branch has no scanner yet."; exit 0; fi
+          node tools/check-supply.js --base "$BASE" --head "$HEAD"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+
   nightly:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04

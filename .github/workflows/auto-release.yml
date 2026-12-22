@@ -128,6 +128,8 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write
+      id-token: write # signs the proof of where the files were built
+      attestations: write # stores it on GitHub
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.plan.outputs.version }}
@@ -187,6 +189,20 @@ jobs:
             if (!fs.existsSync('dist/NovaDM-Setup-' + v + '.exe.blockmap')) fail('the blockmap is missing');
             console.log('latest.yml, installer and blockmap match for ' + v);
           "
+      # Extras: a failure here never stops a release. `gh attestation verify <file> --repo <this repository>` checks one.
+      - name: List of the packages inside (SBOM)
+        continue-on-error: true
+        shell: bash
+        run: npm sbom --omit dev --sbom-format cyclonedx > "dist/NovaDM-$VERSION-sbom.cdx.json"
+      - name: Signed proof that GitHub built these files from this commit
+        if: env.DRY != 'true'
+        continue-on-error: true
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/NovaDM-Setup-*.exe
+            dist/NovaDM-Portable-*.exe
+            dist/NovaDM-*-amd64.deb
       - name: Tag and publish the release
         if: env.DRY != 'true'
         shell: bash
@@ -197,6 +213,7 @@ jobs:
           gh release create "v$VERSION" "dist/NovaDM-Setup-$VERSION.exe" "dist/NovaDM-Setup-$VERSION.exe.blockmap" dist/latest.yml "dist/NovaDM-Portable-$VERSION.exe" \
             "dist/NovaDM-$VERSION-amd64.deb" dist/latest-linux.yml \
             --draft --target "$GITHUB_SHA" --title "NovaDM $VERSION" --notes-file notes.md
+          [ ! -s "dist/NovaDM-$VERSION-sbom.cdx.json" ] || gh release upload "v$VERSION" "dist/NovaDM-$VERSION-sbom.cdx.json" || echo "::warning::the package list was not uploaded"
           # Annotated tag with the notes, then publish as the latest release (installed copies update from it).
           git tag -a "v$VERSION" "$GITHUB_SHA" -F notes.md
           git push origin "v$VERSION"

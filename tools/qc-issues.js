@@ -13,7 +13,7 @@ const { findings: privateHits } = require('./check-private');
 const MAX = 20;
 const ROWS = 150; // GitHub takes 65,536 characters in an issue
 const KIND = { lint: 'Lint findings', unused: 'Unused code', duplicate: 'Copied code', slop: 'Unfinished code',
-  accessibility: 'Accessibility problems', screens: 'Broken screens', wording: 'Unclear wording', coverage: 'Untested code', mutation: 'Tests that miss broken code' };
+  install: 'Install, update or uninstall problems', package: 'Files the app does not need', accessibility: 'Accessibility problems', screens: 'Broken screens', wording: 'Unclear wording', coverage: 'Untested code', mutation: 'Tests that miss broken code' };
 const FIX = {
   lint: 'Fix each line as its rule describes (https://eslint.org/docs/latest/rules/ followed by the rule name): rename a '
     + 'shadowing name, delete a value that is never used, use `console.warn`/`console.error` for logs that must stay.',
@@ -24,6 +24,10 @@ const FIX = {
     + 'one-line comment above one of them.',
   slop: 'Delete commented-out code (git keeps it), turn a TODO into an issue or do it, give an empty `catch` a one-line '
     + 'reason, and give each test an assert on the result the user sees.',
+  install: 'Reproduce it with the steps in `tools/check-install.js` on a throwaway machine (a pull request that touches '
+    + '`build/` runs them), then fix `build/installer.nsh` or the `build` part of `package.json`.',
+  package: 'Leave the files out with a `!` pattern under `build.files` in `package.json`, then check that the built app '
+    + 'still starts and `npm run dist` passes. Keep licence texts.',
   accessibility: 'Give the control the name, size, colours or keyboard access its rule asks for (rule names: '
     + 'https://dequeuniversity.com/rules/axe/4.14/ followed by the name; the last ones are NovaDM\'s own, tools/ui-audit.js). '
     + 'Check both themes, and that Windows screen readers and the mouse still work as before.',
@@ -36,6 +40,7 @@ const FIX = {
 };
 // What each group of checks runs: its label and how to rerun it locally.
 const GROUP = {
+  release: { label: 'qc:release', name: 'release checks', run: 'node tools/check-package.js <app.asar>` (the install test needs GitHub Actions: workflow `qc-release.yml' },
   ui: { label: 'qc:ui', name: 'UI checks', run: 'node tools/qc.js ui' },
   code: { label: 'qc:code', name: 'code checks', run: 'node tools/qc.js code' },
   tests: { label: 'qc:tests', name: 'test checks', run: 'node tools/qc.js tests (coverage) or node tools/qc.js mutation --files <file>' },
@@ -115,6 +120,11 @@ function load(argv) {
   const parts = fs.readdirSync(argv[3], { recursive: true }).filter((f) => path.basename(f) === 'findings.json')
     .map((f) => JSON.parse(fs.readFileSync(path.join(argv[3], f), 'utf8')));
   if (!parts.length) throw new Error('no findings to merge');
+  if (!parts[0].checks.includes('mutation')) {
+    // One part per system: with one missing, nothing may be closed.
+    const expect = Number(argv[argv.indexOf('--expect') + 1]) || 1;
+    return { ...parts[0], checks: [...new Set(parts.flatMap((p) => p.checks))], files: parts.length < expect ? [] : null, findings: parts.flatMap((p) => p.findings) };
+  }
   const files = complete(parts.flatMap((p) => p.files), require('./qc').shards());
   // A file with a missing piece is left as it is: its list would be short.
   return { ...parts[0], files, findings: parts.flatMap((p) => p.findings).filter((f) => files.includes(f.file)) };
@@ -122,10 +132,10 @@ function load(argv) {
 
 function main() {
   const dry = process.argv.includes('--dry-run');
-  if (!process.argv[2]) { console.error('usage: node tools/qc-issues.js (<findings.json> | --merge <folder>) [--dry-run]'); process.exit(2); }
+  if (!process.argv[2]) { console.error('usage: node tools/qc-issues.js (<findings.json> | --merge <folder> [--expect <parts>]) [--dry-run]'); process.exit(2); }
   const { commit, findings, group = 'code', checks = null, files = null } = load(process.argv);
   const ours = (key) => { const [check, ...rest] = key.split(':'); return (!checks || checks.includes(check)) 
-    && (!files || files.includes(rest.join(':')) || !fs.existsSync(path.join(__dirname, '..', rest.join(':')))); }; // a deleted file's issue is done
+    && (!files || files.includes(rest.join(':')) || files.length > 0 && !fs.existsSync(path.join(__dirname, '..', rest.join(':')))); }; // a deleted file's issue is done
   const { label, name } = GROUP[group];
   // The first code run named its summary issue 'summary': keep that key so it isn't left open.
   const summaryKey = group === 'code' ? 'summary' : `summary:${(checks || []).join('+')}`;
