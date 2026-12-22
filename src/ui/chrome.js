@@ -453,7 +453,9 @@ call('addons.state').then((d) => { showUpdate(d); }).catch(() => {});
 
 function setBadge(id, n, word = '') {
   const b = $(id);
-  if (n > 0) { b.textContent = (n > 99 ? '99+' : n) + word; b.classList.remove('hidden'); } else b.classList.add('hidden');
+  const text = n > 0 ? (n > 99 ? '99+' : n) + word : '';
+  b.textContent = text; b.classList.toggle('hidden', !text);
+  const btn = b.parentElement; btn.setAttribute('aria-label', btn.title + (text && `, ${text}`));
 }
 
 // ---- toolbar actions ----

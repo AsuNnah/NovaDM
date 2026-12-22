@@ -34,7 +34,7 @@ function place(name, fromRight = 8) {
   void pop.offsetWidth; // start the fade again
   pop.classList.add('in');
   const role = name === 'menu' ? '' : 'dialog';
-  if (role) { pop.setAttribute('role', role); pop.setAttribute('aria-modal', String(name === 'dialog' || name === 'question')); } else pop.removeAttribute('role');
+  if (role) { pop.setAttribute('role', role); pop.setAttribute('aria-modal', String(name === 'dialog' || name === 'question')); } else { pop.removeAttribute('role'); pop.removeAttribute('aria-modal'); }
 }
 // Under the button that opened it. The toolbar's buttons keep their distance from the right edge when the window is
 // resized, so the panel keeps it too.
@@ -175,7 +175,7 @@ async function renderTabSearch() {
   const { tabs = [] } = await api.call('tabs.list');
   if (current !== 'tabsearch') return;
   const box = make('input', 'inp'); box.placeholder = 'Search open tabs'; box.spellcheck = false; box.setAttribute('aria-label', 'Search open tabs');
-  const list = make('div', 'scroller'); list.style.cssText = 'margin: 0; padding: 0; max-height: 60vh;'; list.setAttribute('role', 'listbox');
+  const list = make('div', 'scroller'); list.style.cssText = 'margin: 0; padding: 0; max-height: 60vh;'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Open tabs');
   let shown = []; let sel = 0;
   const go = (t) => { api.call('tabs.select', { id: t.id }); close(); };
   const draw = () => {

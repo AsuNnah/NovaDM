@@ -43,7 +43,7 @@ button { border: 0; background: none; padding: 0; }
 /* At rest the address shows its site in the text colour and the rest quieter; the real text takes over when it's edited. */
 #url-view { position: absolute; inset: 0; display: flex; align-items: center; overflow: hidden; white-space: pre; color: var(--muted); pointer-events: none; } #url-view b { font-weight: 400; color: var(--ink); }
 #omnibox:not(.focus) #url:not(:placeholder-shown) { color: transparent; } #omnibox.focus #url-view { display: none; }
-.obtn { width: 24px; height: 24px; margin: 0 -4.5px; display: flex; align-items: center; justify-content: center; border-radius: 4px; flex: none; } .obtn:hover { background: var(--tint); } .obtn.on { color: var(--accent); } .obtn.on svg { fill: currentColor; }
+.obtn { width: 24px; height: 24px; margin: 0 -4px; display: flex; align-items: center; justify-content: center; border-radius: 4px; flex: none; } .obtn:hover { background: var(--tint); } .obtn.on { color: var(--accent); } .obtn.on svg { fill: currentColor; }
 #pills { display: flex; align-self: stretch; flex: none; } .pill { display: flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 4px; max-width: 180px; } .pill:hover, .pill.open { background: var(--tint); } .pill:focus-visible { outline-offset: -2px; }
 #route-pill { overflow: hidden; text-overflow: ellipsis; } #route-pill.on { color: var(--accent); } #popup-pill { color: var(--wait); } #dns-mark { display: flex; }
 .site-chip { flex: none; padding: 2px 8px; border-radius: 4px; font-size: 12px; line-height: 16px; background: var(--accent); color: var(--on); }
