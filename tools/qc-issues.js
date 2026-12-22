@@ -13,7 +13,10 @@ const { findings: privateHits } = require('./check-private');
 const MAX = 20;
 const ROWS = 150; // GitHub takes 65,536 characters in an issue
 const KIND = { lint: 'Lint findings', unused: 'Unused code', duplicate: 'Copied code', slop: 'Unfinished code',
-  install: 'Install, update or uninstall problems', package: 'Files the app does not need', accessibility: 'Accessibility problems', screens: 'Broken screens', wording: 'Unclear wording', coverage: 'Untested code', mutation: 'Tests that miss broken code' };
+  'blocker-badlists': 'Bad filter lists:', 'blocker-lists': 'A filter list is broken:', 'blocker-decisions': 'Wrong blocking decisions:', 'blocker-speed': 'Slow ad blocker:',
+  'downloads-content': 'Wrong content saved as a download:', 'downloads-sizes': 'Cut downloads:', 'downloads-versions': 'Mixed versions of a file:',
+  'downloads-compression': 'Compressed downloads:', 'downloads-disk': 'Disk trouble during a download:', 'downloads-kills': 'Resuming after a crash:', 'downloads-limits': 'Speed limits:',
+  fuzz: 'Broken input is not handled:', trend: 'Slower or bigger than the last release:', flaky: 'Unstable test', install: 'Install, update or uninstall problems', package: 'Files the app does not need', accessibility: 'Accessibility problems', screens: 'Broken screens', wording: 'Unclear wording', coverage: 'Untested code', mutation: 'Tests that miss broken code' };
 const FIX = {
   lint: 'Fix each line as its rule describes (https://eslint.org/docs/latest/rules/ followed by the rule name): rename a '
     + 'shadowing name, delete a value that is never used, use `console.warn`/`console.error` for logs that must stay.',
@@ -24,6 +27,18 @@ const FIX = {
     + 'one-line comment above one of them.',
   slop: 'Delete commented-out code (git keeps it), turn a TODO into an issue or do it, give an empty `catch` a one-line '
     + 'reason, and give each test an assert on the result the user sees.',
+  blocker: 'Run `node tools/qc-blocker.js` again (it uses today\'s lists). A list that is broken at its source: wait a day, then '
+    + 'replace it or leave it out. A list answer that is not a list, or far smaller than the one in use, must never replace it.',
+  downloads: 'Run the group again with `node tools/qc-downloads.js --group <name>` (the server for each case is in that file). A '
+    + 'download may end only as the exact file or with a clear error, and an unfinished file that can still be resumed is '
+    + 'never thrown away for an answer that is not the file.',
+  fuzz: 'Run the command at the end of the finding, make the parser answer that input with a clear error (or a safe '
+    + 'result) at the place where the value is first read, and add the input to `test/` as a normal test. For "took … ms": '
+    + 'the time grows much faster than the input, usually a regular expression that backtracks.',
+  trend: 'Find the change since the last release that did it (`git log <last tag>..main -- <file>`, then the same benchmark '
+    + 'on the commits between), and undo the cost or say in the changelog why it is worth it.',
+  flaky: 'Find out why it depends on timing: replace fixed waits with waiting for the thing itself, and check the app isn\'t '
+    + 'the one that is sometimes slow or wrong. More retries are not a fix.',
   install: 'Reproduce it with the steps in `tools/check-install.js` on a throwaway machine (a pull request that touches '
     + '`build/` runs them), then fix `build/installer.nsh` or the `build` part of `package.json`.',
   package: 'Leave the files out with a `!` pattern under `build.files` in `package.json`, then check that the built app '
@@ -40,6 +55,10 @@ const FIX = {
 };
 // What each group of checks runs: its label and how to rerun it locally.
 const GROUP = {
+  blocker: { label: 'qc:blocker', name: 'ad-blocker checks', run: 'node tools/qc-blocker.js' },
+  downloads: { label: 'qc:downloads', name: 'download checks', run: 'node tools/qc-downloads.js' },
+  hostile: { label: 'qc:hostile', name: 'hostile-input checks', run: 'node tools/qc-fuzz.js' },
+  speed: { label: 'qc:speed', name: 'nightly trends', run: 'node tools/qc-trends.js measure --old <last tag>' },
   release: { label: 'qc:release', name: 'release checks', run: 'node tools/check-package.js <app.asar>` (the install test needs GitHub Actions: workflow `qc-release.yml' },
   ui: { label: 'qc:ui', name: 'UI checks', run: 'node tools/qc.js ui' },
   code: { label: 'qc:code', name: 'code checks', run: 'node tools/qc.js code' },
@@ -53,7 +72,7 @@ const cell = (s) => String(s).replace(/\|/g, '\\|').replace(/\n/g, ' ');
 function issuesFor(findings, { repo, commit, group = 'code' }) {
   const groups = new Map();
   for (const f of findings) {
-    const key = `${f.check}:${f.file}`;
+    const key = f.check === 'fuzz' ? `fuzz-${f.rule}:${f.file}` : `${f.check}:${f.file}`; // one per parser: two can share a file
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(f);
   }
@@ -68,18 +87,19 @@ function issuesFor(findings, { repo, commit, group = 'code' }) {
       '',
       '| Line | Rule | Problem |',
       '|---|---|---|',
-      ...list.slice(0, ROWS).map((f) => `| ${link(f)} | ${cell(f.rule)} | ${cell(f.message).slice(0, 220)} |`),
+      ...list.slice(0, ROWS).map((f) => `| ${link(f)} | ${cell(f.rule)} | ${cell(f.message).slice(0, group === 'hostile' ? 500 : 220)} |`),
       ...(list.length > ROWS ? ['', `… and ${list.length - ROWS} more; the command below lists them all.`] : []),
       '',
-      `**Suggested fix:** ${FIX[check]}`,
+      `**Suggested fix:** ${FIX[check] || FIX[check.split('-')[0]]}`,
       '',
       `**How to check:** \`npm ci\`, then \`${GROUP[group].run}\` lists every finding; this file's are the ones above.`,
       '',
-      `**Done when:** the checks report nothing for \`${file}\`. The next run on main then closes this issue.`,
+      group === 'hostile' ? '**Done when:** that input is handled and is a test in `test/`. Close this issue by hand: the input is random, so a run that finds nothing proves nothing.'
+        : `**Done when:** the checks report nothing for \`${file}\`. The next run on main then closes this issue.`,
       '',
       'Fix it as a normal NovaDM change: its own pull request, and a test that fails first wherever behaviour changes.',
     ].join('\n');
-    return { key, title: `${KIND[check]} in ${file}`, body, severity, count: list.length };
+    return { key, title: `${KIND[check]}${check === 'fuzz' ? ` ${list[0].rule}` : ''} in ${file}`, body, severity, count: list.length };
   });
 }
 
@@ -95,7 +115,8 @@ function plan(wanted, open, max = MAX, all = wanted, ours = () => true, summaryK
   const byKey = new Map(open.filter((i) => keyOf(i.body)).map((i) => [keyOf(i.body), i]));
   const fresh = wanted.filter((w) => !byKey.has(w.key))
     .sort((a, b) => (a.severity === b.severity ? b.count - a.count : a.severity === 'medium' ? -1 : 1));
-  const update = wanted.filter((w) => byKey.has(w.key) && !same(byKey.get(w.key).body, w.body)).map((w) => ({ ...w, number: byKey.get(w.key).number }));
+  // A fuzz issue keeps the input it was opened with: another night finds another one.
+  const update = wanted.filter((w) => byKey.has(w.key) && !w.key.startsWith('fuzz-') && !same(byKey.get(w.key).body, w.body)).map((w) => ({ ...w, number: byKey.get(w.key).number }));
   const keys = new Set(all.map((w) => w.key));
   const close = open.filter((i) => keyOf(i.body) && !keyOf(i.body).startsWith('summary') && ours(keyOf(i.body)) && !keys.has(keyOf(i.body)));
   const waiting = fresh.slice(max);

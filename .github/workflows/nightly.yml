@@ -18,6 +18,8 @@ concurrency:
 
 jobs:
   selftests:
+    env:
+      MONKEY_SECONDS: 90 # selftest-monkey.js: random clicks, another seed every night
     strategy:
       fail-fast: false
       matrix:
@@ -56,7 +58,7 @@ jobs:
         with:
           name: selftest-${{ runner.os }}
           path: selftest-report
-          retention-days: 14
+          retention-days: 35 # tools/qc-trends.js looks back 30 nights
 
   issue:
     needs: selftests

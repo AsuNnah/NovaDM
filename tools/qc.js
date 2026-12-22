@@ -9,7 +9,7 @@ const { execFileSync, spawnSync } = require('child_process');
 
 const root = path.join(__dirname, '..');
 const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
-const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
+const arg = (name, otherwise) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : otherwise; };
 
 // Findings that can make the app misbehave; the rest is clutter that costs reading time.
 const MEDIUM = new Set(['no-undef', 'no-self-compare', 'no-dupe-else-if', 'no-constant-binary-expression', 'no-constant-condition',
@@ -437,4 +437,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e.message); process.exit(1); });
 
-module.exports = { changedLines, touches, annotation, parseLcov, coverageFindings, ranges, failFirst, shards, uiFindings, wording };
+module.exports = { git, arg, changedLines, touches, annotation, parseLcov, coverageFindings, ranges, failFirst, shards, uiFindings, wording };
