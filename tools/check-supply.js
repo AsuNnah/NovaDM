@@ -1,6 +1,5 @@
 'use strict';
-// Marks a poisoned change leaves, looked for in what a pull request adds. The workflow and this file come from the base
-// branch (qc-supply.yml) and the pull request is only read as git data, so it can't switch off the scan that judges it.
+// Marks a poisoned change leaves, looked for in what a pull request adds; the diff is read as text, nothing of it runs.
 //   node tools/check-supply.js --base <ref> --head <ref>
 const { execFileSync } = require('child_process');
 
@@ -19,7 +18,7 @@ function scanLine(file, line, text) {
     if (/\b(eval|Function)\s*\(.*(atob|base64|fromCharCode)|(atob|fromCharCode|base64).*\b(eval|Function)\s*\(/.test(text)) add('decoded-code', 'Runs code it first decodes.');
     if (/(curl|wget|iwr|Invoke-WebRequest)[^|;]*\|\s*(ba|z)?sh\b|\biex\b.*(iwr|DownloadString)/i.test(text)) add('piped-download', 'Runs a downloaded script without checking it.');
   }
-  if (/^\.github\/workflows\//.test(file)) {
+  if (/^\.github\/(workflows|actions)\//.test(file)) {
     const uses = /^\s*(?:- )?uses:\s*([^\s#]+)/.exec(text);
     if (uses && !uses[1].startsWith('./') && !/@[0-9a-f]{40}$/.test(uses[1])) add('unpinned-action', `\`${uses[1]}\` is not pinned to a commit.`);
     if (/^\s*(- )?pull_request_target\b/.test(text) || /\bon:.*pull_request_target/.test(text)) add('pull-request-target', 'pull_request_target gives a stranger\'s pull request the repository\'s rights.');

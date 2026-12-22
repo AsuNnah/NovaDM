@@ -1,0 +1,3 @@
+rules:
+  self-repository:
+    disable: true # './' is what every GitHub document and actionlint know; the shared steps come from the same checkout

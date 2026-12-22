@@ -1,0 +1,298 @@
+# What is wrong in main, filed as issues a coding agent can fix (tools/qc-issues.js: one issue per check and file, updated
+# when it changes, closed when it is gone, at most 20 new ones per run). Never blocks anything.
+#   After a merge: lint, unused and copied code, coverage: they change only with the code.
+#   Every night: what time or chance can show: the app in use, broken input, today's filter lists, new security problems
+#   in the version users have, speed against the last release.
+#   Every week: what takes long: installers, every screen, mutation testing, unstable tests.
+name: Findings
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 2 * * *'
+    - cron: '47 4 * * 6'
+  workflow_dispatch:
+    inputs:
+      what:
+        description: What to run
+        type: choice
+        options: [merge, nightly, weekly, all]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: findings-${{ github.event_name }}-${{ github.event.schedule || inputs.what }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  # ---- after a merge ----
+  code:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.what == 'merge' || inputs.what == 'all')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: &file-issues
+      contents: read
+      issues: write
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          apt: libarchive-tools
+          electron: 'true'
+      # The token only where issues are filed: not for install scripts, tests or fuzzers.
+      - run: node tools/qc.js code --out "$RUNNER_TEMP/code.json"
+      - if: ${{ !cancelled() }}
+        env: &token
+          GH_TOKEN: ${{ github.token }}
+        run: test ! -f "$RUNNER_TEMP/code.json" || node tools/qc-issues.js "$RUNNER_TEMP/code.json"
+      - if: ${{ !cancelled() }}
+        run: node tools/qc.js tests --out "$RUNNER_TEMP/tests.json"
+      - if: ${{ !cancelled() }}
+        env: *token
+        run: test ! -f "$RUNNER_TEMP/tests.json" || node tools/qc-issues.js "$RUNNER_TEMP/tests.json"
+      - name: Unit tests of what was merged # two pull requests can each pass and still break each other
+        if: ${{ !cancelled() }}
+        run: npm test
+
+  # ---- every night ----
+  app:
+    if: github.ref == 'refs/heads/main' && (github.event.schedule == '23 2 * * *' || inputs.what == 'nightly' || inputs.what == 'all')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup
+        with:
+          apt: libarchive-tools xvfb gnome-keyring dbus-x11
+          electron: 'true'
+      - uses: ./.github/actions/selftests
+
+  app-issue:
+    needs: app
+    if: ${{ !cancelled() && needs.app.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: *file-issues
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: Nightly tests need attention
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      RESULT: ${{ needs.app.result }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true # a machine that broke early left no report
+        with:
+          pattern: selftest-*
+      - name: Open the issue, or comment on the open one
+        run: |
+          if [ "$RESULT" = success ] && ! ls selftest-*/report-issue >/dev/null 2>&1; then echo "All passed."; exit 0; fi
+          { echo "[Run and logs]($RUN), commit ${GITHUB_SHA:0:7}, result: $RESULT"; echo; cat selftest-*/summary.md 2>/dev/null || echo "No report: the run broke before the tests ended."; } > body.md
+          number=$(gh issue list --state open --limit 200 --json number,title,author --jq "[.[] | select(.title == env.TITLE and .author.is_bot)][0].number // empty")
+          if [ -n "$number" ]; then gh issue comment "$number" --body-file body.md; else gh issue create --title "$TITLE" --body-file body.md --label bug; fi
+
+  input:
+    if: github.ref == 'refs/heads/main' && (github.event.schedule == '23 2 * * *' || inputs.what == 'nightly' || inputs.what == 'all')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions: *file-issues
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup
+      - name: Known security problems in the version users have
+        env: *token
+        run: node tools/qc-cve.js --ref "$(git tag --list 'v[0-9]*' | sort -V | tail -1)" --issue
+      - name: Broken input for every parser
+        if: ${{ !cancelled() }}
+        run: node tools/qc-fuzz.js --seconds 300 --out "$RUNNER_TEMP/fuzz.json"
+      - if: ${{ !cancelled() }}
+        env: *token
+        run: test ! -f "$RUNNER_TEMP/fuzz.json" || node tools/qc-issues.js "$RUNNER_TEMP/fuzz.json"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() }}
+        with: # the lists' sizes of the last run
+          path: lists.json
+          key: lists-${{ github.run_id }}
+          restore-keys: lists-
+      - name: The ad blocker with today's lists
+        if: ${{ !cancelled() }}
+        run: node tools/qc-blocker.js --history lists.json --out "$RUNNER_TEMP/blocker.json"
+      - if: ${{ !cancelled() }}
+        env: *token
+        run: test ! -f "$RUNNER_TEMP/blocker.json" || node tools/qc-issues.js "$RUNNER_TEMP/blocker.json"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() && hashFiles('lists.json') != '' }}
+        with:
+          path: lists.json
+          key: lists-${{ github.run_id }}
+
+  downloads:
+    if: github.ref == 'refs/heads/main' && (github.event.schedule == '23 2 * * *' || inputs.what == 'nightly' || inputs.what == 'all')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup
+      - shell: bash
+        run: mkdir -p out && node tools/qc-downloads.js --out out/findings.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: downloads-${{ matrix.os }}
+          path: out
+          retention-days: 7
+
+  speed:
+    if: github.ref == 'refs/heads/main' && (github.event.schedule == '23 2 * * *' || inputs.what == 'nightly' || inputs.what == 'all')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions: *file-issues
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup
+        with:
+          apt: libarchive-tools xvfb
+          electron: 'true'
+      # The numbers of the nights before; GitHub drops the cache after a week without a run, and the trend starts again.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: trends.json
+          key: trends-${{ github.run_id }}
+          restore-keys: trends-
+      - run: node tools/qc-trends.js measure --old "$(git tag --list 'v[0-9]*' | sort -V | tail -1)" --history trends.json --out "$RUNNER_TEMP/speed.json"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: trends.json
+          key: trends-${{ github.run_id }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trends
+          path: trends.json
+          retention-days: 90
+      - if: ${{ !cancelled() }}
+        env: *token
+        run: test ! -f "$RUNNER_TEMP/speed.json" || node tools/qc-issues.js "$RUNNER_TEMP/speed.json"
+
+  # ---- every week ----
+  screens:
+    if: github.ref == 'refs/heads/main' && (github.event.schedule == '47 4 * * 6' || inputs.what == 'weekly' || inputs.what == 'all')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      issues: write
+      actions: read # the reports of the nightly runs
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup
+        with:
+          apt: libarchive-tools xvfb
+          electron: 'true'
+      - name: Every screen, accessibility, wording
+        run: node tools/qc.js ui --out "$RUNNER_TEMP/ui.json" --pictures "$RUNNER_TEMP/screens"
+      - if: ${{ !cancelled() }}
+        env: *token
+        run: test ! -f "$RUNNER_TEMP/ui.json" || node tools/qc-issues.js "$RUNNER_TEMP/ui.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: screens
+          path: ${{ runner.temp }}/screens
+          retention-days: 14
+      - name: Tests that pass only sometimes
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/nights"
+          for id in $(gh run list --workflow findings.yml --branch main --event schedule --status completed --limit 35 --json databaseId -q '.[].databaseId'); do
+            gh run download "$id" --pattern 'selftest-*' --dir "$RUNNER_TEMP/nights/$id" || echo "run $id: no report (a weekly run)"
+          done
+          node tools/qc-trends.js flaky "$RUNNER_TEMP/nights" --out "$RUNNER_TEMP/flaky.json"
+          test ! -f "$RUNNER_TEMP/flaky.json" || node tools/qc-issues.js "$RUNNER_TEMP/flaky.json"
+
+  install:
+    if: github.ref == 'refs/heads/main' && (github.event.schedule == '47 4 * * 6' || inputs.what == 'weekly' || inputs.what == 'all')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup
+        with:
+          apt: xvfb gnome-keyring dbus-x11
+          electron: 'true'
+      - uses: ./.github/actions/install-test
+
+  mutation-plan:
+    if: github.ref == 'refs/heads/main' && (github.event.schedule == '47 4 * * 6' || inputs.what == 'weekly' || inputs.what == 'all')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.shards.outputs.shards }}
+    steps:
+      - *checkout
+      - id: shards
+        run: echo "shards=$(node tools/qc.js shards)" >> "$GITHUB_OUTPUT"
+
+  mutation:
+    needs: mutation-plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 12 # leaves machines for pull requests and releases
+      matrix:
+        shard: ${{ fromJson(needs.mutation-plan.outputs.shards) }}
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup
+        with:
+          apt: libarchive-tools
+          electron: 'true'
+      - run: node tools/qc.js mutation --files "$SHARD" --out "$RUNNER_TEMP/findings.json"
+        env:
+          SHARD: ${{ matrix.shard }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/findings.json
+          retention-days: 3
+
+  # Results that come from several machines are filed together, so one machine can't close another's issues.
+  file:
+    needs: [downloads, install, mutation]
+    if: ${{ !cancelled() && (needs.downloads.result != 'skipped' || needs.install.result != 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: *file-issues
+    steps:
+      - *checkout
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/all
+      - env: *token
+        run: |
+          file() { # <name of the results> <how many parts there must be>
+            mkdir -p "$RUNNER_TEMP/$1"; mv "$RUNNER_TEMP/all/$1-"* "$RUNNER_TEMP/$1/" 2>/dev/null || { echo "$1: no results in this run"; return 0; }
+            node tools/qc-issues.js --merge "$RUNNER_TEMP/$1" --expect "$2"
+          }
+          file downloads 2; file release 4; file mutation 0

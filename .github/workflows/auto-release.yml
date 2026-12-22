@@ -5,7 +5,7 @@
 # latest tag, or CHANGELOG.md has no section for it. The free security scanners are not part of
 # this gate: only the required checks are (tests, dependency audit, privacy check, CodeQL, build checks).
 # Run by hand (Actions → Auto release → Run workflow) it does a dry run by default: everything except
-# the tag and the release. The tag-triggered release.yml still makes a draft for a hand-made tag.
+# the tag and the release.
 name: Auto release
 
 on:
@@ -158,7 +158,7 @@ jobs:
         shell: bash
         run: |
           # Asked for by name: a page holds 30 checks and a commit can have more.
-          for i in $(seq 1 50); do
+          for _ in $(seq 1 50); do
             r="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=analyze" --jq '.check_runs | last | "\(.status)/\(.conclusion)"')"
             echo "analyze: $r"
             case "$r" in

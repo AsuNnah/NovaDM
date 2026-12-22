@@ -1,0 +1,30 @@
+name: Node and packages
+description: Node.js with the project's packages; after actions/checkout
+inputs:
+  apt:
+    description: Ubuntu packages to install
+    default: ''
+  electron:
+    description: "'true': also Electron itself, for jobs that start the app"
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24
+        cache: npm
+    - if: runner.os == 'Linux' && inputs.apt != ''
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y $APT # several names, so not quoted
+      env:
+        APT: ${{ inputs.apt }}
+    - shell: bash
+      run: npm ci
+    # Without this, code that only loads Electron's name would download the whole program.
+    - if: inputs.electron != 'true'
+      shell: bash
+      run: echo "ELECTRON_OVERRIDE_DIST_PATH=/none" >> "$GITHUB_ENV"
+    - if: inputs.electron == 'true'
+      shell: bash
+      run: node node_modules/electron/install.js
