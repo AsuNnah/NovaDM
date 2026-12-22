@@ -67,7 +67,7 @@ module.exports = async (t) => {
     const id = browser.createTab({ url: `${site}/after` });
     let title = '';
     for (let i = 0; i < 60 && !title.includes('/after'); i++) { await w.sleep(100); const x = browser.tabs.get(id); title = (x && x.wc && x.wc.getTitle()) || ''; }
-    result.did = did; result.slowestMs = slowest; result.answersMs = await w.answers(); result.trouble = w.trouble; result.closedWhileAsked = w.closed.asked; result.tabs = browser.order.length;
+    result.did = did; result.slowestMs = slowest; result.answersMs = await w.answers(); result.trouble = w.trouble; result.known = w.known; result.closedWhileAsked = w.closed.asked; result.tabs = browser.order.length;
     const same = [...downloads.records.values()].filter((x) => (x.sources || [])[0] === `${site}/slow.zip`);
     result.slowDownload = same.map((x) => x.state);
     result.checks = { noErrors: w.trouble.length === 0, answers: result.answersMs < 2000, neverFroze: slowest < 5000, opensPages: title.includes('/after'), notDoubled: same.length <= 1, // a click on Delete may have removed it

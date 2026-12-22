@@ -66,7 +66,7 @@ module.exports = async (t) => {
     result.reached = await browser.tabs.get(id).wc.executeJavaScript(REACH, true);
     result.openedAddresses = browser.order.slice(start).map((x) => browser.tabs.get(x)).filter(Boolean).map((x) => (x.wc && x.wc.getURL()) || x.url || '').filter((u) => /^(app|file|chrome):/.test(u));
     result.outside = [path.join(dir, '..', 'evil.zip'), path.join(dir, '..', '..', 'evil.zip'), path.join(dir, '..', '..', '..', 'evil.zip')].filter((f) => fs.existsSync(f));
-    result.trouble = w.trouble; result.opened = w.opened.slice(0, 5);
+    result.trouble = w.trouble; result.known = w.known; result.opened = w.opened.slice(0, 5);
     const rows = Object.entries(result.pages);
     const names = (f) => rows.filter(([, r]) => f(r)).map(([n]) => n);
     result.failed = { windowFlood: names((r) => r.tabs > 3), downloadFlood: names((r) => r.downloads > 20), toolbarStuck: names((r) => r.answersMs > 2000), notClosed: names((r) => !r.closed) };

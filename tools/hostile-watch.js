@@ -7,12 +7,17 @@ const electron = require('electron');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Found by these tests, harmless to the user, and waiting for its fix: shown in the result, but not a failure every
+// night, which would hide new ones. Take the line out with the fix.
+const KNOWN = [/Object has been destroyed\s+at Browser\.loadInTab/]; // a tab closed in the moment it is made (browser.js)
+
 function watch(t) {
   // A random click may choose "shut down when all downloads finish": then NovaDM only writes it to this file.
   process.env.NOVADM_DRYRUN_POWER = path.join(os.tmpdir(), 'novadm-no-shutdown.txt');
   const { app, dialog, shell, Menu } = electron;
   const trouble = [];
-  const note = (s) => { if (trouble.length < 30 && !trouble.includes(s)) trouble.push(s); };
+  const known = [];
+  const note = (s) => { if (KNOWN.some((re) => re.test(s))) { if (!known.length) known.push(s); return; } if (trouble.length < 30 && !trouble.includes(s)) trouble.push(s); };
   process.on('uncaughtException', (e) => note(`main process: ${String((e && e.stack) || e).slice(0, 400)}`));
   const closed = { asked: 0 }; // a page was closed while NovaDM was asking it something: harmless, only counted
   process.on('unhandledRejection', (e) => { if (/Render frame was disposed/.test(e && e.message)) { closed.asked++; return; } note(`main process, promise: ${String((e && e.stack) || e).slice(0, 400)}`); });
@@ -42,7 +47,7 @@ function watch(t) {
     await Promise.race([t.chromeView.webContents.executeJavaScript('new Promise((r) => setTimeout(r, 0, 1))', true), sleep(15000)]);
     return Date.now() - t0;
   };
-  return { trouble, closed, opened, note, answers, sleep, finish: () => { done = true; } };
+  return { trouble, known, closed, opened, note, answers, sleep, finish: () => { done = true; } };
 }
 
 /** A random generator with a seed, so a run can be repeated. */

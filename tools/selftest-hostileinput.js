@@ -72,7 +72,7 @@ module.exports = async (t) => {
     await w.sleep(800);
     await look('address bar');
 
-    result.fields = fields; result.problems = problems; result.trouble = w.trouble; result.answersMs = await w.answers();
+    result.fields = fields; result.problems = problems; result.trouble = w.trouble; result.known = w.known; result.answersMs = await w.answers();
     result.opened = w.opened.slice(0, 10);
     // The settings page wrote what it was given: they must still be values of the right kind.
     const now = settings.all ? settings.all() : {};
