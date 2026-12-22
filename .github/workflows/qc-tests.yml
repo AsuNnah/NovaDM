@@ -1,0 +1,178 @@
+# Test checks (tools/qc.js): does the code the tests run do what they check? Report only, never blocks. The jobs run at
+# the same time; a new push cancels the older run of the same pull request.
+# On a pull request: coverage of the lines it adds (aim 80 %); its new and changed tests ten times in a row; mutation
+# testing of its lines in the download, playlist, network and blocker code; and for a fix (label "bug" or a fix/ or
+# hotfix/ branch) whether its new tests fail on the code before the fix. Fixed in that version before merge.
+# On main: coverage nightly and mutation testing weekly, filed as qc:tests issues for a coding agent (tools/qc-issues.js).
+name: Test checks
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: '47 3 * * *' # coverage, after the code checks
+    - cron: '47 4 * * 6' # mutation testing of the whole set, Saturdays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}-${{ github.event.action == 'labeled' }}
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    if: github.event.action != 'labeled' && github.event.schedule != '47 4 * * 6'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write # nightly only: the qc:tests coverage issues
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # a pull request is compared with its base branch
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y libarchive-tools
+      - run: npm ci
+      - name: Coverage of the lines this change adds
+        if: github.event_name == 'pull_request'
+        run: node tools/qc.js tests --base "origin/$BASE"
+        env:
+          BASE: ${{ github.base_ref }}
+      - name: Coverage of src/main
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: node tools/qc.js tests --out "$RUNNER_TEMP/findings.json"
+      - name: File the findings as issues
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: node tools/qc-issues.js "$RUNNER_TEMP/findings.json"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  fail-first:
+    if: >-
+      github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'bug')
+      || startsWith(github.head_ref, 'fix/') || startsWith(github.head_ref, 'hotfix/'))
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y libarchive-tools
+      - run: npm ci
+      - name: The fix's new tests on the code before the fix
+        run: node tools/qc.js failfirst --base "origin/$BASE"
+        env:
+          BASE: ${{ github.base_ref }}
+
+  mutation-pull-request:
+    if: github.event_name == 'pull_request' && github.event.action != 'labeled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y libarchive-tools
+      - run: npm ci
+      - name: Mutation testing of the changed lines
+        run: node tools/qc.js mutation --base "origin/$BASE"
+        env:
+          BASE: ${{ github.base_ref }}
+
+  # The tests a pull request adds or edits, ten times each: an unstable one shows here.
+  repeat:
+    if: github.event_name == 'pull_request' && github.event.action != 'labeled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y libarchive-tools
+      - run: npm ci
+      - name: New and changed tests, ten runs
+        run: node tools/qc.js repeat --base "origin/$BASE"
+        env:
+          BASE: ${{ github.base_ref }}
+
+  # The whole set weekly (or by hand): about a minute per small break, so each job takes 150 lines.
+  mutation-plan:
+    if: (github.event.schedule == '47 4 * * 6' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      shards: ${{ steps.shards.outputs.shards }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - id: shards
+        run: echo "shards=$(node tools/qc.js shards)" >> "$GITHUB_OUTPUT"
+
+  mutation-weekly:
+    needs: mutation-plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJson(needs.mutation-plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install -y libarchive-tools
+      - run: npm ci
+      - name: Mutation testing
+        run: node tools/qc.js mutation --files "$SHARD" --out "$RUNNER_TEMP/findings.json"
+        env:
+          SHARD: ${{ matrix.shard }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/findings.json
+          retention-days: 3
+
+  # One filing for all pieces, so one piece can't close another's issues.
+  mutation-issues:
+    needs: mutation-weekly
+    if: ${{ !cancelled() && needs.mutation-weekly.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write # the qc:tests mutation issues
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutation-*
+          path: ${{ runner.temp }}/mutation
+      - name: File the findings as issues
+        run: node tools/qc-issues.js --merge "$RUNNER_TEMP/mutation"
+        env:
+          GH_TOKEN: ${{ github.token }}

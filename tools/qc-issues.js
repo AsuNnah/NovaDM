@@ -1,17 +1,18 @@
 'use strict';
-// Files the findings of tools/qc.js as GitHub issues a coding agent can fix. Runs only in GitHub workflows on main
+// Files the findings of tools/qc.js (code checks, test checks) as GitHub issues a coding agent can fix. Runs only in GitHub workflows on main
 // (nightly or by hand), never on a pull request or on a developer's machine.
 //   node tools/qc-issues.js <findings.json> [--dry-run]
 // One issue per check and file. A finding still there updates its issue; one gone closes it; at most MAX new issues per
 // run, the rest listed in one summary issue. Every text passes check-private.js findings() before it is sent: in CI that
 // means user folders and e-mail addresses (the owner's own patterns file is git-ignored, so code on main passed it locally).
 const fs = require('fs');
+const path = require('path');
 const { execFileSync } = require('child_process');
 const { findings: privateHits } = require('./check-private');
 
 const MAX = 20;
-const LABEL = 'qc:code';
-const KIND = { lint: 'Lint findings', unused: 'Unused code', duplicate: 'Copied code', slop: 'Unfinished code' };
+const KIND = { lint: 'Lint findings', unused: 'Unused code', duplicate: 'Copied code', slop: 'Unfinished code',
+  coverage: 'Untested code', mutation: 'Tests that miss broken code' };
 const FIX = {
   lint: 'Fix each line as its rule describes (https://eslint.org/docs/latest/rules/ followed by the rule name): rename a '
     + 'shadowing name, delete a value that is never used, use `console.warn`/`console.error` for logs that must stay.',
@@ -22,13 +23,22 @@ const FIX = {
     + 'one-line comment above one of them.',
   slop: 'Delete commented-out code (git keeps it), turn a TODO into an issue or do it, give an empty `catch` a one-line '
     + 'reason, and give each test an assert on the result the user sees.',
+  coverage: 'Add a unit test in `test/` that runs these lines and checks their result. Code that only runs inside Electron '
+    + 'needs a small seam (pass the Electron object in) or an in-app self-test in `tools/selftest-*.js`.',
+  mutation: 'Each line names a small change to the code that every test still passes. Add or sharpen a test so it fails '
+    + 'for that change (an assert on the exact value, the edge case or the error), or delete the code if it does nothing.',
+};
+// What each group of checks runs: its label and how to rerun it locally.
+const GROUP = {
+  code: { label: 'qc:code', name: 'code checks', run: 'node tools/qc.js code' },
+  tests: { label: 'qc:tests', name: 'test checks', run: 'node tools/qc.js tests (coverage) or node tools/qc.js mutation --files <file>' },
 };
 const marker = (key) => `<!-- qc-key: ${key} -->`;
 const keyOf = (body) => (/<!-- qc-key: (.+?) -->/.exec(body || '') || [])[1];
 const cell = (s) => String(s).replace(/\|/g, '\\|').replace(/\n/g, ' ');
 
 /** Groups findings into issues: { key, title, body, severity, count }. */
-function issuesFor(findings, { repo, commit }) {
+function issuesFor(findings, { repo, commit, group = 'code' }) {
   const groups = new Map();
   for (const f of findings) {
     const key = `${f.check}:${f.file}`;
@@ -42,7 +52,7 @@ function issuesFor(findings, { repo, commit }) {
     const severity = list.some((f) => f.severity === 'medium') ? 'medium' : 'low';
     const body = [
       marker(key),
-      `The nightly code checks (\`tools/qc.js code\`) found ${list.length} problem(s) in \`${file}\` at commit ${commit.slice(0, 7)}.`,
+      `The ${GROUP[group].name} found ${list.length} problem(s) in \`${file}\` at commit ${commit.slice(0, 7)}.`,
       '',
       '| Line | Rule | Problem |',
       '|---|---|---|',
@@ -50,9 +60,9 @@ function issuesFor(findings, { repo, commit }) {
       '',
       `**Suggested fix:** ${FIX[check]}`,
       '',
-      '**How to check:** `npm ci`, then `node tools/qc.js code` lists every finding; this file\'s are the ones above.',
+      `**How to check:** \`npm ci\`, then \`${GROUP[group].run}\` lists every finding; this file's are the ones above.`,
       '',
-      `**Done when:** the checks report nothing for \`${file}\`. The next nightly run then closes this issue.`,
+      `**Done when:** the checks report nothing for \`${file}\`. The next run on main then closes this issue.`,
       '',
       'Fix it as a normal NovaDM change: its own pull request, and a test that fails first wherever behaviour changes.',
     ].join('\n');
@@ -65,29 +75,53 @@ const plain = (s) => s.replace(/at commit \w+\./, '').replace(/\/blob\/\w+\//g, 
 const same = (a, b) => plain(a) === plain(b);
 
 /** What to do on GitHub, given the wanted issues and the open ones: { create, update, close, summary }. */
-function plan(wanted, open, max = MAX, all = wanted) { // all: also the ones held back, which aren't fixed
+// ours(key): whether this run checked what the issue is about, so it may close it (the coverage run doesn't close
+// mutation issues; a mutation job that failed doesn't close its file's issues). all: also the ones held back for
+// personal data, which aren't fixed.
+function plan(wanted, open, max = MAX, all = wanted, ours = () => true, summaryKey = 'summary') {
   const byKey = new Map(open.filter((i) => keyOf(i.body)).map((i) => [keyOf(i.body), i]));
   const fresh = wanted.filter((w) => !byKey.has(w.key))
     .sort((a, b) => (a.severity === b.severity ? b.count - a.count : a.severity === 'medium' ? -1 : 1));
   const update = wanted.filter((w) => byKey.has(w.key) && !same(byKey.get(w.key).body, w.body)).map((w) => ({ ...w, number: byKey.get(w.key).number }));
   const keys = new Set(all.map((w) => w.key));
-  const close = open.filter((i) => keyOf(i.body) && keyOf(i.body) !== 'summary' && !keys.has(keyOf(i.body)));
+  const close = open.filter((i) => keyOf(i.body) && !keyOf(i.body).startsWith('summary') && ours(keyOf(i.body)) && !keys.has(keyOf(i.body)));
   const waiting = fresh.slice(max);
   const summary = {
-    number: byKey.get('summary')?.number,
-    body: waiting.length ? [marker('summary'), `${waiting.length} more problem group(s) wait for an issue (at most ${max} new issues a night):`, '',
+    number: byKey.get(summaryKey)?.number,
+    body: waiting.length ? [marker(summaryKey), `${waiting.length} more problem group(s) wait for an issue (at most ${max} new issues a night):`, '',
       ...waiting.map((w) => `- ${w.title} (${w.count}, ${w.severity})`)].join('\n') : null,
   };
   return { create: fresh.slice(0, max), update, close, summary };
 }
 
+/** Files whose every piece ("file:1-150") reported: a piece that failed or timed out must not close the file's issues. */
+function complete(done, expected) {
+  const fileOf = (piece) => piece.replace(/:\d+-\d+$/, '');
+  const missing = new Set(expected.filter((x) => !done.includes(x)).map(fileOf));
+  return [...new Set(expected.map(fileOf))].filter((f) => !missing.has(f));
+}
+
+/** Reads one findings file, or with --merge every findings.json under a folder (one per weekly mutation job). */
+function load(argv) {
+  if (argv[2] !== '--merge') return JSON.parse(fs.readFileSync(argv[2], 'utf8'));
+  const parts = fs.readdirSync(argv[3], { recursive: true }).filter((f) => path.basename(f) === 'findings.json')
+    .map((f) => JSON.parse(fs.readFileSync(path.join(argv[3], f), 'utf8')));
+  if (!parts.length) throw new Error('no findings to merge');
+  const files = complete(parts.flatMap((p) => p.files), require('./qc').shards());
+  // A file with a missing piece is left as it is: its list would be short.
+  return { ...parts[0], files, findings: parts.flatMap((p) => p.findings).filter((f) => files.includes(f.file)) };
+}
+
 function main() {
-  const file = process.argv[2];
   const dry = process.argv.includes('--dry-run');
-  if (!file) { console.error('usage: node tools/qc-issues.js <findings.json> [--dry-run]'); process.exit(2); }
-  const { commit, findings } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (!process.argv[2]) { console.error('usage: node tools/qc-issues.js (<findings.json> | --merge <folder>) [--dry-run]'); process.exit(2); }
+  const { commit, findings, group = 'code', checks = null, files = null } = load(process.argv);
+  const ours = (key) => { const [check, ...rest] = key.split(':'); return (!checks || checks.includes(check)) && (!files || files.includes(rest.join(':'))); };
+  const { label, name } = GROUP[group];
+  // The first code run named its summary issue 'summary': keep that key so it isn't left open.
+  const summaryKey = group === 'code' ? 'summary' : `summary:${(checks || []).join('+')}`;
   const repo = process.env.GITHUB_REPOSITORY || 'owner/repo';
-  const all = issuesFor(findings, { repo, commit });
+  const all = issuesFor(findings, { repo, commit, group });
   const wanted = all.filter((w) => {
     const hits = privateHits(w.title + '\n' + w.body);
     if (hits.length) console.log(`::warning::left out an issue whose text has personal data (${w.key.split(':')[0]})`);
@@ -100,22 +134,22 @@ function main() {
     return;
   }
   const gh = (args, input) => execFileSync('gh', [...args, '--repo', repo], { encoding: 'utf8', input });
-  for (const [name, color, text] of [[LABEL, '5319e7', 'Found by the nightly code checks'], ['qc:severity-medium', 'd93f0b', 'Can make the app misbehave'],
-    ['qc:severity-low', 'c5def5', 'Clutter: costs reading time']]) gh(['label', 'create', name, '--color', color, '--description', text, '--force']);
-  const open = JSON.parse(gh(['issue', 'list', '--label', LABEL, '--state', 'open', '--limit', '1000', '--json', 'number,body']));
-  const p = plan(wanted, open, MAX, all);
-  for (const w of p.create) gh(['issue', 'create', '--title', w.title, '--label', `${LABEL},qc:severity-${w.severity}`, '--body-file', '-'], w.body);
+  for (const [l, color, text] of [[label, '5319e7', `Found by the nightly ${name}`], ['qc:severity-medium', 'd93f0b', 'Can make the app misbehave'],
+    ['qc:severity-low', 'c5def5', 'Clutter: costs reading time']]) gh(['label', 'create', l, '--color', color, '--description', text, '--force']);
+  const open = JSON.parse(gh(['issue', 'list', '--label', label, '--state', 'open', '--limit', '1000', '--json', 'number,body']));
+  const p = plan(wanted, open, MAX, all, ours, summaryKey);
+  for (const w of p.create) gh(['issue', 'create', '--title', w.title, '--label', `${label},qc:severity-${w.severity}`, '--body-file', '-'], w.body);
   for (const w of p.update) {
     const other = w.severity === 'medium' ? 'low' : 'medium';
     gh(['issue', 'edit', String(w.number), '--title', w.title, '--add-label', `qc:severity-${w.severity}`, '--remove-label', `qc:severity-${other}`, '--body-file', '-'], w.body);
   }
-  for (const i of p.close) gh(['issue', 'close', String(i.number), '--comment', `No longer found by the code checks at commit ${commit.slice(0, 7)}.`]);
+  for (const i of p.close) gh(['issue', 'close', String(i.number), '--comment', `No longer found by the ${name} at commit ${commit.slice(0, 7)}.`]);
   if (p.summary.body && p.summary.number) gh(['issue', 'edit', String(p.summary.number), '--body-file', '-'], p.summary.body);
-  else if (p.summary.body) gh(['issue', 'create', '--title', 'Code checks: more problems waiting for an issue', '--label', LABEL, '--body-file', '-'], p.summary.body);
+  else if (p.summary.body) gh(['issue', 'create', '--title', `${name[0].toUpperCase() + name.slice(1)} (${(checks || [group]).join(', ')}): more problems waiting for an issue`, '--label', label, '--body-file', '-'], p.summary.body);
   else if (p.summary.number) gh(['issue', 'close', String(p.summary.number), '--comment', 'Every problem now has its own issue.']);
   console.log(`issues: ${p.create.length} opened, ${p.update.length} updated, ${p.close.length} closed`);
 }
 
 if (require.main === module) main();
 
-module.exports = { issuesFor, plan, keyOf };
+module.exports = { issuesFor, plan, keyOf, complete };

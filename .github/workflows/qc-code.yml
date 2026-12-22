@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   pull-request:
     if: github.event_name == 'pull_request'
@@ -29,7 +33,9 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: 1 # the checks read code, they don't start the app
       - name: Code checks on the lines this change adds
-        run: node tools/qc.js code --base "origin/${{ github.base_ref }}"
+        run: node tools/qc.js code --base "origin/$BASE"
+        env:
+          BASE: ${{ github.base_ref }}
 
   nightly:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
