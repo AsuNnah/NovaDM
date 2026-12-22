@@ -243,7 +243,7 @@ const shards = (files = mutateFiles(), size = SHARD) => files.flatMap((f) => {
 /** Tests that read the text of a file to be mutated: Stryker rewrites that text, so they fail or 'catch' everything. */
 function readsSource(mutate, texts = git('ls-files', '--', 'test/*.test.js').split('\n').filter(Boolean).map((f) => [f, fs.readFileSync(path.join(root, f), 'utf8')])) {
   const names = mutate.map((f) => path.basename(f.replace(/:\d+-\d+$/, '')));
-  return texts.filter(([, text]) => text.split('\n').some((l) => /readFileSync/.test(l) && names.some((n) => l.includes(n)))).map(([f]) => path.basename(f, '.test.js'));
+  return texts.filter(([, text]) => text.split('\n').some((l) => /readFileSync|\b(src|read)\(/.test(l) && names.some((n) => l.includes(n)))).map(([f]) => path.basename(f, '.test.js'));
 }
 
 function mutation(mutate) {

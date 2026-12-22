@@ -1,5 +1,5 @@
-# What is wrong in main, filed as issues a coding agent can fix (tools/qc-issues.js: one issue per check and file, updated
-# when it changes, closed when it is gone, at most 20 new ones per run). Never blocks anything.
+# What is wrong in main, filed as issues a coding agent can fix (tools/qc-issues.js: one issue per check and file, for
+# clean-up and tests one per kind; updated when it changes, closed when it is gone, at most 20 new ones per run). Never blocks anything.
 #   After a merge: lint, unused and copied code, coverage: they change only with the code.
 #   Every night: what time or chance can show: the app in use, broken input, today's filter lists, new security problems
 #   in the version users have, speed against the last release.
@@ -220,7 +220,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           mkdir -p "$RUNNER_TEMP/nights"
-          for id in $(gh run list --workflow findings.yml --branch main --event schedule --status completed --limit 35 --json databaseId -q '.[].databaseId'); do
+          ids=$(gh run list --workflow findings.yml --branch main --event schedule --status completed --limit 35 --json databaseId -q '.[].databaseId')
+          if [ -z "$ids" ]; then echo "no nightly run has finished yet: nothing to read"; exit 0; fi
+          for id in $ids; do
             gh run download "$id" --pattern 'selftest-*' --dir "$RUNNER_TEMP/nights/$id" || echo "run $id: no report (a weekly run)"
           done
           node tools/qc-trends.js flaky "$RUNNER_TEMP/nights" --out "$RUNNER_TEMP/flaky.json"
