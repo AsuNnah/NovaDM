@@ -3,8 +3,11 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const http = require('http');
 
-module.exports = async ({ app, siteExt }) => {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+module.exports = async ({ app, siteExt, browser, media }) => {
   const result = { errors: {} };
   try {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-ext-'));
@@ -19,7 +22,17 @@ module.exports = async ({ app, siteExt }) => {
     result.alone = found;
     for (let i = 0; i < together; i += 4) await Promise.all([0, 1, 2, 3].map(async (k) => { await new Promise((r) => setTimeout(r, k * 15)); await one(i + k); }));
     result.together = found - result.alone;
-    result.ok = result.alone === alone && result.together === together;
+    // A page that keeps reloading while its extension is slow: one run at a time, and the last page is still read.
+    const srv = http.createServer((_q, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('<title>x</title>'); });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${srv.address().port}/`;
+    const real = siteExt.runOne.bind(siteExt); let now = 0; result.most = 0;
+    siteExt.runOne = async (...a) => { result.most = Math.max(result.most, ++now); try { await sleep(700); return await real(...a); } finally { now--; } };
+    const id = browser.createTab({ url: base + 'p0' }); const { wc } = browser.tabs.get(id);
+    for (let i = 1; i <= 6; i++) { await sleep(250); await wc.loadURL(base + 'p' + i).catch(() => {}); }
+    for (let i = 0; i < 40 && !media.list(id).items.length; i++) await sleep(250);
+    result.last = media.list(id).items.map((x) => x.url.slice(base.length)); srv.close();
+    result.ok = result.alone === alone && result.together === together && result.most === 1 && result.last.join() === 'p6/a.bin';
   } catch (e) { result.error = String(e && e.stack || e); }
   fs.writeFileSync(path.join(os.tmpdir(), 'novadm-selftest-siteext.json'), JSON.stringify(result, null, 2));
   app.exit(0);

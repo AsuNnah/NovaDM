@@ -633,6 +633,9 @@ function afterDownloadHooks(event, rec) {
 // Site extensions made for this page: their findings go to the media panel.
 function runSiteExtensions(tab) {
   if (!siteExt || !/^https?:/i.test(tab.url || '')) return;
+  // One run per tab: a page that reloads itself all the time can't pile up hidden pages. The newest load runs after it.
+  if (tab.extRunning) { tab.extAgain = true; return; }
+  tab.extRunning = true; tab.extAgain = false;
   const url = tab.url;
   const session = tab.incognito ? browser.incognitoSession : browser.normalSession;
   siteExt.resolvePage({ url, title: tab.title, session }).then((results) => {
@@ -641,7 +644,7 @@ function runSiteExtensions(tab) {
       if (r.error) console.error(`site extension ${r.ext}: ${r.error}`);
       for (const it of r.items) media.addExternal(tab.id, it, r.ext);
     }
-  }).catch(() => {});
+  }).catch(() => {}).finally(() => { tab.extRunning = false; if (tab.extAgain && browser.tabs.has(tab.id)) runSiteExtensions(tab); });
 }
 
 // One sandboxed page per run: no Node, an empty in-memory cookie jar, no network (CSP), no
