@@ -115,6 +115,7 @@ async function main() {
   fs.rmSync(tls, { recursive: true, force: true });
   const text = summary(results, WIN ? 'Windows' : 'Linux');
   fs.writeFileSync(path.join(out, 'summary.md'), text);
+  fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify({ os: WIN ? 'Windows' : 'Linux', tests: results.map(({ name, state }) => ({ name, state })) })); // tools/qc-trends.js counts them
   if (results.some((r) => ['failed', 'flaky'].includes(r.state))) fs.writeFileSync(path.join(out, 'report-issue'), '');
   console.log(`\n${text}`);
   process.exit(results.some((r) => r.state === 'failed') ? 1 : 0);

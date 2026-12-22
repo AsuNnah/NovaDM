@@ -30,7 +30,7 @@ function body(size) {
 
 function server(sc) {
   const data = body(sc.size);
-  const st = { conns: 0, requests: 0, active: 0, sending: 0 };
+  const st = { conns: 0, requests: 0, active: 0, sending: 0, bytes: 0 };
   const srv = http.createServer((req, res) => {
     st.requests++;
     const n = st.requests;
@@ -48,7 +48,7 @@ function server(sc) {
     setTimeout(() => {
       res.writeHead(m ? 206 : 200, head);
       st.sending++; res.on('close', () => { st.sending--; }); // only connections sending share the line
-      if (!fixed && !sc.totalRate && drop === Infinity) return res.end(slice);
+      if (!fixed && !sc.totalRate && drop === Infinity) { st.bytes += slice.length; return res.end(slice); }
       const chunk = 64 * 1024;
       let at = 0;
       const step = () => {
@@ -56,7 +56,7 @@ function server(sc) {
         if (at >= drop) return res.destroy();
         if (at >= slice.length) return res.end();
         const piece = slice.subarray(at, at + chunk);
-        at += piece.length;
+        at += piece.length; st.bytes += piece.length;
         const ok = res.write(piece);
         const rate = sc.totalRate ? sc.totalRate / Math.max(1, st.sending) : fixed;
         const wait = rate ? (piece.length / rate) * 1000 : 0;
@@ -94,7 +94,7 @@ async function once(name, connections) {
   srv.closeAllConnections(); srv.close();
   fs.rmSync(dir, { recursive: true, force: true });
   if (!ok) throw new Error(name + ': the file differs');
-  return { ms, conns: st.conns, requests: st.requests };
+  return { ms, conns: st.conns, requests: st.requests, extra: Math.max(0, st.bytes / sc.size - 1) }; // extra: fetched more than once
 }
 
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
@@ -108,9 +108,11 @@ async function main() {
     const r = [];
     for (let i = 0; i < runs; i++) r.push(await once(name, connections));
     rows[name] = { ms: Math.round(median(r.map((x) => x.ms))), min: Math.round(Math.min(...r.map((x) => x.ms))), max: Math.round(Math.max(...r.map((x) => x.ms))),
-      conns: median(r.map((x) => x.conns)), requests: median(r.map((x) => x.requests)) };
+      conns: median(r.map((x) => x.conns)), requests: median(r.map((x) => x.requests)), extraPercent: Math.round(median(r.map((x) => x.extra)) * 1000) / 10 };
     console.log(name.padEnd(14), JSON.stringify(rows[name]));
   }
+  const use = process.resourceUsage(); // the test server's share included: compare two versions, not absolute numbers
+  rows.process = { cpuMs: Math.round((use.userCPUTime + use.systemCPUTime) / 1000), peakMB: Math.round(use.maxRSS / 1024) };
   if (process.env.OUT) fs.writeFileSync(process.env.OUT, JSON.stringify(rows, null, 1));
 }
 

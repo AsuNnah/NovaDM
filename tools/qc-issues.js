@@ -13,7 +13,7 @@ const { findings: privateHits } = require('./check-private');
 const MAX = 20;
 const ROWS = 150; // GitHub takes 65,536 characters in an issue
 const KIND = { lint: 'Lint findings', unused: 'Unused code', duplicate: 'Copied code', slop: 'Unfinished code',
-  install: 'Install, update or uninstall problems', package: 'Files the app does not need', accessibility: 'Accessibility problems', screens: 'Broken screens', wording: 'Unclear wording', coverage: 'Untested code', mutation: 'Tests that miss broken code' };
+  trend: 'Slower or bigger than the last release:', flaky: 'Unstable test', install: 'Install, update or uninstall problems', package: 'Files the app does not need', accessibility: 'Accessibility problems', screens: 'Broken screens', wording: 'Unclear wording', coverage: 'Untested code', mutation: 'Tests that miss broken code' };
 const FIX = {
   lint: 'Fix each line as its rule describes (https://eslint.org/docs/latest/rules/ followed by the rule name): rename a '
     + 'shadowing name, delete a value that is never used, use `console.warn`/`console.error` for logs that must stay.',
@@ -24,6 +24,10 @@ const FIX = {
     + 'one-line comment above one of them.',
   slop: 'Delete commented-out code (git keeps it), turn a TODO into an issue or do it, give an empty `catch` a one-line '
     + 'reason, and give each test an assert on the result the user sees.',
+  trend: 'Find the change since the last release that did it (`git log <last tag>..main -- <file>`, then the same benchmark '
+    + 'on the commits between), and undo the cost or say in the changelog why it is worth it.',
+  flaky: 'Find out why it depends on timing: replace fixed waits with waiting for the thing itself, and check the app isn\'t '
+    + 'the one that is sometimes slow or wrong. More retries are not a fix.',
   install: 'Reproduce it with the steps in `tools/check-install.js` on a throwaway machine (a pull request that touches '
     + '`build/` runs them), then fix `build/installer.nsh` or the `build` part of `package.json`.',
   package: 'Leave the files out with a `!` pattern under `build.files` in `package.json`, then check that the built app '
@@ -40,6 +44,7 @@ const FIX = {
 };
 // What each group of checks runs: its label and how to rerun it locally.
 const GROUP = {
+  speed: { label: 'qc:speed', name: 'nightly trends', run: 'node tools/qc-trends.js measure --old <last tag>' },
   release: { label: 'qc:release', name: 'release checks', run: 'node tools/check-package.js <app.asar>` (the install test needs GitHub Actions: workflow `qc-release.yml' },
   ui: { label: 'qc:ui', name: 'UI checks', run: 'node tools/qc.js ui' },
   code: { label: 'qc:code', name: 'code checks', run: 'node tools/qc.js code' },
