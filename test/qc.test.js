@@ -58,5 +58,5 @@ test('qc: a test that fails now and then is named, with its error', () => {
   const { NODE_TEST_CONTEXT: _parent, ...env } = process.env;
   const tap = spawnSync(process.execPath, ['--test', '--test-reporter=tap', f], { encoding: 'utf8', env }).stdout;
   fs.rmSync(path.dirname(f), { recursive: true, force: true });
-  assert.deepStrictEqual(failedTests(tap), ["late: 'too slow'"]);
+  assert.deepStrictEqual(failedTests(tap), ["late, error: 'too slow'"]);
 });

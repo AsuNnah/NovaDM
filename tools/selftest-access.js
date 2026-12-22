@@ -1,5 +1,5 @@
 'use strict';
-// In-app self-test (1.10.6, #156-#160): the accessibility audit (ui-audit.js) finds nothing on the toolbar with its badges,
+// In-app self-test (REQ-317, 1.10.6, #156-#160): the accessibility audit (ui-audit.js) finds nothing on the toolbar with its badges,
 // the menu, the tab search, and the pages that were too wide at 200 % zoom. Pictures at 200 % go to the temp folder.
 const fs = require('fs');
 const os = require('os');

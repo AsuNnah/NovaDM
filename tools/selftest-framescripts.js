@@ -1,5 +1,5 @@
 'use strict';
-// In-app self-test (1.10.6): ad-block scriptlets also run in embedded frames, before the frame's own scripts and once.
+// In-app self-test (REQ-316, 1.10.6): ad-block scriptlets also run in embedded frames, before the frame's own scripts and once.
 // Also in a frame of the page's own site, and in one its script makes. (Not in one of its own site that the script touches
 // before it has loaded: Electron runs no preload there.)
 // A site exception in Guard is decided by the page in the tab: it covers the page's frames, and a frame's own site doesn't count.

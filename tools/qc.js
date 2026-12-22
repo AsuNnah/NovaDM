@@ -186,9 +186,12 @@ function coverageFindings(cov, files, changed, text = readSrc) {
 // --no-renames: a test that is renamed and extended is a changed test.
 const changedTests = (base, pattern = /^test\/.*\.test\.js$/) => git('diff', '--name-only', '--no-renames', '--diff-filter=AM', `${base}...HEAD`).split('\n').filter((f) => pattern.test(f));
 /** Runs one test file and returns { ok, ran, log }. Force-exit: a test that fails before it closes its server would hang. */
-/** What failed in a TAP report: each test's name and its first error line. */
+/** What failed in a TAP report: each test's name, error and compared values. */
 function failedTests(tap) {
-  return [...tap.matchAll(/^ *not ok \d+ - (.*)\n(?:(?! *(?:not )?ok ).*\n)*? *error: (.*(?:\n.*\S.*)?)/gm)].map((m) => `${m[1]}: ${m[2].replace(/\s+/g, ' ')}`.slice(0, 300));
+  return tap.split(/^ *not ok \d+ - /m).slice(1).map((part) => {
+    const [name, ...rest] = part.split(/^ *(?:stack: |\.\.\.)/m)[0].split('\n');
+    return [name, ...rest.map((l) => l.trim()).filter((l) => /^(error|expected|actual): /.test(l))].join(', ').slice(0, 300);
+  });
 }
 
 function runTest(file, cwd) {
