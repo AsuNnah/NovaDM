@@ -1,0 +1,53 @@
+# Code checks: lint, unused and copied code, unfinished code (tools/qc.js). Report only, never blocks.
+# On a pull request: warnings on the lines the change adds, fixed in that version before merge.
+# Nightly and by hand on main: one GitHub issue per check and file, for a coding agent (tools/qc-issues.js).
+name: Code checks
+
+on:
+  pull_request:
+  schedule:
+    - cron: '17 3 * * *' # after the nightly tests
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pull-request:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # the change is compared with its base branch
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1 # the checks read code, they don't start the app
+      - name: Code checks on the lines this change adds
+        run: node tools/qc.js code --base "origin/${{ github.base_ref }}"
+
+  nightly:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write # opens, updates and closes the qc:code issues
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - name: Code checks on the whole repository
+        run: node tools/qc.js code --out "$RUNNER_TEMP/findings.json"
+      - name: File the findings as issues
+        run: node tools/qc-issues.js "$RUNNER_TEMP/findings.json"
+        env:
+          GH_TOKEN: ${{ github.token }}

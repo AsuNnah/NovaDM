@@ -1,0 +1,29 @@
+'use strict';
+// tools/qc-issues.js: one issue per check and file; known ones updated, gone ones closed, at most MAX new ones.
+const test = require('node:test');
+const assert = require('node:assert');
+const { issuesFor, plan, keyOf } = require('../tools/qc-issues');
+
+const f = (check, file, line, severity = 'low') => ({ check, rule: 'r', file, line, message: 'm', severity });
+const opts = { repo: 'o/r', commit: 'abcdef1234' };
+
+test('qc-issues: groups by check and file, links the lines, carries the key', () => {
+  const w = issuesFor([f('lint', 'a.js', 9), f('lint', 'a.js', 2, 'medium'), f('unused', 'a.js', 1)], opts);
+  assert.deepStrictEqual(w.map((x) => [x.key, x.count, x.severity]), [['lint:a.js', 2, 'medium'], ['unused:a.js', 1, 'low']]);
+  assert.strictEqual(keyOf(w[0].body), 'lint:a.js');
+  assert.ok(w[0].body.indexOf('#L2') < w[0].body.indexOf('#L9'), 'lines in order');
+  assert.match(w[0].body, /blob\/abcdef1234\/a\.js#L2/);
+});
+
+test('qc-issues: plan creates new, updates changed, leaves same, closes gone, caps new ones', () => {
+  const now = issuesFor([f('lint', 'a.js', 1), f('lint', 'b.js', 1), f('lint', 'c.js', 1, 'medium'), f('lint', 'd.js', 1)], opts);
+  const old = issuesFor([f('lint', 'a.js', 1), f('lint', 'b.js', 5), f('lint', 'gone.js', 1)], { ...opts, commit: '9999999aaa' });
+  const open = old.map((w, i) => ({ number: i + 1, body: w.body }));
+  const p = plan(now, open, 1);
+  assert.deepStrictEqual(p.create.map((w) => w.key), ['lint:c.js'], 'medium first, then the cap');
+  assert.deepStrictEqual(p.update.map((w) => w.number), [2], 'a.js only changed its commit: no edit');
+  assert.deepStrictEqual(p.close.map((i) => i.number), [3]);
+  assert.match(p.summary.body, /1 more problem group/);
+  assert.match(p.summary.body, /d\.js/);
+  assert.strictEqual(plan(now, open, 20).summary.body, null);
+});

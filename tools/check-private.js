@@ -28,6 +28,9 @@ const own = fs.existsSync(ownFile)
   ? fs.readFileSync(ownFile, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => new RegExp(l, 'gi'))
   : [];
 
+module.exports = { findings };
+if (require.main !== module) return; // tools/qc-issues.js checks issue texts with findings()
+
 const problems = [];
 // package-lock.json only lists third-party package authors.
 for (const f of git('ls-files').split('\n').filter((f) => f && f !== 'package-lock.json')) {
