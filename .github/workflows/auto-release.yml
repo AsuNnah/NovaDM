@@ -157,8 +157,9 @@ jobs:
       - name: CodeQL passed on this commit
         shell: bash
         run: |
+          # Asked for by name: a page holds 30 checks and a commit can have more.
           for i in $(seq 1 50); do
-            r="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs" --jq '[.check_runs[] | select(.name=="analyze")] | last | "\(.status)/\(.conclusion)"')"
+            r="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=analyze" --jq '.check_runs | last | "\(.status)/\(.conclusion)"')"
             echo "analyze: $r"
             case "$r" in
               completed/success) exit 0 ;;
