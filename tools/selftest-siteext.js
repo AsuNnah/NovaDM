@@ -4,11 +4,15 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
+const v8 = require('v8');
+const vm = require('vm');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 module.exports = async ({ app, siteExt, browser, media }) => {
   const result = { errors: {} };
+  v8.setFlagsFromString('--expose-gc'); const gc = vm.runInNewContext('gc');
+  const cleaning = setInterval(gc, 20); // whatever nothing refers to goes at once, not some time later
   try {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-ext-'));
     fs.writeFileSync(path.join(dir, 'novadm-extension.json'), JSON.stringify({ name: 'Made up', version: '1.0', matches: ['http://127.0.0.1/*'], script: 'index.js' }));
@@ -22,6 +26,7 @@ module.exports = async ({ app, siteExt, browser, media }) => {
     result.alone = found;
     for (let i = 0; i < together; i += 4) await Promise.all([0, 1, 2, 3].map(async (k) => { await new Promise((r) => setTimeout(r, k * 15)); await one(i + k); }));
     result.together = found - result.alone;
+    clearInterval(cleaning);
     // A page that keeps reloading while its extension is slow: one run at a time, and the last page is still read.
     const srv = http.createServer((_q, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('<title>x</title>'); });
     await new Promise((r) => srv.listen(0, '127.0.0.1', r));

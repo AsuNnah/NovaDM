@@ -20,7 +20,7 @@ async function scan(parts, og) {
 const names = (r) => r.items.map((i) => i.name);
 
 test('the largest picture of a srcset is taken, with or without a space after the comma', async () => {
-  for (const srcset of ['s.jpg 480w, l.jpg 1600w, m.jpg 800w', 's.jpg 1x,l.jpg 2x', 's.jpg 1.5x,\n  l.jpg 3x', 's.jpg, l.jpg 2x', 'l.jpg']) {
+  for (const srcset of ['s.jpg 480w, l.jpg 1600w, m.jpg 800w', 's.jpg 1x,l.jpg 2x', 's.jpg 1.5x,\n  l.jpg 3x', 's.jpg 1x ,l.jpg 2x', 's.jpg 400w 300h,l.jpg 800w 600h', 's.jpg, l.jpg 2x', 'l.jpg']) {
     assert.deepStrictEqual(names(await scan({ img: [element('img', { srcset })] })), ['l.jpg'], srcset);
   }
   assert.deepStrictEqual(names(await scan({ img: [element('img', { srcset: '/w_1,h_1/s.jpg 1x,/w_9,h_9/l.jpg 2x' })] })), ['l.jpg'], 'commas inside an address');

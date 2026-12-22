@@ -51,8 +51,8 @@ test('a redirect to another site leaves the cookie and the sign-in behind; to th
 
 test('"without cookies" still holds after a redirect', async () => {
   ask((r) => (r.o.url.endsWith('/start') ? r.emit('redirect', 302, 'GET', 'https://a.example/file') : r.reply(200)));
-  await net.open('https://a.example/start', { cookies: false, guard: () => {} });
-  assert.deepStrictEqual(asked.map((r) => r.o.useSessionCookies), [false, false]);
+  await net.open('https://a.example/start', { cookies: false, guard: () => {}, range: 'bytes=5-' });
+  assert.deepStrictEqual(asked.map((r) => [r.o.useSessionCookies, r.headers.range]), [[false, 'bytes=5-'], [false, 'bytes=5-']], 'and so does the part of the file asked for');
 });
 
 test('a redirect the guard refuses is never requested; endless redirects end', async () => {

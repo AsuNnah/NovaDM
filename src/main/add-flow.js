@@ -74,7 +74,7 @@ class AddFlow {
     if (req.kind === 'many') {
       this.sendUI('links-ask', {
         reqId: req.id, origin: req.origin, folder: this.downloads.settings.get('downloadDir'), queues: this.queueChoices(),
-        links: req.specs.map((s) => { const url = s.url || s.playlistUrl || s.magnet; return { url, name: s.name || util.filenameFromUrl(url) || url }; }),
+        links: req.specs.map((s) => { const url = addressOf(s); return { url, name: s.name || util.filenameFromUrl(url) || url }; }),
       });
       return;
     }
@@ -85,7 +85,7 @@ class AddFlow {
     const s = req.spec;
     const name = util.sanitizeFilename(s.name || util.filenameFromUrl(s.url || s.playlistUrl) || 'download');
     this.sendUI('download-ask', {
-      reqId: req.id, origin: req.origin, kind: s.kind, name, url: s.kind === 'hls' || s.kind === 'dash' ? s.playlistUrl : s.url,
+      reqId: req.id, origin: req.origin, kind: s.kind, name, url: addressOf(s),
       size: s.size > 0 ? s.size : -1, sizeIsEstimate: s.kind === 'hls', folder: s.dir || this.downloads.placeFor({ ...s, name }).folder,
       pageUrl: s.pageUrl || '', incognito: !!s.incognito,
       duplicate: req.dup ? { id: req.dup.id, name: req.dup.name, state: req.dup.state } : null,
@@ -211,6 +211,9 @@ class AddFlow {
     }
   }
 }
+
+/** The address a download comes from: a file, a stream's playlist or a magnet link ('' for a .torrent file). */
+const addressOf = (s) => s.url || s.playlistUrl || s.magnet || '';
 
 /** The kind of a torrent: what most of its bytes are. */
 function torrentCategory(files) {

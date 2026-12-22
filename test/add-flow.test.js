@@ -83,7 +83,10 @@ test('several links: a pick list without repeats or other kinds of address; one 
   const [name, ask] = ui[0]; assert.deepStrictEqual([name, ask.links.map((l) => l.name)], ['links-ask', ['1.zip', '2.m3u8', '3.zip']]);
   assert.equal(flow.respond({ reqId: ask.reqId, action: 'start', selected: [1, 2], folder: '/f' }).count, 2);
   assert.deepStrictEqual(d.added.map((s) => [s.kind, s.playlistUrl || s.url, s.dir]), [['hls', 'https://a.example/2.m3u8', '/f'], ['http', 'https://a.example/3.zip', '/f']]);
-  flow.requestLinks(['https://a.example/9.zip']); assert.equal(next()[0], 'download-ask');
+  flow.requestLinks(['https://a.example/9.zip']); assert.equal(next()[0], 'download-ask'); flow.dismiss();
+  const magnet = 'magnet:?xt=urn:btih:' + 'a'.repeat(40) + '&dn=Album';
+  flow.requestLinks([magnet, 'https://a.example/9.zip']); assert.deepStrictEqual(next()[1].links[0], { url: magnet, name: 'Album' }); flow.dismiss();
+  flow.requestLinks([magnet]); assert.equal(next()[1].url, magnet);
 });
 
 test('while the dialog is open the server is asked for the size and the real name; a late answer is dropped', async (t) => {
@@ -92,11 +95,14 @@ test('while the dialog is open the server is asked for the size and the real nam
   flow.request(spec('https://a.example/get?id=1', { size: 0 })); await new Promise((r) => setImmediate(r));
   assert.deepStrictEqual([ui[1][0], ui[1][1].size, ui[1][1].name], ['download-ask-update', 900, 'Real name.zip']);
   flow.dismiss(); t.mock.timers.tick(150); ui.length = 0;
-  let done; probe = () => new Promise((_r, reject) => { done = reject; });
+  let done; let answer; probe = () => new Promise((r, reject) => { done = reject; answer = r; });
   flow.request(spec('https://a.example/b', { size: 0 })); done(new Error('HTTP 503')); await new Promise((r) => setImmediate(r));
   assert.match(ui[1][1].warning, /did not answer: HTTP 503/);
   flow.dismiss(); t.mock.timers.tick(150); ui.length = 0;
   flow.request(spec('https://a.example/c', { size: 0 })); flow.dismiss(); done(new Error('late')); await new Promise((r) => setImmediate(r));
+  assert.equal(ui.length, 1);
+  t.mock.timers.tick(150); ui.length = 0;
+  flow.request(spec('https://a.example/d', { size: 0 })); flow.dismiss(); answer({ size: 5, disposition: '', mime: '' }); await new Promise((r) => setImmediate(r));
   assert.equal(ui.length, 1);
 });
 

@@ -47,11 +47,11 @@ async function isPrivateUrl(url, { lookup = (h) => dns.lookup(h, { all: true }) 
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.lan') || !host.includes('.')) return true;
   const hit = cache.get(host);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.priv;
-  let priv;
+  let priv; let timer;
   try {
-    const list = await Promise.race([lookup(host), new Promise((_, rej) => setTimeout(() => rej(new Error('lookup timed out')), 4000))]);
+    const list = await Promise.race([lookup(host), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('lookup timed out')), 4000); })]);
     priv = list.some((a) => isPrivateIp(a.address));
-  } catch { priv = false; }
+  } catch { priv = false; } finally { clearTimeout(timer); }
   cache.set(host, { at: Date.now(), priv });
   if (cache.size > 500) cache.delete(cache.keys().next().value);
   return priv;
