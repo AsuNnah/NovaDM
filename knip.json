@@ -1,0 +1,16 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/main/main.js",
+    "src/main/*-preload.js",
+    "src/ui/preload-ui.js",
+    "tools/*.js",
+    "test/*.test.js",
+    "browser-extension/**/*.js",
+    "eslint.config.js"
+  ],
+  "project": ["src/main/**/*.js", "src/ui/preload-*.js", "tools/**/*.js", "test/**/*.js", "browser-extension/**/*.js"],
+  "ignore": ["src/ui/preload-toolbar.gen.js"],
+  "ignoreDependencies": ["electron"],
+  "ignoreBinaries": ["electron-builder", "xvfb-run"]
+}
