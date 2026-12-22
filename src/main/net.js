@@ -66,6 +66,9 @@ const SECRET_HEADER = /^(cookie|authorization|proxy-authorization|x-.*|.*(token|
 /** May the sign-in headers given for `from` also go to `to`? Only to the same host, and never from https down to http. */
 const keepsSecrets = (from, to) => hostOfUrl(from) === hostOfUrl(to) && !(/^https:/i.test(from) && /^http:/i.test(to));
 
+/** `headers` were given for `home`: what of them may go to `url`, an address someone else can choose (a playlist, a mirror). */
+const headersFor = (headers, home, url) => (keepsSecrets(home, url) ? { ...headers } : Object.fromEntries(Object.entries(headers || {}).filter(([k]) => !SECRET_HEADER.test(k))));
+
 /**
  * Open a GET request and resolve when the response headers arrive.
  * Redirects are followed manually so the final URL is known.
@@ -193,4 +196,4 @@ async function probe(url, opts = {}) {
   };
 }
 
-module.exports = { SECRET_HEADER, keepsSecrets, open, readBody, fetchBuffer, fetchText, probe, replayableHeaders, installRefererHook, HttpError, setProxyCredentials, setSiteCredentials };
+module.exports = { SECRET_HEADER, keepsSecrets, headersFor, open, readBody, fetchBuffer, fetchText, probe, replayableHeaders, installRefererHook, HttpError, setProxyCredentials, setSiteCredentials };

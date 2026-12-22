@@ -243,8 +243,7 @@ class HttpDownload extends EventEmitter {
 
   /** Open one request, choosing the transport. */
   async requestOnce(url, { range, first = false, extraHeaders = {}, direct = null }) {
-    const keep = net.keepsSecrets(this.home, url) || url === this.sources[0];
-    const headers = { ...Object.fromEntries(Object.entries(this.headers).filter(([k]) => keep || !net.SECRET_HEADER.test(k))), ...extraHeaders };
+    const headers = { ...net.headersFor(this.headers, url === this.sources[0] ? url : this.home, url), ...extraHeaders };
     const timeoutMs = this.connectMs ? Math.min(this.timeoutMs, Math.max(8000, this.connectMs * 5)) : this.timeoutMs;
     if (this.openConn) return this.openConn(url, { session: this.session, headers, range, timeoutMs });
     const useDirect = direct != null ? direct

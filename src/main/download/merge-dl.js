@@ -21,6 +21,7 @@ const diagnostics = require('../diagnostics');
 const dash = require('../media/dash');
 const { Mp4Merger, readBoxes, child, children } = require('../media/mp4');
 const { HttpError } = net;
+const { allow } = require('./limiter');
 
 const CHECKPOINT_MS = 10000;
 const CHECKPOINT_BYTES = 32 * 1024 * 1024;
@@ -48,6 +49,7 @@ class MergeDownload extends EventEmitter {
     this.tracksPath = opts.savePath + '.part.tracks';
     this.source = opts.source;
     this.headers = opts.headers || {};
+    this.home = opts.source.url || ((opts.source.tracks || [])[0] || {}).url || ''; // the address they were given for
     this.session = opts.session;
     this.transport = opts.transport || null;
     this.limiter = opts.limiter;
@@ -104,7 +106,7 @@ class MergeDownload extends EventEmitter {
       if (this.reresolve && fs.existsSync(this.metaPath)) await this.refreshTracks();
       const resumed = this.tryResume();
       if (!resumed) {
-        await this.resolveTracks();
+        await this.retrying(() => this.resolveTracks(), passing);
         if (this._stopping) return;
         await this.prepareFresh();
       }
@@ -114,9 +116,18 @@ class MergeDownload extends EventEmitter {
       if (this._stopping) return;
       await this.finish();
     } catch (err) {
+      if (await this.keepRecording(err)) return;
       // A segment (or a write) that failed for good stops the workers too, which sets _stopping: still a failure to report.
       if (!this._stopping || this.error) this.fail(err);
     }
+  }
+
+  /** A live recording can't be fetched again: when it fails, what there is becomes the finished file. */
+  async keepRecording(err) {
+    if (!this.live || this._cancelled || !this.merger || this.out === null || !this.doneSegments || err.syscall === 'write') return false;
+    this.liveEnded = true;
+    await this._writerIdle();
+    try { await this.finish(); return true; } catch { return false; } // the first error is the one to show
   }
 
   // ---- what to download --------------------------------------------------------------------------
@@ -358,7 +369,7 @@ class MergeDownload extends EventEmitter {
   // First segment of every track: inits (from the stream or from converting TS), the common timeline.
   async prepareFresh() {
     for (const t of this.tracks) {
-      if (t.initSpec) t.init = await this.getBytes(t.initSpec.url, t.initSpec.range, false, t.headers);
+      if (t.initSpec) t.init = await this.retrying(() => this.getBytes(t.initSpec.url, t.initSpec.range, false, t.headers));
       const first = await this.fetchSegment(t, 0);
       if (t.container === 'sniff') {
         const kind = hls.sniffContainer(first);
@@ -537,6 +548,11 @@ class MergeDownload extends EventEmitter {
         await this.fetchRun(t, from, t.nextFetch);
       } catch (err) {
         if (this._stopping) return;
+        if (this.live && err instanceof HttpError && err.fatal) { // gone from the server: a gap, the recording goes on
+          for (let k = from; k < t.nextFetch; k++) if (!t.ready.has(k)) { t.ready.set(k, []); this.liveGaps++; }
+          if (this._wake) this._wake();
+          continue;
+        }
         this.error = err;
         this.stop();
         return;
@@ -640,13 +656,13 @@ class MergeDownload extends EventEmitter {
   }
 
   /** Run `fn` until it works. `fn` gets a function that starts the count of tries again (some of the work is done). */
-  async retrying(fn) {
+  async retrying(fn, worthIt = () => true) {
     for (let attempt = 0; ; attempt++) {
       if (this._stopping) throw new Error('stopped');
       try {
         return await fn(() => { attempt = 0; });
       } catch (err) {
-        if (this._stopping || err.code === 'DRM' || (err instanceof HttpError && err.fatal) || attempt >= this.retries) throw err;
+        if (this._stopping || !worthIt(err) || err.code === 'DRM' || (err instanceof HttpError && err.fatal) || attempt >= this.retries) throw err;
         await sleep(Math.min(this.retryDelayMs * Math.pow(1.6, attempt), 30000));
       }
     }
@@ -666,8 +682,9 @@ class MergeDownload extends EventEmitter {
   // ---- network ------------------------------------------------------------------------------------
 
   async fetchText(url) {
-    if (this._fetchText) return this._fetchText(url, { headers: this.headers });
-    const r = await net.fetchText(url, { session: this.session, headers: this.headers, timeoutMs: this.timeoutMs });
+    const headers = net.headersFor(this.headers, this.home, url); // a manifest names addresses on any host
+    if (this._fetchText) return this._fetchText(url, { headers });
+    const r = await net.fetchText(url, { session: this.session, headers, timeoutMs: this.timeoutMs });
     return { text: r.body.toString('utf8'), finalUrl: r.finalUrl };
   }
 
@@ -686,7 +703,7 @@ class MergeDownload extends EventEmitter {
 
   async _getBytes(url, range, count = false, headers = null, maxBytes, onChunk) {
     const r = range ? `bytes=${range.offset}-${range.offset + range.length - 1}` : undefined;
-    const conn = await this.open(url, { session: this.session, headers: { ...this.headers, ...(headers || {}) }, range: r, timeoutMs: this.timeoutMs });
+    const conn = await this.open(url, { session: this.session, headers: { ...net.headersFor(this.headers, this.home, url), ...(headers || {}) }, range: r, timeoutMs: this.timeoutMs });
     const cr = /\/(\d+)\s*$/.exec((conn.headers && conn.headers['content-range']) || '');
     this._lastTotal = cr ? Number(cr[1]) : Number((conn.headers && conn.headers['content-length']) || 0);
     if (!this.httpMajor) {
@@ -769,8 +786,9 @@ class MergeDownload extends EventEmitter {
     if (this.mode === 'files') return this.finishFiles();
     await util.syncFile(this, this.out);
     this.closeOut();
-    fs.renameSync(this.partPath, this.savePath);
+    const at = util.moveInPlace(this.partPath, this.savePath);
     for (const f of [this.metaPath, this.tracksPath]) { try { fs.rmSync(f, { force: true }); } catch {} }
+    if (at !== this.savePath) { this.savePath = at; this.emit('renamed', at); }
     this.state = 'done';
     this.emit('done');
     this.emitUpdate(true);
@@ -784,16 +802,18 @@ class MergeDownload extends EventEmitter {
     const webm = this.tracks.some((t) => t.webm || (t.init && isWebm(t.init)));
     // WebM goes into a free .mkv name; the record switches to it only once the join worked, so a failed join keeps
     // the .mp4 name its parts are saved under and Retry joins again (AU-14).
-    const out = webm && /\.mp4$/i.test(this.savePath) ? util.uniquePath(this.savePath.replace(/\.mp4$/i, '.mkv')) : this.savePath;
+    const out = webm && /\.mp4$/i.test(this.savePath) ? util.uniquePath(this.savePath.replace(/\.mp4$/i, '.mkv')) : fs.existsSync(this.savePath) ? util.uniquePath(this.savePath) : this.savePath;
     this.state = 'downloading';
     this.emit('progress', { ...this.progress(), joining: true });
     try {
       if (video && audio) await this.ffmpeg.merge(video.path, audio.path, out);
       else fs.copyFileSync((video || audio).path, out);
     } catch (e) {
-      if (out !== this.savePath) { try { fs.rmSync(out, { force: true }); } catch {} } // no half-written .mkv per Retry
+      if (out !== this.savePath || this._cancelled) { try { fs.rmSync(out, { force: true }); } catch {} } // no half-written .mkv per Retry
+      if (this._cancelled) return;
       throw e;
     }
+    if (this._cancelled) { try { fs.rmSync(out, { force: true }); } catch {} return; } // FFmpeg was still joining
     if (out !== this.savePath) { this.savePath = out; this.emit('renamed', out); }
     for (const f of [...this.files.map((x) => x.path), this.metaPath, this.tracksPath]) { try { fs.rmSync(f, { force: true }); } catch {} }
     this.state = 'done';
@@ -828,6 +848,7 @@ class MergeDownload extends EventEmitter {
   async _writerIdle() { if (this._writing) await this._writing; }
 
   async cancel() {
+    this._cancelled = true;
     this.stop();
     await this._writerIdle();
     this.closeOut();
@@ -915,6 +936,9 @@ class TrackTransmuxer {
   }
 }
 
+/** A server or connection having a bad moment, as opposed to a stream that can't be downloaded. */
+const passing = (err) => err instanceof HttpError || /^(E[A-Z]+|UND_ERR)/.test(err.code || '') || /net::|stalled|aborted|timed? ?out|closed/i.test(err.message);
+
 function isWebm(buf) { return !!buf && buf.length > 4 && buf.readUInt32BE(0) === 0x1a45dfa3; }
 
 // Not something the MP4 merger can join: WebM, or a plain (non-fragmented) MP4 file.
@@ -966,14 +990,12 @@ function readAll(conn, { limiter, taskLimiter, timeoutMs = 30000, stopping = () 
       total += chunk.length;
       if (total > maxBytes) { conn.abort(); return finish(new Error('Response too large')); }
       if (!limited) return keep(chunk);
+      clearTimeout(idle); // waiting for a speed limit is not a stalled connection
       conn.res.pause();
       chain = chain.then(async () => {
         let off = 0;
         while (off < chunk.length) {
-          let n = Math.min(chunk.length - off, 64 * 1024);
-          if (limiter) n = await limiter.take(n);
-          if (taskLimiter) n = await taskLimiter.take(n);
-          off += n;
+          off += await allow(taskLimiter, limiter, Math.min(chunk.length - off, 64 * 1024));
         }
       }).then(() => { if (finished) return; keep(chunk); conn.res.resume(); }, (e) => finish(e));
     });

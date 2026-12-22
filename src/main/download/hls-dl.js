@@ -15,7 +15,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const net = require('../net');
-const { retryAfterMs, speedOf, syncFile } = require('../util');
+const { retryAfterMs, speedOf, syncFile, uniquePath, moveInPlace } = require('../util');
 const { readAll } = require('./merge-dl'); // the same reader, speed limits included
 const hls = require('../media/hls');
 const diagnostics = require('../diagnostics');
@@ -36,6 +36,12 @@ for (let s = 5; s < 120000; s = Math.ceil(s * 1.1)) WAIT_STEPS_MS.push(s);
 WAIT_STEPS_MS.push(120000);
 const COPY_PIECE = 128 * 1024; // a part taken from another copy is fetched in pieces this big
 const PATIENCE_MS = 15 * 60 * 1000; // after the quick retries, a segment that keeps failing for a server reason is tried for this long
+
+const mapKey = (map) => (map ? 'map:' + map.url + (map.range ? `:${map.range.offset}` : '') : '');
+const cut = (data, { offset, length }) => {
+  if (data.length < offset + length) throw new Error('The server sent another piece than asked');
+  return data.subarray(offset, offset + length);
+};
 
 class HlsDownload extends EventEmitter {
   /**
@@ -80,6 +86,7 @@ class HlsDownload extends EventEmitter {
     this.retryDelayMs = opts.retryDelayMs ?? 3000;
     this.timeoutMs = opts.timeoutMs ?? 30000;
     this.patienceMs = opts.patienceMs ?? PATIENCE_MS;
+    this.liveGoneMs = opts.liveGoneMs ?? 60000; // a live playlist that can't be read for this long: the broadcast is over
     this.waitNote = ''; // shown in the list while a segment is being retried after the quick retries
     this._waiting = new Set(); // indexes of segments in that state
     this._sleepers = new Set();
@@ -112,7 +119,7 @@ class HlsDownload extends EventEmitter {
     this._out = null;
     this._tx = null;
     this._container = null; // 'ts' (converted) | 'fmp4' | 'raw'
-    this._mapWritten = false;
+    this._map = ''; // the header (EXT-X-MAP) written last
     this._resolveWriter = null;
     this._writing = false;
     this._writerIdle = Promise.resolve();
@@ -142,6 +149,7 @@ class HlsDownload extends EventEmitter {
       fs.mkdirSync(path.dirname(this.savePath), { recursive: true });
       if (!this.tryResume()) {
         this._reset();
+        this.keepOldRecording();
         this._out = fs.openSync(this.partPath, 'w');
       }
       this.savePlaylistCopy();
@@ -152,6 +160,7 @@ class HlsDownload extends EventEmitter {
       if (this._stopping) return;
       this.finish();
     } catch (err) {
+      if (await this.keepRecording(err)) return;
       // A segment (or a write) that failed for good stops the workers too, which sets _stopping: that is still a failure
       // to report. Before 1.7.8 only a pause or cancel was told apart that way, so such a download was left
       // "downloading" with no connections and no message.
@@ -159,9 +168,37 @@ class HlsDownload extends EventEmitter {
     }
   }
 
+  /** A live recording can't be fetched again: when it fails, what there is becomes the finished file. */
+  async keepRecording(err) {
+    if (!this.live || this._cancelled || this._out === null || !this.writtenBytes || err.syscall === 'write') return false;
+    diagnostics.add('note', [`video download ${this.id}: the recording ended early: ${err.message}`]);
+    this.liveEnded = true;
+    await this._writerIdle;
+    this.finish();
+    return this.state === 'done';
+  }
+
+  /** NovaDM was closed in the middle of a recording: that part is kept under its own name before a new one starts. */
+  keepOldRecording() {
+    try {
+      if (this.live && fs.statSync(this.partPath).size > 0) moveInPlace(this.partPath, uniquePath(this.savePath.replace(/(\.\w+)?$/, ' (earlier)$1')));
+    } catch {} // there is none
+  }
+
+  /** The first reads: a server's hiccup is waited out, as for the parts. */
+  async firstText(url) {
+    for (let attempt = 0; ; attempt++) {
+      try { return await this.fetchText(url); } catch (err) {
+        if ((err instanceof HttpError && err.fatal) || attempt >= Math.min(this.retries, 4) || this._stopping) throw err;
+      }
+      await this.backoff(attempt);
+    }
+  }
+
   async fetchText(url) {
-    if (this._fetchText) return this._fetchText(url, { headers: this.headers });
-    const r = await net.fetchText(url, { session: this.session, headers: this.headers, timeoutMs: this.timeoutMs });
+    const headers = net.headersFor(this.headers, this.playlistUrl, url); // a playlist names addresses on any host
+    if (this._fetchText) return this._fetchText(url, { headers });
+    const r = await net.fetchText(url, { session: this.session, headers, timeoutMs: this.timeoutMs });
     return { text: r.body.toString('utf8'), finalUrl: r.finalUrl };
   }
 
@@ -169,7 +206,7 @@ class HlsDownload extends EventEmitter {
     let p;
     this._variant = undefined; // known only from a master playlist read now, or from the saved copy
     try {
-      const r = await this.fetchText(this.playlistUrl);
+      const r = await this.firstText(this.playlistUrl);
       p = hls.parse(r.text, r.finalUrl || this.playlistUrl);
       let media = { text: r.text, url: r.finalUrl || this.playlistUrl };
       if (p.type === 'master') {
@@ -181,7 +218,7 @@ class HlsDownload extends EventEmitter {
           e.code = 'NEEDS_MERGE';
           throw e;
         }
-        const r2 = await this.fetchText(best.url);
+        const r2 = await this.firstText(best.url);
         p = hls.parse(r2.text, r2.finalUrl || best.url);
         media = { text: r2.text, url: r2.finalUrl || best.url };
       }
@@ -217,14 +254,18 @@ class HlsDownload extends EventEmitter {
   isRecording() { return this.live && !this.liveEnded; }
 
   startLivePolling() {
+    let readAt = Date.now();
     const poll = async () => {
       if (!this.isRecording() || this._stopping) return;
       try {
         const r = await this.fetchText(this.mediaPlaylist.url);
         const p = hls.parse(r.text, r.finalUrl || this.mediaPlaylist.url);
         if (p.type === 'media') this.addLiveSegments(p);
+        readAt = Date.now();
       } catch {
-        // A missed refresh is fine; the next one catches up while the segments are still listed.
+        // A missed refresh is fine; the next one catches up while the segments are still listed. Many broadcasts end by
+        // taking the playlist away.
+        if (Date.now() - readAt >= this.liveGoneMs) this.stopRecording();
       }
       if (this.isRecording() && !this._stopping) this._livePoll = setTimeout(poll, Math.max(1000, (this.targetDuration || 6) * 500));
     };
@@ -290,7 +331,7 @@ class HlsDownload extends EventEmitter {
     this._nextWrite = this._nextFetch = this.doneSegments = m.nextWrite;
     this.writtenBytes = m.writtenBytes;
     this._container = m.container;
-    this._mapWritten = !!m.mapWritten;
+    this._map = m.mapWritten ? mapKey(this.segments[m.nextWrite - 1].map) : '';
     if (this._container === 'ts') {
       const startSeconds = this.segments.slice(0, m.nextWrite).reduce((s, x) => s + (x.duration || 0), 0);
       this._tx = this.makeTx({ initWritten: true, startSeconds });
@@ -309,7 +350,7 @@ class HlsDownload extends EventEmitter {
       const tmp = this.metaPath + '.tmp';
       fs.writeFileSync(tmp, JSON.stringify({
         v: 1, nextWrite: this._nextWrite, writtenBytes: this.writtenBytes, container: this._container,
-        mapWritten: this._mapWritten, totalSegments: this.totalSegments, keys, variant: this._variant, // left out when unknown
+        mapWritten: !!this._map, totalSegments: this.totalSegments, keys, variant: this._variant, // left out when unknown
       }));
       fs.renameSync(tmp, this.metaPath);
     } catch {}
@@ -426,6 +467,12 @@ class HlsDownload extends EventEmitter {
         this.pumpWriter();
       } catch (err) {
         if (this._stopping) return;
+        if (this.live && err instanceof HttpError && err.fatal) { // gone from the server: a gap, the recording goes on
+          this.liveGaps++;
+          this._ready.set(idx, null);
+          this.pumpWriter();
+          continue;
+        }
         this.error = err;
         this.stop();
         return;
@@ -578,7 +625,7 @@ class HlsDownload extends EventEmitter {
       if (this._stopping) throw new Error('stopped');
       this._copyBusy++;
       try {
-        const opts = { session: this.session, headers: { ...this.headers }, range: `bytes=${at}-${at + COPY_PIECE - 1}`, timeoutMs: this.timeoutMs };
+        const opts = { session: this.session, headers: net.headersFor(this.headers, this.playlistUrl, url), range: `bytes=${at}-${at + COPY_PIECE - 1}`, timeoutMs: this.timeoutMs };
         const conn = this._openConn ? await this._openConn(url, opts) : this.transport ? await this.transport.open(url, { ...opts, direct: this.transport.useDirect(url) }) : await net.open(url, opts);
         if (conn.status >= 400) { conn.abort(); throw new HttpError(conn.status); }
         const cr = /^bytes (\d+)-\d+\/(\d+)$/.exec((conn.headers && conn.headers['content-range']) || '');
@@ -599,7 +646,8 @@ class HlsDownload extends EventEmitter {
 
   async getBytes(url, range, maxBytes) {
     const r = range ? `bytes=${range.offset}-${range.offset + range.length - 1}` : undefined;
-    const conn = await this.open(url, { session: this.session, headers: { ...this.headers }, range: r, timeoutMs: this.timeoutMs });
+    if (range && this._whole && this._whole.url === url) return cut(this._whole.data, range);
+    const conn = await this.open(url, { session: this.session, headers: net.headersFor(this.headers, this.playlistUrl, url), range: r, timeoutMs: this.timeoutMs });
     if (!this.httpMajor) {
       const v = conn.res && (conn.res.httpVersionMajor || Number(String(conn.res.httpVersion || conn.httpVersion || '1').split('.')[0]));
       this.httpMajor = v || 1;
@@ -616,10 +664,14 @@ class HlsDownload extends EventEmitter {
       err.retryAfter = retryAfterMs(conn.headers && conn.headers['retry-after']);
       throw err;
     }
-    return readAll(conn, {
+    const data = await readAll(conn, {
       limiter: this.limiter, taskLimiter: this.taskLimiter, timeoutMs: this.timeoutMs, stopping: () => this._stopping, maxBytes,
       onBytes: (n) => { this.receivedBytes += n; this.sample(n); this.emitUpdate(); },
     });
+    if (!range || conn.status === 206) return data;
+    // A server without ranges sent the whole file: this part is cut out of it, and the next ones too.
+    this._whole = { url, data };
+    return cut(data, range);
   }
 
   // Browser stack by default; the direct transport once more than 6 parallel fetches are wanted from
@@ -655,10 +707,10 @@ class HlsDownload extends EventEmitter {
         const idx = this._nextWrite;
         const buf = this._ready.get(idx);
         this._ready.delete(idx);
-        await this.writeSegment(idx, buf);
+        if (buf) await this.writeSegment(idx, buf);
         this._nextWrite++;
         this.doneSegments++;
-        this.recordedSeconds += this.segments[idx].duration || 0;
+        if (buf) this.recordedSeconds += this.segments[idx].duration || 0;
         if (Date.now() - this._lastCheckpoint >= this.checkpointMs || this.writtenBytes - this._checkpointWritten >= this.checkpointBytes) {
           await this.checkpoint();
         }
@@ -683,10 +735,10 @@ class HlsDownload extends EventEmitter {
       this._tx.flushSegment(); // writes this segment's MP4 fragment now
       return;
     }
-    // fMP4 or raw: write the init map once, then the segments as they are.
-    if (this._container === 'fmp4' && !this._mapWritten && seg.map) {
+    // fMP4 or raw: the header, again when it changes (after an ad or a change of scene), then the segments as they are.
+    if (this._container === 'fmp4' && seg.map && mapKey(seg.map) !== this._map) {
       await this.writeOut(await this.getMap(seg.map));
-      this._mapWritten = true;
+      this._map = mapKey(seg.map);
     }
     await this.writeOut(buf);
   }
@@ -701,10 +753,11 @@ class HlsDownload extends EventEmitter {
       return;
     }
     this._container = 'raw'; // TS kept as .ts, or packed audio
+    if (kind === 'aac' || kind === 'mp3') this._soundOnly = kind;
   }
 
   async getMap(map) {
-    const cacheKey = 'map:' + map.url + (map.range ? `:${map.range.offset}` : '');
+    const cacheKey = mapKey(map);
     if (this._keyCache.has(cacheKey)) return this._keyCache.get(cacheKey);
     const bytes = await this.getBytes(map.url, map.range);
     this._keyCache.set(cacheKey, bytes);
@@ -788,6 +841,7 @@ class HlsDownload extends EventEmitter {
   }
 
   async cancel() {
+    this._cancelled = true;
     this.stop();
     await this._writerIdle;
     this.closeOut();
@@ -799,7 +853,7 @@ class HlsDownload extends EventEmitter {
   _reset() {
     this._ready.clear(); this._nextWrite = 0; this._nextFetch = 0;
     this.doneSegments = 0; this.receivedBytes = 0; this.writtenBytes = 0;
-    this._container = null; this._tx = null; this._mapWritten = false;
+    this._container = null; this._tx = null; this._map = '';
   }
 
   finish() {
@@ -807,9 +861,10 @@ class HlsDownload extends EventEmitter {
       if (this._container === 'ts' && this._tx) this._tx.end();
       this.closeOut();
       if (this._container === 'ts' && this._tx) this.writeLength(this._tx.at);
-      fs.renameSync(this.partPath, this.savePath);
+      const at = moveInPlace(this.partPath, this._soundOnly ? this.savePath.replace(/\.(mp4|ts)$/i, `.${this._soundOnly}`) : this.savePath); // sound alone is no video
       fs.rmSync(this.metaPath, { force: true });
       fs.rmSync(this.playlistCopyPath, { force: true });
+      if (at !== this.savePath) { this.savePath = at; this.emit('renamed', at); }
     } catch (err) { this.fail(err); return; }
     this.state = 'done';
     this.emit('done');
