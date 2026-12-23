@@ -14,6 +14,7 @@ permissions:
 jobs:
   analyze:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions: # only this job writes results (OpenSSF Scorecard: least privilege)
       contents: read
       security-events: write

@@ -59,7 +59,7 @@ test('what is scanned, and what can be unpacked', (t) => {
 
 test('unpacking goes into a new folder of its own, which is gone again when it fails', async (t) => {
   let answer = {}; const p = load(t, 'linux', () => answer); const d = folder(); const f = put(d, 'pics.tar.gz'); const go = (file = f) => p.extractArchive(file, { tarPath: 'TAR' });
-  assert.deepStrictEqual(await go(), { ok: true, folder: path.join(d, 'pics') }); assert.deepStrictEqual(p.ran[0], ['TAR', ['-xf', f, '-C', path.join(d, 'pics')], { windowsHide: true, timeout: 1800000 }]); assert.equal((await go()).folder, path.join(d, 'pics (1)')); assert.equal((await go()).folder, path.join(d, 'pics (2)')); assert.equal((await go(put(d, '.zip'))).folder, path.join(d, 'extracted'));
+  assert.deepStrictEqual(await go(), { ok: true, folder: path.join(d, 'pics') }); assert.deepStrictEqual(p.ran[0], ['TAR', ['--passphrase', 'none', '-xf', f, '-C', path.join(d, 'pics')], { windowsHide: true, timeout: 1800000 }]); assert.equal((await go()).folder, path.join(d, 'pics (1)')); assert.equal((await go()).folder, path.join(d, 'pics (2)')); assert.equal((await go(put(d, '.zip'))).folder, path.join(d, 'extracted'));
   answer = { err: fail(1), errOut: 'tar: x\r\ntar: Damaged \n' }; assert.deepStrictEqual(await go(), { ok: false, folder: '', error: 'tar: Damaged' }); assert.equal(fs.existsSync(path.join(d, 'pics (3)')), false); assert.equal(fs.existsSync(path.join(d, 'pics (2)')), true); answer = { err: fail(1) }; assert.equal((await go()).error, 'failed'); answer = { err: Object.assign(new Error(''), { code: 1 }) }; assert.equal((await go()).error, 'Could not unpack this archive');
 });
 

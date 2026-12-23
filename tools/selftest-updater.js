@@ -15,7 +15,7 @@ const until = async (fn, ms = 20000) => { const t0 = Date.now(); while (Date.now
 
 module.exports = async ({ app, ipc, chromeView, overlayView }) => {
   const result = {};
-  if (process.platform !== 'win32') { fs.writeFileSync(OUT, JSON.stringify({ skipped: 'Windows only: on Linux the package manager updates NovaDM' })); return app.exit(0); }
+  if (process.platform !== 'win32') { fs.writeFileSync(OUT, JSON.stringify({ skipped: 'this test makes a Windows update; the .deb update (updater.js, pkexec) is not tested in the app' })); return app.exit(0); }
   const cacheDir = path.join(process.env.LOCALAPPDATA || os.tmpdir(), 'novadm-test-updater');
   try {
     const { autoUpdater } = require('electron-updater');

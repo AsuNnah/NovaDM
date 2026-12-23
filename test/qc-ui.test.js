@@ -2,6 +2,8 @@
 // tools/qc.js ui: one finding per problem however many screens show it, only new ones on a pull request; wording rules.
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
 const { uiFindings, wording } = require('../tools/qc');
 
 const problem = (where, rule = 'color-contrast') => ({ file: 'src/ui/panel.html', rule, where, message: 'm' });
@@ -37,4 +39,12 @@ test('qc ui: a problem that only moved is not new; one more of the same is', () 
 test('qc ui: escaped quotes are read, comments over several lines are not', () => {
   assert.strictEqual(wording([['src/ui/a.js', "say('It\\'s seamless');"]]).length, 1);
   assert.strictEqual(wording([['src/ui/a.html', '<!-- one\nrobust\n--><p>ok</p>\n<p>oops</p>']]).map((f) => f.line).join(), '4');
+});
+
+test('qc ui: every page of the interface is one of the screens that are looked at', () => {
+  const none = () => async () => {}; const PAGES = { chrome: 'main', panel: 'menu' }; // the toolbar and its panels are in many screens
+  const names = require('../tools/compare-screens.js')({ pageOf: none, panelOf: none }).map(([name]) => name);
+  const missing = fs.readdirSync(path.join(__dirname, '..', 'src', 'ui')).filter((f) => f.endsWith('.html') && f !== 'siteext-host.html').map((f) => f.slice(0, -5)).filter((p) => !names.includes(PAGES[p] || p));
+  assert.deepStrictEqual(missing, [], 'add it to tools/compare-screens.js (siteext-host is never shown)'); assert.ok(names.includes('settings-proxy'));
+  assert.strictEqual(new Set(names).size, names.length, 'two screens with one name overwrite each other');
 });

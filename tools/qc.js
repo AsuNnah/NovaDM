@@ -31,7 +31,7 @@ async function lint(files) {
 
 /** Findings a pull request may not be merged with. The rest (copied code, an open to-do, a changed picture) stays a warning. */
 const blocks = (f) => f.check === 'lint' || f.check === 'repeat' || f.check === 'accessibility'
-  || ['slop/placeholder', 'unused/files', 'unused/file', 'failfirst/no-test', 'failfirst/no-proof', 'coverage/too-little', 'screens/broken', 'screens/not-listed'].includes(`${f.check}/${f.rule}`);
+  || ['slop/placeholder', 'unused/files', 'unused/file', 'failfirst/no-test', 'failfirst/no-proof', 'coverage/too-little', 'screens/broken'].includes(`${f.check}/${f.rule}`);
 /** With --strict: exit code 1 when one of the findings blocks (exitCode, so that everything is still printed). */
 function strict(findings, bad = blocks) {
   const stop = process.argv.includes('--strict') ? findings.filter(bad) : [];
@@ -299,6 +299,7 @@ function mutation(mutate) {
   const result = path.join(dir, 'mutation.json');
   const config = path.join(dir, 'stryker.json');
   const own = JSON.parse(fs.readFileSync(path.join(root, 'stryker.config.json'), 'utf8'));
+  const temp = path.join(dir, 't'); fs.mkdirSync(temp); // the tests run thousands of times and leave folders: 79 GB on 2026-12-23; gone with dir
   const skip = ['check-private', ...readsSource(mutate)];
   fs.writeFileSync(config, JSON.stringify({ ...own, tap: { ...own.tap, testFiles: [`test/!(${skip.join('|')}).test.js`] },
     mutate, jsonReporter: { fileName: result }, tempDirName: path.join(dir, 'sandbox') }));
@@ -306,7 +307,7 @@ function mutation(mutate) {
   // A test that depends on timing can fail once in the first run on a busy machine, which ends Stryker.
   for (let i = 0; i < 3 && !fs.existsSync(result); i++) {
     r = spawnSync(process.execPath, [path.join(root, 'node_modules', '@stryker-mutator', 'core', 'bin', 'stryker.js'), 'run', config],
-      { cwd: root, stdio: 'inherit' });
+      { cwd: root, stdio: 'inherit', env: { ...process.env, TMPDIR: temp, TEMP: temp, TMP: temp } });
   }
   if (!fs.existsSync(result)) throw new Error(`stryker did not finish (exit ${r.status})`);
   const out = [];

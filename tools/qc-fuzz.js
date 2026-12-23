@@ -137,7 +137,8 @@ async function main() {
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`); else console.log(text);
   if (arg('--out')) fs.writeFileSync(arg('--out'), JSON.stringify({ commit: git('rev-parse', 'HEAD').trim(), group: 'hostile', checks: [], findings })); // no checks: a night without luck must not close an issue
   strict(findings, () => true);
-  process.exit(results.some((r) => r.broken) ? 2 : undefined); // 2: the check itself is broken
+  if (results.some((r) => r.broken)) process.exitCode = 2; // the check itself is broken
+  process.exit(); // without an argument: exit(undefined) would forget exitCode
 }
 
 if (!isMainThread && workerData?.shared) work(workerData);
