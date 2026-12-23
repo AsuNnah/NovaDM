@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { parseLcov, coverageFindings, ranges, readsSource } = require('../tools/qc');
+const { parseLcov, withInApp, coverageFindings, ranges, readsSource } = require('../tools/qc');
 
 test('qc tests: ranges, lcov and coverage findings', () => {
   assert.deepStrictEqual(ranges([9, 3, 4, 5]), [[3, 5], [9, 9]]);
@@ -79,4 +79,20 @@ test('qc mutation: a test that reads the text of the mutated file is left out, o
   const texts = [['test/a.test.js', "require('../src/main/net');"], ['test/b.test.js', "match(fs.readFileSync(path.join('src', 'main', 'net.js'), 'utf8'), /x/)"], ['test/c.test.js', "fs.readFileSync('other.js')"], ['test/d.test.js', "assert.match(src('main/net.js'), /x/);"]];
   assert.deepStrictEqual(readsSource(['src/main/net.js:1-150'], texts), ['b', 'd']);
   assert.deepStrictEqual(readsSource(['src/main/page.js'], [['test/p.test.js', "load('page.js', {});"], ['test/q.test.js', "require('../src/main/page.js');"]]), ['p'], 'a script loaded by its text');
+});
+
+test('in-app coverage: the lines V8 saw run, an inner range over the one around it', () => {
+  const { linesRun } = require('../tools/in-app-coverage');
+  const text = 'const a = 1;\nfunction f(x) {\n  if (x) {\n    one();\n  } else {\n    two();\n  }\n}\nfunction never() {\n  three();\n}\n';
+  const range = (from, to, count) => ({ startOffset: text.indexOf(from), endOffset: text.indexOf(to) + to.length, count });
+  const functions = [{ ranges: [{ startOffset: 0, endOffset: text.length, count: 1 }] }, { ranges: [range('function never', 'three();\n}', 0)] }, { ranges: [range('function f', 'two();\n  }\n}', 3), range('else {', 'two();\n  }', 0)] }];
+  assert.deepStrictEqual(linesRun(text, functions), [1, 2, 3, 4]);
+});
+
+test('coverage counts what the app ran on top of the unit tests, also for a file no unit test loads', () => {
+  const text = (f) => ({ 'src/main/a.js': 'x\ny\nz\nw', 'src/main/b.js': 'x\ny\nz\nw' })[f];
+  const cov = withInApp(new Map([['src/main/a.js', new Map([[1, 1], [2, 0], [3, 0], [4, 0]])]]), { 'src/main/a.js': [2], 'src/main/b.js': [4] }, text);
+  const r = coverageFindings(cov, ['src/main/a.js', 'src/main/b.js', 'src/main/c.js'], null, text);
+  assert.deepStrictEqual(r.findings.map((f) => [f.file, f.rule]), [['src/main/b.js', 'low'], ['src/main/c.js', 'not-loaded']]);
+  assert.match(r.findings[0].message, /run 25 %.*untested: 1-3\./);
 });

@@ -12,7 +12,7 @@ runs:
     # With an unlocked keyring, as on a user's PC: saved passwords and sign-ins are encrypted with its key.
     - if: runner.os == 'Linux'
       shell: bash
-      run: dbus-run-session -- bash -c 'printf ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null && node tools/run-selftests.js --jobs 2 --out selftest-report'
+      run: dbus-run-session -- bash -c 'printf ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null && node tools/run-selftests.js --jobs 2 --out selftest-report --coverage selftest-report/coverage.json'
       env:
         XDG_CURRENT_DESKTOP: GNOME
         MONKEY_SECONDS: 90

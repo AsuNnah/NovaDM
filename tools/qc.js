@@ -149,6 +149,15 @@ const ranges = (nums) => nums.sort((a, b) => a - b).reduce((r, n) => {
 const isCode = (line) => line === undefined || !/^\s*($|\/\/|\/\*|\*)/.test(line); // Node's lcov lists comments and blank lines too
 const readSrc = (file) => { try { return fs.readFileSync(path.join(root, file), 'utf8'); } catch { return null; } }; // null: a made-up file in the tests
 
+/** Adds the lines the in-app self-tests ran ({ file: [lines] }, run-selftests.js --coverage) to what the unit tests ran. */
+function withInApp(cov, inApp, text = readSrc) {
+  for (const [file, ran] of Object.entries(inApp)) {
+    if (!cov.has(file)) cov.set(file, new Map((text(file) ?? '').split('\n').map((_l, i) => [i + 1, 0])));
+    for (const n of ran) cov.get(file).set(n, 1);
+  }
+  return cov;
+}
+
 /** Coverage findings. With `changed`, only changed lines, plus how many of them unit tests run. */
 function coverageFindings(cov, files, changed, text = readSrc) {
   const out = [];
@@ -164,7 +173,7 @@ function coverageFindings(cov, files, changed, text = readSrc) {
     if (!lines) {
       if (want) unmeasured += [...want].filter((n) => isCode(src[n - 1])).length;
       out.push(finding('coverage', 'not-loaded', file, want ? Math.min(...want) : 1,
-        'No unit test loads this file: it is tested only inside the app, if at all.'));
+        'No test that was counted loads this file.'));
       continue;
     }
     const counted = [...lines].filter(([n]) => (!want || want.has(n)) && isCode(src[n - 1]));
@@ -175,7 +184,7 @@ function coverageFindings(cov, files, changed, text = readSrc) {
       for (const [a, b] of ranges(missed)) out.push(finding('coverage', 'untested', file, a, `Line${a === b ? ` ${a} is` : `s ${a}-${b} are`} run by no unit test.`, { end: b }));
     } else if (counted.length && missed.length / counted.length > 0.5) {
       const pct = Math.round(100 * (1 - missed.length / counted.length));
-      out.push(finding('coverage', 'low', file, missed[0], `Unit tests run ${pct} % of this file's lines; untested: ${ranges(missed).map(([a, b]) => (a === b ? a : `${a}-${b}`)).join(', ')}.`));
+      out.push(finding('coverage', 'low', file, missed[0], `The tests run ${pct} % of this file's lines; untested: ${ranges(missed).map(([a, b]) => (a === b ? a : `${a}-${b}`)).join(', ')}.`));
     }
   }
   return { findings: out, hit, all, unmeasured };
@@ -410,7 +419,7 @@ function report(shown, title, extra, out, meta = {}) {
 }
 
 const USAGE = `usage: node tools/qc.js code [--base <ref>] [--out file]
-       node tools/qc.js tests [--base <ref>] [--out file]      coverage of src/main by the unit tests
+       node tools/qc.js tests [--base <ref>] [--in-app file] [--out file]   coverage of src/main by the unit tests, and by the app's (run-selftests.js --coverage)
        node tools/qc.js failfirst --base <ref>                 a fix's new tests fail on the old code
        node tools/qc.js repeat --base <ref>                    new and changed tests pass ten times in a row
        node tools/qc.js mutation (--base <ref> | --files <file[:from-to],...>) [--out file]
@@ -431,7 +440,8 @@ async function main() {
       out, { group: 'code', checks: ['lint', 'unused', 'duplicate', 'slop'] });
   } else if (cmd === 'tests') {
     const files = git('ls-files', '--', 'src/main/*.js', 'src/main/**/*.js').split('\n').filter(Boolean);
-    const r = coverageFindings(coverage(), files, changed);
+    const inApp = arg('--in-app');
+    const r = coverageFindings(withInApp(coverage(), inApp ? JSON.parse(fs.readFileSync(inApp, 'utf8')) : {}), files, changed);
     const total = r.all + r.unmeasured;
     const pct = total ? Math.round((100 * r.hit) / total) : 100;
     const line = base ? (total ? `Changed lines run by unit tests: ${r.hit} of ${total} (${pct} %; the aim is 80 %).${r.unmeasured ? ` ${r.unmeasured} of them are in files no unit test loads.` : ''}` : 'No changed line of src/main to measure.') : `Unit tests run ${pct} % of the lines of the files they load.`;
@@ -467,4 +477,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e.message); process.exit(1); });
 
-module.exports = { git, arg, changedLines, touches, annotation, parseLcov, coverageFindings, ranges, failFirst, shards, readsSource, usedAsMember, failedTests, uiFindings, wording };
+module.exports = { git, arg, changedLines, touches, annotation, parseLcov, withInApp, coverageFindings, ranges, failFirst, shards, readsSource, usedAsMember, failedTests, uiFindings, wording };

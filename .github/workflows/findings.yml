@@ -1,7 +1,7 @@
 # What is wrong in main, filed as issues a coding agent can fix (tools/qc-issues.js: one issue per check and file, for
 # clean-up and tests one per kind; updated when it changes, closed when it is gone, at most 20 new ones per run). Never blocks anything.
-#   After a merge: lint, unused and copied code, coverage: they change only with the code.
-#   Every night: what time or chance can show: the app in use, broken input, today's filter lists, new security problems
+#   After a merge: lint, unused and copied code: they change only with the code.
+#   Every night: coverage (unit tests and the app in use together), and what time or chance can show: the app in use, broken input, today's filter lists, new security problems
 #   in the version users have, speed against the last release.
 #   Every week: what takes long: installers, every screen, mutation testing, unstable tests.
 name: Findings
@@ -52,11 +52,6 @@ jobs:
         env: &token
           GH_TOKEN: ${{ github.token }}
         run: test ! -f "$RUNNER_TEMP/code.json" || node tools/qc-issues.js "$RUNNER_TEMP/code.json"
-      - if: ${{ !cancelled() }}
-        run: node tools/qc.js tests --out "$RUNNER_TEMP/tests.json"
-      - if: ${{ !cancelled() }}
-        env: *token
-        run: test ! -f "$RUNNER_TEMP/tests.json" || node tools/qc-issues.js "$RUNNER_TEMP/tests.json"
       - name: Unit tests of what was merged # two pull requests can each pass and still break each other
         if: ${{ !cancelled() }}
         run: npm test
@@ -77,6 +72,26 @@ jobs:
           apt: libarchive-tools xvfb gnome-keyring dbus-x11
           electron: 'true'
       - uses: ./.github/actions/selftests
+
+  coverage:
+    needs: app
+    if: ${{ !cancelled() && needs.app.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: *file-issues
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup
+        with:
+          apt: libarchive-tools
+          electron: 'true'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: # no report, no answer: without what the app ran, main.js would look untested
+          name: selftest-Linux
+          path: ${{ runner.temp }}/app
+      - run: node tools/qc.js tests --in-app "$RUNNER_TEMP/app/coverage.json" --out "$RUNNER_TEMP/tests.json"
+      - env: *token
+        run: node tools/qc-issues.js "$RUNNER_TEMP/tests.json"
 
   app-issue:
     needs: app
