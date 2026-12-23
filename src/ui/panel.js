@@ -22,9 +22,19 @@ const PLACE = {
 };
 const EDGE = 7; // closest a panel gets to the window's side
 let placed = null; // { name, fromRight }
+// A question can open under a click that was meant for something else (a double-click on the one before it, or a page that
+// times it): real clicks, Enter and Space do nothing in its first moment. Escape still closes it.
+let askedAt = -Infinity;
+for (const type of ['mousedown', 'click', 'keydown']) {
+  document.addEventListener(type, (e) => {
+    if (!e.isTrusted || performance.now() - askedAt >= 400 || (type === 'keydown' && e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  }, true);
+}
 function place(name, fromRight = 8) {
   const p = PLACE[name];
   placed = { name, fromRight };
+  askedAt = name === 'dialog' || name === 'question' ? performance.now() : -Infinity;
   pop.hidden = false;
   pop.className = `menu ${p.cls || 'panel'}`;
   pop.style.cssText = '';

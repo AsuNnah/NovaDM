@@ -68,13 +68,19 @@ const SECRET_HEADER = /^(cookie|authorization|proxy-authorization|x-.*|.*(token|
 /** May the sign-in headers given for `from` also go to `to`? Only to the same host, and never from https down to http. */
 const keepsSecrets = (from, to) => hostOfUrl(from) === hostOfUrl(to) && !(/^https:/i.test(from) && /^http:/i.test(to));
 
-/** `headers` were given for `home`: what of them may go to `url`, an address someone else can choose (a playlist, a mirror). */
-const headersFor = (headers, home, url) => (keepsSecrets(home, url) ? { ...headers } : Object.fromEntries(Object.entries(headers || {}).filter(([k]) => !SECRET_HEADER.test(k))));
-
 /** The Referer a page's download carries, as browsers send it: the whole address only to the same site, nothing from https to http. */
 function refererFor(page, url) {
   if (!/^https?:/i.test(page || '') || (/^https:/i.test(page) && !/^https:/i.test(url))) return '';
   try { return siteOf(page) === siteOf(url) ? page : new URL(page).origin + '/'; } catch { return ''; }
+}
+
+/** `headers` were given for `home`: what of them may go to `url`, an address someone else can choose (a redirect, a playlist, a mirror). */
+function headersFor(headers, home, url) {
+  const keep = keepsSecrets(home, url);
+  const out = Object.fromEntries(Object.entries(headers || {}).filter(([k]) => keep || !SECRET_HEADER.test(k)));
+  // Another site gets only the page's site, as in browsers. A Referer that already said more than that to `home` is the page's own choice.
+  if (out.referer && out.referer === refererFor(out.referer, home)) out.referer = refererFor(out.referer, url);
+  return out;
 }
 
 /**
@@ -119,13 +125,11 @@ function open(url, { session, headers = {}, range, timeoutMs = 30000, method = '
     const byHand = !!(guard || explicitCookie || hasSecret);
     req.on('redirect', (status, m, redirectUrl) => {
       if (++redirects + hops > 15) return fail(new Error('Too many redirects'));
-      if (!byHand) { finalUrl = redirectUrl; req.followRedirect(); return; }
+      const next = headersFor(headers, url, redirectUrl);
+      if (!byHand && next.referer === headers.referer) { finalUrl = redirectUrl; req.followRedirect(); return; }
       settled = true;
       clearTimeout(timer);
       try { req.abort(); } catch {}
-      const keep = keepsSecrets(url, redirectUrl);
-      const next = {};
-      for (const [k, v] of Object.entries(headers)) if (keep || !SECRET_HEADER.test(k)) next[k] = v;
       Promise.resolve()
         .then(() => (guard ? guard(redirectUrl) : undefined)) // may refuse the address (throws)
         .then(() => open(redirectUrl, { session, headers: next, range, timeoutMs, method, hops: redirects + hops, guard, cookies }))
@@ -206,4 +210,4 @@ async function probe(url, opts = {}) {
   };
 }
 
-module.exports = { refererFor, SECRET_HEADER, keepsSecrets, headersFor, open, readBody, fetchBuffer, fetchText, probe, replayableHeaders, installRefererHook, HttpError, setProxyCredentials, setSiteCredentials };
+module.exports = { refererFor, keepsSecrets, headersFor, open, readBody, fetchBuffer, fetchText, probe, replayableHeaders, installRefererHook, HttpError, setProxyCredentials, setSiteCredentials };

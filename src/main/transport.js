@@ -203,10 +203,9 @@ class Transport {
       if (this.refuse) { const hn = new URL(current).hostname.replace(/^\[|\]$/g, ''); if (require('net').isIP(hn) && this.refuse(hn)) throw refused(); }
       const h = {};
       const keep = net.keepsSecrets(url, current);
-      for (const [k, v] of Object.entries(headers)) {
+      for (const [k, v] of Object.entries(net.headersFor(headers, url, current))) {
         const key = k.toLowerCase();
         if (v == null || v === '' || HOP_HEADERS.has(key) || key === 'x-novadm-referer') continue;
-        if (!keep && net.SECRET_HEADER.test(key)) continue; // Authorization, API keys, tokens stay with the host they were given for
         h[key] = String(v);
       }
       if (!h['user-agent']) h['user-agent'] = ses.getUserAgent();
