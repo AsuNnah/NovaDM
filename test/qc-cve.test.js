@@ -2,7 +2,7 @@
 // tools/qc-cve.js: what is asked about, which fix is named, and what the issue keeps from the day before.
 const test = require('node:test');
 const assert = require('node:assert');
-const { packagesOf, actionsOf, affects, fixedIn, ignored, issueText, chromiumState, nodeProblems } = require('../tools/qc-cve');
+const { packagesOf, actionsOf, affects, fixedIn, ignored, issueText, nothingToDo, chromiumState, nodeProblems } = require('../tools/qc-cve');
 
 test('cve watch: packages are marked as in the app or build only; Electron is in the app', () => {
   const lock = { packages: { '': { version: '1' }, 'node_modules/a': { version: '1.0.0' }, 'node_modules/x/node_modules/@s/b': { version: '2.0.0', dev: true },
@@ -28,6 +28,11 @@ test('cve watch: a finding keeps the date it was first seen, also in the next ve
   assert.deepStrictEqual(two.fresh.map((x) => x.id), ['CVE-2']);
   assert.match(two.body, /CVE-1\).*2027-01-31/); // 30 days from the first day
   assert.match(two.body, /CVE-2\).*2027-01-17/);
+});
+
+test('cve watch: reports nobody has sorted by version yet are shown, but don\'t keep the issue open: new ones come every week', () => {
+  const r = { version: '1', notes: [], findings: [], unsorted: ['FFmpeg: 106 problem(s)'] }; assert.match(issueText(r, '', '2027-01-01').body, /^- FFmpeg: 106 problem/m); assert.strictEqual(nothingToDo(r), true);
+  assert.strictEqual(nothingToDo({ ...r, notes: ['Electron 1 is out'] }), false); assert.strictEqual(nothingToDo({ ...r, findings: [{}] }), false);
 });
 
 test('cve watch: Chromium behind its line, a line Google left, and Node.js by the first fixed version of its major', () => {
