@@ -291,18 +291,21 @@ function mutation(mutate) {
   const out = [];
   let killed = 0;
   let total = 0;
+  const scores = {}; // file: [caught, all]: the weekly run adds up the pieces of a file
   for (const [file, f] of Object.entries(JSON.parse(fs.readFileSync(result, 'utf8')).files)) {
+    const name = path.relative(root, path.resolve(root, file)).split(path.sep).join('/');
+    const score = scores[name] = [0, 0];
     for (const m of f.mutants) {
       if (['Ignored', 'CompileError', 'RuntimeError'].includes(m.status)) continue;
-      total++;
-      if (['Killed', 'Timeout'].includes(m.status)) { killed++; continue; }
+      total++; score[1]++;
+      if (['Killed', 'Timeout'].includes(m.status)) { killed++; score[0]++; continue; }
       const what = m.replacement !== undefined ? `\`${String(m.replacement).split('\n')[0].slice(0, 80)}\`` : 'a change';
-      out.push(finding('mutation', m.status === 'NoCoverage' ? 'no-test' : 'survived', path.relative(root, path.resolve(root, file)).split(path.sep).join('/'),
+      out.push(finding('mutation', m.status === 'NoCoverage' ? 'no-test' : 'survived', name,
         m.location.start.line, `${m.mutatorName}: replacing this with ${what} breaks nothing any test checks.`, { end: m.location.end.line }));
     }
   }
   fs.rmSync(dir, { recursive: true, force: true });
-  return { findings: out, killed, total };
+  return { findings: out, killed, total, scores };
 }
 
 // ---- ui: every screen in both themes, drawn from the base branch and from the change on the same machine ----
@@ -468,7 +471,7 @@ async function main() {
     }
     const r = mutation(mutate);
     report(r.findings, base ? 'Mutation testing of the changed lines' : `Mutation testing of ${mutate.join(', ')}`,
-      r.total ? `Tests caught ${r.killed} of ${r.total} small breaks (${Math.round((100 * r.killed) / r.total)} %).` : 'Nothing here to break: no mutation was possible in these lines.', out, { group: 'tests', checks: ['mutation'], files: mutate });
+      r.total ? `Tests caught ${r.killed} of ${r.total} small breaks (${Math.round((100 * r.killed) / r.total)} %).` : 'Nothing here to break: no mutation was possible in these lines.', out, { group: 'tests', checks: ['mutation'], scores: r.scores, files: mutate });
   } else {
     console.error(USAGE);
     process.exit(2);
