@@ -6,6 +6,28 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.10.8] — 2026-12-23
+
+### Fixed: ad blocker
+- **An ad script that a filter list replaces with a harmless one now really gets it.** Until now the page got an error, which
+  some sites use to find out that ads are blocked, or stop working after.
+
+### Fixed: downloads
+- **An archive with a password** is now said to need one at once, instead of "unpacking" for up to half an hour.
+- **Recording a live WebM stream** no longer ends early when one part is missing on the server: the gap is skipped.
+
+### Fixed: safer
+- **The second half of a double-click no longer answers the next question.** When one question closes and another opens under
+  the mouse, its buttons wait for a moment.
+- When a download is sent on to another site, that site now learns only which site you came from, not the page.
+
+### Fixed: easier to use
+- In Reader view, voice control now understands the names of the buttons A− and A+.
+
+### Changed
+- The automatic checks can now stop a change or a release, not only warn: for a wrong file, a security alert, a broken
+  installer, a weak test. The ad blocker is tested in the running app, and every screen is looked at.
+
 ## [1.10.7] — 2026-12-23
 
 ### Fixed: downloads

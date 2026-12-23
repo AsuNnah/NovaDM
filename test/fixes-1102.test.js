@@ -118,8 +118,9 @@ test('S2: sign-ins never follow a redirect from https to http, also on the same 
   agent.get('https://files.example').intercept({ path: '/f' }).reply(302, '', { headers: { location: 'http://files.example/g' } });
   agent.get('http://files.example').intercept({ path: '/g' }).reply((r) => { sent = r.headers; return { statusCode: 200, data: 'x' }; });
   const tr = new Transport({ session: {}, settings: { get: () => 'auto' } }); tr.dispatcherFor = async () => agent;
-  await tr.directOpen('https://files.example/f', { headers: { cookie: 'sid=1', authorization: 'Bearer t', referer: 'https://p.example/' }, session: { getUserAgent: () => 'x', cookies: { get: async () => [] } } });
-  assert.equal(sent.cookie, undefined); assert.equal(sent.authorization, undefined); assert.equal(sent.referer, 'https://p.example/');
+  await tr.directOpen('https://files.example/f', { headers: { cookie: 'sid=1', authorization: 'Bearer t', referer: 'https://p.example/', accept: 'video/mp4' }, session: { getUserAgent: () => 'x', cookies: { get: async () => [] } } });
+  assert.equal(sent.cookie, undefined); assert.equal(sent.authorization, undefined); assert.equal(sent.accept, 'video/mp4');
+  assert.equal(sent.referer, undefined); // 1.10.8: nothing about an https page goes to http, as in browsers
   assert.equal(net.keepsSecrets('https://a.example/x', 'http://a.example/y'), false); // net.open asks the same question
   assert.equal(net.keepsSecrets('http://a.example/x', 'https://a.example/y'), true); // a step up is safe
   assert.equal(net.keepsSecrets('https://a.example/x', 'https://a.example/y'), true);

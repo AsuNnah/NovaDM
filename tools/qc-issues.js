@@ -11,6 +11,7 @@ const { execFileSync } = require('child_process');
 const { findings: privateHits } = require('./check-private');
 
 const MAX = 20;
+const CAUGHT = 80; // % of the small breaks a file's tests must catch: below it the file is listed as weakly tested (the owner's decision of 2026-12-23)
 const ROWS = 150; // GitHub takes 65,536 characters in an issue
 const ROOM = 40000; // for the rows of an issue that lists many files
 const BY_KIND = new Set(['lint', 'unused', 'duplicate', 'slop', 'coverage', 'mutation']);
@@ -52,7 +53,7 @@ const FIX = {
   wording: 'Rewrite the sentence in plain words: what happened, and what the user can do.',
   coverage: 'Add a unit test in `test/` that runs these lines and checks their result. Code that only runs inside Electron '
     + 'needs a small seam (pass the Electron object in) or an in-app self-test in `tools/selftest-*.js`.',
-  mutation: 'Each line names a small change to the code that every test still passes. Add or sharpen a test so it fails '
+  mutation: `Listed are the files whose tests catch less than ${CAUGHT} % of such breaks; above that a file is good enough. Each line names a small change to the code that every test still passes. Add or sharpen a test so it fails `
     + 'for that change (an assert on the exact value, the edge case or the error), or delete the code if it does nothing.',
 };
 // What each group of checks runs: its label and how to rerun it locally.
@@ -183,6 +184,13 @@ function complete(done, expected) {
   return [...new Set(expected.map(fileOf))].filter((f) => !missing.has(f));
 }
 
+/** Files whose tests catch less than CAUGHT % of the small breaks, all pieces of a file ({ file: [caught, all] }) added up. */
+function weak(scores) {
+  const sum = new Map();
+  for (const s of scores) for (const [f, [caught, all]] of Object.entries(s)) { const t = sum.get(f) || [0, 0]; sum.set(f, [t[0] + caught, t[1] + all]); }
+  return [...sum].filter(([, [caught, all]]) => caught * 100 < CAUGHT * all).map(([f]) => f);
+}
+
 /** Reads one findings file, or with --merge every findings.json under a folder (one per weekly mutation job). */
 function load(argv) {
   if (argv[2] !== '--merge') return JSON.parse(fs.readFileSync(argv[2], 'utf8'));
@@ -197,8 +205,9 @@ function load(argv) {
   const expected = require('./qc').shards();
   const files = complete(parts.flatMap((p) => p.files), expected);
   const missing = [...new Set(expected.map((x) => x.replace(/:\d+-\d+$/, '')))].filter((f) => !files.includes(f));
+  const low = weak(parts.map((p) => p.scores || {}));
   // A file with a missing piece is named, not listed: its list would be short.
-  return { ...parts[0], files, missing, findings: parts.flatMap((p) => p.findings).filter((f) => files.includes(f.file)) };
+  return { ...parts[0], files, missing, findings: parts.flatMap((p) => p.findings).filter((f) => files.includes(f.file) && low.includes(f.file)) };
 }
 
 function main() {
@@ -248,4 +257,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { issuesFor, plan, keyOf, complete, closable };
+module.exports = { issuesFor, plan, keyOf, complete, closable, weak };

@@ -1,8 +1,8 @@
 'use strict';
 // NovaDM's download engine against servers, disks and moments that go wrong. Each case may end in two ways only: the
 // exact file, or a clear error. A wrong or short file marked as finished is the worst a download manager can do.
-// Report only.
-//   node tools/qc-downloads.js [--group content,sizes,versions,compression,disk,kills,limits] [--out findings.json]
+// With --strict (pull requests) one wrong case fails the run; at night it is filed as an issue.
+//   node tools/qc-downloads.js [--strict] [--group content,connection,sizes,versions,compression,disk,kills,limits] [--out findings.json]
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -108,6 +108,17 @@ const GROUPS = {
     'a sign-in page for one part': must(simple(later(2, (req, res, n) => (n === 3 ? page()(req, res) : false)))),
     'a sign-in page labelled as a part': must(simple(later(1, (req, res, n) => { if (n !== 3) return false; const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range); res.writeHead(206, { 'content-type': 'text/html', 'content-range': `bytes ${m[1]}-${Number(m[1]) + PAGE.length - 1}/${PAGE.length}`, 'content-length': PAGE.length }); res.end(PAGE); return true; }))),
   },
+  connection: {
+    // Not the first one: after that NovaDM goes on through Chromium's network, which is not here.
+    'three connections reset at their start': must(simple((req, res, n) => { if (n < 2 || n > 4) return false; res.socket.resetAndDestroy(); return true; })),
+    'reset at once, every time': simple((req, res) => { res.socket.resetAndDestroy(); return true; }),
+    'a part that only trickles in': must(simple((req, res, n) => {
+      if (n !== 3) return false;
+      const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || 'bytes=0-'); let at = Number(m[1]); const end = Number(m[2] || FILE.length - 1);
+      res.writeHead(206, { 'content-type': 'application/zip', 'content-range': `bytes ${at}-${end}/${FILE.length}`, 'content-length': end - at + 1, etag: '"one"' });
+      const t = setInterval(() => { if (res.destroyed || at > end) { clearInterval(t); return res.end(); } res.write(FILE.subarray(at, Math.min(at + 16384, end + 1))); at += 16384; }, 100); return true;
+    })),
+  },
   sizes: {
     'no size, sent whole': must(simple((req, res) => { res.writeHead(200, { 'content-type': 'application/zip' }); res.end(FILE); return true; })),
     'no size, cut in the middle': simple((req, res) => { res.writeHead(200, { 'content-type': 'application/zip' }); res.write(FILE.subarray(0, 2 * MB), () => setTimeout(() => res.destroy(), 50)); return true; }),
@@ -132,6 +143,13 @@ const GROUPS = {
       const s = await serve(); const inside = path.join(dir, 'gone');
       try { const dl = engine(s.url, path.join(inside, 'file.zip')); const r = finish(dl); for (let i = 0; i < 400 && dl.received < MB; i++) await sleep(5); try { fs.rmSync(inside, { recursive: true, force: true }); } catch {} return judge(await r); } finally { s.end(); } // Windows refuses to remove it: then the download just finishes
     },
+    'the disk is full after 1 MB, then has room again': must(async (dir, sure) => {
+      const s = await serve(); const save = path.join(dir, 'file.zip'); const { write } = fs; let left = MB;
+      fs.write = (fd, buf, off, len, pos, cb) => { left -= len; if (left < 0) return setImmediate(cb, Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }), 0); return write(fd, buf, off, len, pos, cb); };
+      let full;
+      try { full = await finish(engine(s.url, save)); } finally { fs.write = write; }
+      try { return full.state !== 'error' || !full.error ? `a full disk ended as "${full.state}"` : fs.existsSync(save) ? 'a half file has the final name' : judge(await finish(engine(s.url, save)), [FILE], sure); } finally { s.end(); }
+    }),
     'the folder can not be written': async (dir) => {
       const s = await serve(); const file = path.join(dir, 'a-file'); fs.writeFileSync(file, 'x'); // a file where the folder should be
       try { return judge(await finish(engine(s.url, path.join(file, 'sub', 'file.zip')))); } finally { s.end(); }
@@ -183,7 +201,7 @@ const GROUPS = {
 };
 
 async function main() {
-  const { arg, git, annotation } = require('./qc');
+  const { arg, git, annotation, strict } = require('./qc');
   const groups = arg('--group', Object.keys(GROUPS).join(',')).split(',');
   const findings = []; const rows = [];
   for (const g of groups) {
@@ -201,7 +219,8 @@ async function main() {
   for (const f of findings) console.log(annotation(f));
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Downloads when things go wrong\n\n| Group | Case | Result | Time |\n|---|---|---|---|\n${rows.join('\n')}\n\n`);
   if (arg('--out')) fs.writeFileSync(arg('--out'), JSON.stringify({ commit: git('rev-parse', 'HEAD').trim(), group: 'downloads', checks: groups.map((g) => `downloads-${g}`), findings }));
-  process.exit(0); // a stuck engine may leave a timer behind
+  strict(findings, () => true);
+  process.exit(); // a stuck engine may leave a timer behind
 }
 
 if (process.argv[2] === '--child') engine(process.argv[3], process.argv[4]).start();

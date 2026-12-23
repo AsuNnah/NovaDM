@@ -1,5 +1,6 @@
 'use strict';
-// Quality checks for GitHub workflows. Report only: always exits 0 unless a check itself can't run.
+// Quality checks for GitHub workflows. Exits 0 with findings (they are reported), 1 when the check itself can't run, and with
+// --strict (pull requests) also 1 for the findings that must not be merged: see blocks().
 // With --base (a pull request): only findings on lines the change adds, as warnings on the PR.
 // Without: every finding, for tools/qc-issues.js to file as issues. Commands: see USAGE below.
 const fs = require('fs');
@@ -26,6 +27,17 @@ async function lint(files) {
     return finding(slop ? 'slop' : 'lint', slop ? m.ruleId.slice(5) : m.ruleId || 'parse-error',
       path.relative(root, r.filePath).split(path.sep).join('/'), m.line, m.message); // git's names use /
   }));
+}
+
+/** Findings a pull request may not be merged with. The rest (copied code, an open to-do, a changed picture) stays a warning. */
+const blocks = (f) => f.check === 'lint' || f.check === 'repeat' || f.check === 'accessibility'
+  || ['slop/placeholder', 'unused/files', 'unused/file', 'unused/unresolved', 'unused/unlisted', 'failfirst/no-test', 'failfirst/no-proof', 'coverage/too-little', 'screens/broken'].includes(`${f.check}/${f.rule}`);
+/** With --strict: exit code 1 when one of the findings blocks (exitCode, so that everything is still printed). */
+function strict(findings, bad = blocks) {
+  const stop = process.argv.includes('--strict') ? findings.filter(bad) : [];
+  if (!stop.length) return;
+  console.log(`::error::Not to be merged like this: ${stop.length} finding(s), ${data([...new Set(stop.map((f) => `${f.check}/${f.rule}`))].join(', '))}`);
+  process.exitCode = 1;
 }
 
 /** An export used as a member (`const net = require('./net'); net.probe(…)`), which Knip doesn't count for CommonJS. */
@@ -149,6 +161,15 @@ const ranges = (nums) => nums.sort((a, b) => a - b).reduce((r, n) => {
 const isCode = (line) => line === undefined || !/^\s*($|\/\/|\/\*|\*)/.test(line); // Node's lcov lists comments and blank lines too
 const readSrc = (file) => { try { return fs.readFileSync(path.join(root, file), 'utf8'); } catch { return null; } }; // null: a made-up file in the tests
 
+/** Adds the lines the in-app self-tests ran ({ file: [lines] }, run-selftests.js --coverage) to what the unit tests ran. */
+function withInApp(cov, inApp, text = readSrc) {
+  for (const [file, ran] of Object.entries(inApp)) {
+    if (!cov.has(file)) cov.set(file, new Map((text(file) ?? '').split('\n').map((_l, i) => [i + 1, 0])));
+    for (const n of ran) cov.get(file).set(n, 1);
+  }
+  return cov;
+}
+
 /** Coverage findings. With `changed`, only changed lines, plus how many of them unit tests run. */
 function coverageFindings(cov, files, changed, text = readSrc) {
   const out = [];
@@ -164,7 +185,7 @@ function coverageFindings(cov, files, changed, text = readSrc) {
     if (!lines) {
       if (want) unmeasured += [...want].filter((n) => isCode(src[n - 1])).length;
       out.push(finding('coverage', 'not-loaded', file, want ? Math.min(...want) : 1,
-        'No unit test loads this file: it is tested only inside the app, if at all.'));
+        'No test that was counted loads this file.'));
       continue;
     }
     const counted = [...lines].filter(([n]) => (!want || want.has(n)) && isCode(src[n - 1]));
@@ -175,7 +196,7 @@ function coverageFindings(cov, files, changed, text = readSrc) {
       for (const [a, b] of ranges(missed)) out.push(finding('coverage', 'untested', file, a, `Line${a === b ? ` ${a} is` : `s ${a}-${b} are`} run by no unit test.`, { end: b }));
     } else if (counted.length && missed.length / counted.length > 0.5) {
       const pct = Math.round(100 * (1 - missed.length / counted.length));
-      out.push(finding('coverage', 'low', file, missed[0], `Unit tests run ${pct} % of this file's lines; untested: ${ranges(missed).map(([a, b]) => (a === b ? a : `${a}-${b}`)).join(', ')}.`));
+      out.push(finding('coverage', 'low', file, missed[0], `The tests run ${pct} % of this file's lines; untested: ${ranges(missed).map(([a, b]) => (a === b ? a : `${a}-${b}`)).join(', ')}.`));
     }
   }
   return { findings: out, hit, all, unmeasured };
@@ -196,13 +217,13 @@ function failedTests(tap) {
 
 function runTest(file, cwd) {
   const r = spawnSync(process.execPath, ['--test', '--test-timeout=120000', '--test-force-exit', '--test-reporter=tap', file], { cwd, encoding: 'utf8', maxBuffer: 1 << 28, env: testEnv() });
-  return { ok: r.status === 0, ran: /^# tests [1-9]/m.test(r.stdout), log: (r.stderr || r.stdout).slice(0, 500), failed: failedTests(r.stdout) };
+  return { ok: r.status === 0, ran: /^# tests [1-9]/m.test(r.stdout),
+    empty: r.status === 0 && (r.stdout.match(/^# Subtest: .*/gm) || []).every((l) => l.endsWith(path.basename(file))) /* Node counts a file without tests as one test */, proof: /^\s*code: '?ERR_ASSERTION/m.test(r.stdout), log: (r.stderr || r.stdout).slice(0, 500), failed: failedTests(r.stdout) };
 }
 
 function failFirst(base) {
-  const tests = changedTests(base);
+  const tests = changedTests(base); const inApp = changedTests(base, /^tools\/selftest-.*\.js$/);
   if (!tests.length) {
-    const inApp = changedTests(base, /^tools\/selftest-.*\.js$/);
     return inApp.length ? { findings: [], text: `Only in-app self-tests changed (${inApp.join(', ')}): they are not run on the old code here.` }
       : { findings: [finding('failfirst', 'no-test', 'package.json', 1, 'This fix adds or changes no test: add one that fails without the fix.')], text: 'No new or changed test.' };
   }
@@ -213,13 +234,15 @@ function failFirst(base) {
     fs.symlinkSync(path.join(root, 'node_modules'), path.join(old, 'node_modules'), 'junction');
     // The change's whole test folder, so helpers and fixtures it added come along; the app code stays old.
     fs.cpSync(path.join(root, 'test'), path.join(old, 'test'), { recursive: true });
-    const weak = [];
+    const weak = []; let proof = false; // a check that failed; a file that isn't there on the old code proves nothing
     for (const t of tests) {
       const r = runTest(t, old);
+      proof ||= r.proof;
       if (!r.ran) throw new Error(`no test ran in ${t} on the old code: ${r.log}`);
       if (r.ok) weak.push(t);
     }
-    return { findings: weak.map((t) => finding('failfirst', 'passes-on-old-code', t, 1, 'This test also passes on the code before the fix, so it doesn\'t prove the fix. Fine if it covers something else; otherwise make it check what was broken.')),
+    return { findings: [...weak.map((t) => finding('failfirst', 'passes-on-old-code', t, 1, 'This test also passes on the code before the fix, so it doesn\'t prove the fix. Fine if it covers something else; otherwise make it check what was broken.')),
+      ...(proof || inApp.length ? [] /* the proof may be the in-app test, which isn't run here */ : [finding('failfirst', 'no-proof', tests[0], 1, 'No changed test fails on the code before the fix because of something it checks (an assertion). A missing file or function alone proves nothing.')])],
       text: tests.map((t) => `- \`${t}\`: ${weak.includes(t) ? 'also passes' : 'fails, as it should,'} on the code before the change`).join('\n') };
   } finally {
     git('worktree', 'remove', '--force', old);
@@ -229,17 +252,22 @@ function failFirst(base) {
 
 // ---- repeat: a test that passes only sometimes is found before the merge, not on a busy runner weeks later ----
 
-function repeat(base, runs = 10) {
+// Ten good runs still leave a test that fails one time in four unseen; sixty leave one in twenty. So a test runs up to sixty times.
+function repeat(base, quick = 60) {
   const tests = changedTests(base);
-  const failed = new Map();
-  for (let i = 0; i < runs && tests.length; i++) {
-    for (const t of tests) {
-      const r = runTest(t, root);
+  const failed = new Map(); const empty = []; const times = new Map();
+  for (const t of tests) {
+    let runs = 0; const t0 = Date.now();
+    while (runs < Math.min(10, quick) || (runs < quick && Date.now() - t0 < 30000)) { // a slow one ten times
+      const r = runTest(t, root); runs++;
+      if (r.empty) { empty.push(t); break; }
       if (!r.ok) failed.set(t, [...(failed.get(t) || []), r.failed.join('; ') || r.log]);
     }
+    times.set(t, runs);
   }
-  return { findings: [...failed].map(([t, n]) => finding('repeat', 'unstable', t, 1, `Failed ${n.length} of ${runs} runs in a row on the same code. ${[...new Set(n)].join(' | ')}`)),
-    text: tests.length ? `${tests.length} new or changed test file(s), ${runs} runs each.` : 'No new or changed test.' };
+  return { findings: [...empty.map((t) => finding('repeat', 'empty', t, 1, 'This test file runs no test.')),
+    ...[...failed].map(([t, n]) => finding('repeat', 'unstable', t, 1, `Failed ${n.length} of ${times.get(t)} runs in a row on the same code. ${[...new Set(n)].join(' | ')}`))],
+    text: tests.length ? `${tests.length} new or changed test file(s): ${[...times].map(([t, n]) => `\`${t}\` ${n}×`).join(', ')}.` : 'No new or changed test.' };
 }
 
 // ---- mutation: small breaks in the code that every test still passes (Stryker) ----
@@ -269,31 +297,35 @@ function mutation(mutate) {
   const result = path.join(dir, 'mutation.json');
   const config = path.join(dir, 'stryker.json');
   const own = JSON.parse(fs.readFileSync(path.join(root, 'stryker.config.json'), 'utf8'));
-  const skip = ['check-private', ...readsSource(mutate)];
+  const temp = path.join(dir, 't'); fs.mkdirSync(temp); // the tests run thousands of times and leave folders: 79 GB on 2026-12-23; gone with dir
+  const skip = ['check-*', 'qc', 'qc-*', ...readsSource(mutate)]; // tests of these tools say nothing about the app
   fs.writeFileSync(config, JSON.stringify({ ...own, tap: { ...own.tap, testFiles: [`test/!(${skip.join('|')}).test.js`] },
     mutate, jsonReporter: { fileName: result }, tempDirName: path.join(dir, 'sandbox') }));
   let r;
   // A test that depends on timing can fail once in the first run on a busy machine, which ends Stryker.
   for (let i = 0; i < 3 && !fs.existsSync(result); i++) {
     r = spawnSync(process.execPath, [path.join(root, 'node_modules', '@stryker-mutator', 'core', 'bin', 'stryker.js'), 'run', config],
-      { cwd: root, stdio: 'inherit' });
+      { cwd: root, stdio: 'inherit', env: { ...process.env, TMPDIR: temp, TEMP: temp, TMP: temp } });
   }
   if (!fs.existsSync(result)) throw new Error(`stryker did not finish (exit ${r.status})`);
   const out = [];
   let killed = 0;
   let total = 0;
+  const scores = {}; // file: [caught, all]: the weekly run adds up the pieces of a file
   for (const [file, f] of Object.entries(JSON.parse(fs.readFileSync(result, 'utf8')).files)) {
+    const name = path.relative(root, path.resolve(root, file)).split(path.sep).join('/');
+    const score = scores[name] = [0, 0];
     for (const m of f.mutants) {
       if (['Ignored', 'CompileError', 'RuntimeError'].includes(m.status)) continue;
-      total++;
-      if (['Killed', 'Timeout'].includes(m.status)) { killed++; continue; }
+      total++; score[1]++;
+      if (['Killed', 'Timeout'].includes(m.status)) { killed++; score[0]++; continue; }
       const what = m.replacement !== undefined ? `\`${String(m.replacement).split('\n')[0].slice(0, 80)}\`` : 'a change';
-      out.push(finding('mutation', m.status === 'NoCoverage' ? 'no-test' : 'survived', path.relative(root, path.resolve(root, file)).split(path.sep).join('/'),
+      out.push(finding('mutation', m.status === 'NoCoverage' ? 'no-test' : 'survived', name,
         m.location.start.line, `${m.mutatorName}: replacing this with ${what} breaks nothing any test checks.`, { end: m.location.end.line }));
     }
   }
   fs.rmSync(dir, { recursive: true, force: true });
-  return { findings: out, killed, total };
+  return { findings: out, killed, total, scores };
 }
 
 // ---- ui: every screen in both themes, drawn from the base branch and from the change on the same machine ----
@@ -407,12 +439,13 @@ function report(shown, title, extra, out, meta = {}) {
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + '\n');
   else console.log(text);
   if (out) fs.writeFileSync(out, JSON.stringify({ commit: git('rev-parse', 'HEAD').trim(), ...meta, findings: shown }, null, 1));
+  strict(shown);
 }
 
 const USAGE = `usage: node tools/qc.js code [--base <ref>] [--out file]
-       node tools/qc.js tests [--base <ref>] [--out file]      coverage of src/main by the unit tests
+       node tools/qc.js tests [--base <ref>] [--in-app file] [--out file]   coverage of src/main by the unit tests, and by the app's (run-selftests.js --coverage)
        node tools/qc.js failfirst --base <ref>                 a fix's new tests fail on the old code
-       node tools/qc.js repeat --base <ref>                    new and changed tests pass ten times in a row
+       node tools/qc.js repeat --base <ref>                    new and changed tests pass 10 times in a row, quick ones 60 times
        node tools/qc.js mutation (--base <ref> | --files <file[:from-to],...>) [--out file]
        node tools/qc.js ui [--base <ref>] [--out file] [--pictures folder]   screens, accessibility, wording
        node tools/qc.js shards                                 the weekly mutation jobs, as JSON`;
@@ -431,18 +464,19 @@ async function main() {
       out, { group: 'code', checks: ['lint', 'unused', 'duplicate', 'slop'] });
   } else if (cmd === 'tests') {
     const files = git('ls-files', '--', 'src/main/*.js', 'src/main/**/*.js').split('\n').filter(Boolean);
-    const r = coverageFindings(coverage(), files, changed);
+    const inApp = arg('--in-app');
+    const r = coverageFindings(withInApp(coverage(), inApp ? JSON.parse(fs.readFileSync(inApp, 'utf8')) : {}), files, changed);
     const total = r.all + r.unmeasured;
     const pct = total ? Math.round((100 * r.hit) / total) : 100;
-    const line = base ? (total ? `Changed lines run by unit tests: ${r.hit} of ${total} (${pct} %; the aim is 80 %).${r.unmeasured ? ` ${r.unmeasured} of them are in files no unit test loads.` : ''}` : 'No changed line of src/main to measure.') : `Unit tests run ${pct} % of the lines of the files they load.`;
-    if (base && pct < 80) console.log(`::warning title=QC coverage::${line}`);
+    const line = base ? (total ? `Changed lines run by ${inApp ? 'the unit tests or in the app' : 'unit tests'}: ${r.hit} of ${total} (${pct} %; the aim is 80 %).${r.unmeasured ? ` ${r.unmeasured} of them are in files no test loads.` : ''}` : 'No changed line of src/main to measure.') : `${inApp ? 'Unit and in-app' : 'Unit'} tests run ${pct} % of the lines of the files they load.`;
+    if (base && pct < 80) r.findings.push(finding('coverage', total < 10 ? 'little' : 'too-little', 'src/main', 1, line)); // a few lines: one missed is already 20 %
     report(r.findings, base ? 'Coverage of the lines this change adds' : 'Coverage of src/main', line, out, { group: 'tests', checks: ['coverage'] });
   } else if (cmd === 'failfirst' && base) {
     const r = failFirst(base);
     report(r.findings, 'A fix\'s tests on the code before the fix', r.text);
   } else if (cmd === 'repeat' && base) {
     const r = repeat(base);
-    report(r.findings, 'New and changed tests, run ten times', r.text);
+    report(r.findings, 'New and changed tests, run again and again', r.text);
   } else if (cmd === 'ui') {
     const r = ui(base, path.resolve(arg('--pictures') || path.join(os.tmpdir(), 'novadm-screens')));
     const words = wordingNow().filter((f) => !base || touches(f, changed));
@@ -458,7 +492,7 @@ async function main() {
     }
     const r = mutation(mutate);
     report(r.findings, base ? 'Mutation testing of the changed lines' : `Mutation testing of ${mutate.join(', ')}`,
-      r.total ? `Tests caught ${r.killed} of ${r.total} small breaks (${Math.round((100 * r.killed) / r.total)} %).` : 'Nothing here to break: no mutation was possible in these lines.', out, { group: 'tests', checks: ['mutation'], files: mutate });
+      r.total ? `Tests caught ${r.killed} of ${r.total} small breaks (${Math.round((100 * r.killed) / r.total)} %).` : 'Nothing here to break: no mutation was possible in these lines.', out, { group: 'tests', checks: ['mutation'], scores: r.scores, files: mutate });
   } else {
     console.error(USAGE);
     process.exit(2);
@@ -467,4 +501,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e.message); process.exit(1); });
 
-module.exports = { git, arg, changedLines, touches, annotation, parseLcov, coverageFindings, ranges, failFirst, shards, readsSource, usedAsMember, failedTests, uiFindings, wording };
+module.exports = { blocks, strict, git, arg, changedLines, touches, annotation, parseLcov, withInApp, coverageFindings, ranges, failFirst, repeat, shards, readsSource, usedAsMember, failedTests, uiFindings, wording };

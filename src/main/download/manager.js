@@ -925,7 +925,7 @@ class DownloadManager extends EventEmitter {
       errorCode: r.errorCode || null, verify: r.verify || '', native: !!r.native, incognito: !!r.incognito,
       queue: r.queue || 'main', scan: r.scan || '', optimizing: this.optimizing.has(r.id),
       live: !!r.live, recording: !!r.recording && r.state === 'downloading', recordedSeconds: r.recordedSeconds || 0,
-      from: r.from || '', joining: !!r.joining, extract: r.extract || '', extractedTo: r.extractedTo || '',
+      from: r.from || '', joining: !!r.joining, extract: r.extract || '', extractedTo: r.extractedTo || '', extractError: r.extractError || '',
       phase: r.phase || '', seeding: !!r.seeding, uploadSpeed: r.uploadSpeed || 0, ratio: r.ratio || 0, seeders: r.seeders || 0,
     };
   }

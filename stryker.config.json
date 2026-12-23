@@ -4,10 +4,11 @@
   "plugins": ["@stryker-mutator/tap-runner"],
   "tap": {
     "testFiles": ["test/!(check-private).test.js"],
-    "nodeArgs": ["--test-reporter=tap"]
+    "nodeArgs": ["-r", "./tools/test-temp.js", "--test-reporter=tap", "--max-old-space-size=1024"]
   },
   "coverageAnalysis": "perTest",
   "reporters": ["json", "progress"],
   "concurrency": 4,
-  "ignorePatterns": ["dist", "docs", "groundwork", "graphify-out", "outputs", "inputs", "screenshots", ".groundwork", ".claude"]
+  "ignorePatterns": ["dist", "docs", "groundwork", "graphify-out", "outputs", "inputs", "screenshots", ".groundwork", ".claude"],
+  "dryRunTimeoutMinutes": 20
 }

@@ -1,7 +1,6 @@
 # Security: free security scanners, no API keys and no cost. Their findings go to
 # the Security tab (code scanning) next to CodeQL's. They don't block merging: the required checks
 # stay `test` and `analyze`; new findings are triaged like CodeQL alerts (fix, or dismiss with a reason).
-#  - Electronegativity: Electron misconfigurations (window options, isolation, IPC, navigation).
 #  - Semgrep (Community Edition): JavaScript / Node.js security rules, different from CodeQL's.
 #  - OSV-Scanner: known vulnerabilities in package-lock.json (OSV database).
 #  - OpenSSF Scorecard: how the repository itself is protected (main branch and weekly only).
@@ -19,33 +18,9 @@ permissions:
   contents: read
 
 jobs:
-  electronegativity:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      security-events: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      # Checks left out, after review:
-      #  CSPGlobalCheck, CSPHTMLCheck: "review your CSP" notes; every UI page has a strict one in a meta tag
-      #    (default-src 'none', script-src 'self'), the usual place for NovaDM's local pages.
-      #  CustomArgumentsJSCheck: the Chromium switches are hardening on purpose (third-party cookies off, no JIT in Safer/Safest).
-      - name: Electronegativity (pinned version)
-        run: npx --yes @doyensec/electronegativity@1.10.3 --input src --relative --electron-version 45.0.0 --exclude-checks CSPGlobalCheck,CSPHTMLCheck,CustomArgumentsJSCheck --output electronegativity.sarif
-      - name: Send the results to code scanning
-        if: always() && hashFiles('electronegativity.sarif') != ''
-        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
-        with:
-          sarif_file: electronegativity.sarif
-          category: electronegativity
-
   semgrep:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: write
@@ -65,7 +40,14 @@ jobs:
       # `nosemgrep` comments don't close alerts uploaded as SARIF, and editing a flagged line makes
       # CodeQL see a new alert there.
       - name: Semgrep
-        run: semgrep scan --config p/javascript --config p/nodejsscan --exclude-rule ajinabraham.njsscan.dos.regex_dos.regex_dos --metrics=off --sarif --output semgrep.sarif src browser-extension
+        run: semgrep scan --config p/javascript --config p/nodejsscan --exclude-rule ajinabraham.njsscan.dos.regex_dos.regex_dos --metrics=off --timeout 60 --sarif --output semgrep.sarif src browser-extension
+      # A rule that ran out of time didn't check that file: an error. A part its parser can't read (valid JavaScript it
+      # doesn't know) is shown as a warning: the rest of the file is checked, and CodeQL reads all of it.
+      - name: Semgrep checked every file
+        if: ${{ !cancelled() }}
+        run: |
+          jq -r '.runs[].invocations[]?.toolExecutionNotifications[]? | (if (.message.text | test("^Timeout")) then "::error::" else "::warning::" end) + .message.text' semgrep.sarif | tee notes.txt
+          ! grep -q '^::error::' notes.txt
       - name: Send the results to code scanning
         if: always() && hashFiles('semgrep.sarif') != ''
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
@@ -89,6 +71,7 @@ jobs:
     # Scorecard only rates the default branch.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: write

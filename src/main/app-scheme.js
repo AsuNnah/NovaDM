@@ -9,9 +9,13 @@ const ORIGIN = 'app://ui';
 const UI_DIR = path.join(__dirname, '..', 'ui');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.woff2': 'font/woff2' };
 
+// What an ad script is replaced with (adblock.js). A page's own security policy must not stop it: bypassCSP.
+const STANDIN = 'standin';
+
 // Before app 'ready' (Electron's rule for privileged schemes).
 function registerPrivileged(protocol) {
-  protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+  protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } },
+    { scheme: STANDIN, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, bypassCSP: true } }]);
 }
 
 /** app://ui/<page>.html with an optional query object. */
@@ -47,4 +51,4 @@ async function serve(req, root = UI_DIR) {
 /** app://ui/X.html from NovaDM's top frame only. */
 function isUiUrl(url) { return /^app:\/\/ui\/[\w.-]+\.html(?:[?#]|$)/i.test(url || ''); }
 
-module.exports = { SCHEME, registerPrivileged, uiUrl, fileFor, serve, isUiUrl };
+module.exports = { SCHEME, STANDIN, registerPrivileged, uiUrl, fileFor, serve, isUiUrl };

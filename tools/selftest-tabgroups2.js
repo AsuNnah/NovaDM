@@ -5,7 +5,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const http = require('http');
+const { namedTabs } = require('./in-app');
 
 const OUT = path.join(os.tmpdir(), 'novadm-selftest-tabgroups2.json');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -17,13 +17,7 @@ module.exports = async ({ app, browser, chromeView }) => {
   const t = (id) => browser.tabs.get(id);
   const order = () => browser.groups.normal.order.map((id) => t(id).title + (t(id).groupId ? '*' : '')).join(' ');
   try {
-    const server = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(`<title>${req.url.slice(1)}</title><body>${req.url}</body>`); });
-    await new Promise((r) => server.listen(0, '127.0.0.1', r));
-    const base = `http://127.0.0.1:${server.address().port}/`;
-    const first = browser.activeId;
-    const [A, B, C, D, E] = ['A', 'B', 'C', 'D', 'E'].map((n) => browser.createTab({ url: base + n }));
-    browser.closeTab(first);
-    await until(() => [A, B, C, D, E].every((id) => t(id).title.length === 1));
+    const { server, ids: [A, B, C] } = await namedTabs(browser, ['A', 'B', 'C', 'D', 'E'], until);
     // Keys go to the page, as when the user types (NovaDM catches them before the page does).
     const press = async (keyCode, modifiers = ['control', 'shift']) => {
       const wc = t(browser.activeId).wc;

@@ -5,10 +5,10 @@
 // gives the newest stable LGPL "shared" build and its SHA-256; the download is verified before it
 // is unpacked (with libarchive: Windows' tar.exe, Linux's bsdtar). Or the user picks an FFmpeg they already have.
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { keepPrevious, tarPath, exeName } = require('./util');
+const { Addon } = require('./addon');
 const { execFile, spawn } = require('child_process');
 
 const RELEASE = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/';
@@ -37,29 +37,12 @@ function parseTime(line) {
   return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : null;
 }
 
-class FFmpeg {
-  /** ctx: { settings, userDataDir, download(url, savePath, onProgress) => Promise, fetchText(url) => Promise<string>, run (tests) } */
+class FFmpeg extends Addon {
+  /** ctx: see Addon. */
   constructor(ctx) {
-    this.settings = ctx.settings;
-    this.dir = path.join(ctx.userDataDir, 'tools', 'ffmpeg');
-    this.download = ctx.download;
-    this.fetchText = ctx.fetchText;
-    this.runner = ctx.run || null;
+    super(ctx, { folder: 'ffmpeg', program: 'ffmpeg', setting: 'ffmpegPath', bin: 'bin' });
     this.versionCache = null;
-    this.installing = null;
   }
-
-  exe() {
-    const custom = this.settings.get('ffmpegPath');
-    if (custom && fs.existsSync(custom)) return custom;
-    const own = path.join(this.dir, 'bin', exeName('ffmpeg'));
-    return fs.existsSync(own) ? own : '';
-  }
-
-  /** The version of NovaDM's own copy ('' when the user's own copy is in use: its version says nothing about ours). */
-  async ownVersion() { const st = await this.status(); return st.custom ? '' : st.version || ''; }
-
-  available() { return !!(this.runner || this.exe()); }
 
   async status() {
     const exe = this.exe();
@@ -78,7 +61,7 @@ class FFmpeg {
       });
       this.versionCache = { exe, version };
     }
-    return { installed: !!this.versionCache.version, path: exe, version: this.versionCache.version, custom: exe !== path.join(this.dir, 'bin', exeName('ffmpeg')), installing: !!this.installing };
+    return { installed: !!this.versionCache.version, path: exe, version: this.versionCache.version, custom: exe !== this.program, installing: !!this.installing };
   }
 
   /**
@@ -86,42 +69,34 @@ class FFmpeg {
    * newest: the newest stable build even when its major version is newer than TESTED_MAJOR.
    */
   install(onProgress = () => {}, { newest = false } = {}) {
-    if (this.installing) return this.installing;
-    this.installing = (async () => {
+    return this.installOnce(async (tmp) => {
       onProgress({ phase: 'checking' });
       const build = pickBuild(await this.fetchText(SUMS_URL), newest ? Infinity : TESTED_MAJOR);
       if (!build) throw new Error('Could not find an FFmpeg build for this system in the official list');
-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-ffmpeg-'));
-      try {
-        const zip = path.join(tmp, build.name);
-        await this.download(RELEASE + build.name, zip, (p) => onProgress({ phase: 'downloading', ...p }));
-        onProgress({ phase: 'verifying' });
-        const sha = await new Promise((resolve, reject) => {
-          const h = crypto.createHash('sha256');
-          fs.createReadStream(zip).on('data', (d) => h.update(d)).on('error', reject).on('end', () => resolve(h.digest('hex')));
-        });
-        if (sha !== build.sha256) throw new Error('The download did not match its published checksum; nothing was installed');
-        onProgress({ phase: 'unpacking' });
-        const out = path.join(tmp, 'x');
-        fs.mkdirSync(out);
-        const tar = tarPath();
-        await new Promise((resolve, reject) => execFile(tar, ['-xf', zip, '-C', out], { windowsHide: true, timeout: 300000 }, (err) => (err ? reject(new Error('Could not unpack FFmpeg: ' + err.message)) : resolve())));
-        const top = fs.readdirSync(out).map((d) => path.join(out, d)).find((d) => fs.existsSync(path.join(d, 'bin', exeName('ffmpeg'))));
-        if (!top) throw new Error('FFmpeg was not in the download');
-        keepPrevious(this.dir, await this.ownVersion()); // TD-012: the replaced copy stays for "Go back"
-        fs.mkdirSync(path.dirname(this.dir), { recursive: true });
-        fs.cpSync(path.join(top, 'bin'), path.join(this.dir, 'bin'), { recursive: true });
-        // Linux shared builds keep their libraries in lib/ (found through the program's $ORIGIN/../lib).
-        if (process.platform !== 'win32' && fs.existsSync(path.join(top, 'lib'))) fs.cpSync(path.join(top, 'lib'), path.join(this.dir, 'lib'), { recursive: true, verbatimSymlinks: true });
-        for (const f of ['LICENSE.txt']) { try { fs.copyFileSync(path.join(top, f), path.join(this.dir, f)); } catch {} }
-        this.versionCache = null;
-        onProgress({ phase: 'done' });
-        return this.status();
-      } finally {
-        fs.rmSync(tmp, { recursive: true, force: true });
-      }
-    })().finally(() => { this.installing = null; });
-    return this.installing;
+      const zip = path.join(tmp, build.name);
+      await this.download(RELEASE + build.name, zip, (p) => onProgress({ phase: 'downloading', ...p }));
+      onProgress({ phase: 'verifying' });
+      const sha = await new Promise((resolve, reject) => {
+        const h = crypto.createHash('sha256');
+        fs.createReadStream(zip).on('data', (d) => h.update(d)).on('error', reject).on('end', () => resolve(h.digest('hex')));
+      });
+      if (sha !== build.sha256) throw new Error('The download did not match its published checksum; nothing was installed');
+      onProgress({ phase: 'unpacking' });
+      const out = path.join(tmp, 'x');
+      fs.mkdirSync(out);
+      const tar = tarPath();
+      await new Promise((resolve, reject) => execFile(tar, ['-xf', zip, '-C', out], { windowsHide: true, timeout: 300000 }, (err) => (err ? reject(new Error('Could not unpack FFmpeg: ' + err.message)) : resolve())));
+      const top = fs.readdirSync(out).map((d) => path.join(out, d)).find((d) => fs.existsSync(path.join(d, 'bin', exeName('ffmpeg'))));
+      if (!top) throw new Error('FFmpeg was not in the download');
+      keepPrevious(this.dir, await this.ownVersion()); // TD-012: the replaced copy stays for "Go back"
+      fs.mkdirSync(path.dirname(this.dir), { recursive: true });
+      fs.cpSync(path.join(top, 'bin'), path.join(this.dir, 'bin'), { recursive: true });
+      // Linux shared builds keep their libraries in lib/ (found through the program's $ORIGIN/../lib).
+      if (process.platform !== 'win32' && fs.existsSync(path.join(top, 'lib'))) fs.cpSync(path.join(top, 'lib'), path.join(this.dir, 'lib'), { recursive: true, verbatimSymlinks: true });
+      for (const f of ['LICENSE.txt']) { try { fs.copyFileSync(path.join(top, f), path.join(this.dir, f)); } catch {} }
+      this.versionCache = null;
+      onProgress({ phase: 'done' });
+    });
   }
 
   uninstall() {

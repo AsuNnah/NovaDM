@@ -101,7 +101,7 @@ function dlLine(d, queues = [], short = false) {
     }
     default: {
       if (d.seeding) return line(`Seeding, ${fmtSize(d.uploadSpeed || 0)}/s up`, `ratio ${(d.ratio || 0).toFixed(2)}`, !short && fmtSize(d.size));
-      const unpack = { extracting: 'unpacking', done: `unpacked to ${String(d.extractedTo || '').split(/[\\/]/).pop()}`, error: 'could not be unpacked' }[d.extract];
+      const unpack = { extracting: 'unpacking', done: `unpacked to ${String(d.extractedTo || '').split(/[\\/]/).pop()}`, error: `could not be unpacked${d.extractError ? `: ${String(d.extractError).slice(0, 100)}` : ''}` }[d.extract];
       return line(`Finished ${fmtWhen(d.completedAt)}`, d.live && `recorded ${fmtClock(d.recordedSeconds)}`, d.optimizing && 'getting it ready for playback', CHECKED[d.verify], SCANNED[d.scan], unpack, !short && fmtSize(d.size));
     }
   }

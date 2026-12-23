@@ -123,3 +123,20 @@ test('probe: the size comes from the range answer, or the length when the server
 test('replayableHeaders keeps what the page sent, less what belongs to the connection or the browser', () => {
   assert.deepStrictEqual(net.replayableHeaders({ Accept: '*/*', Cookie: 'a=1', Range: 'bytes=0-', 'Sec-Fetch-Mode': 'cors', ':authority': 'x', 'X-Token': ['a', 'b'], 'User-Agent': 'UA' }), { accept: '*/*', 'x-token': 'a, b' });
 });
+
+test('which headers stay on their own site, and which Referer another site gets', () => {
+  const home = 'https://a.example/x'; const other = 'https://b.example/y'; const kept = (h, to) => Object.keys(net.headersFor(h, home, to));
+  const secret = ['Cookie', 'authorization', 'Proxy-Authorization', 'x-any', 'my-token-a', 'api-key', 'oauth2', 'client-secret-id']; const all = Object.fromEntries(['accept', 'max-x', 'my-cookie', ...secret].map((k) => [k, '1']));
+  assert.deepStrictEqual(kept(all, other), ['accept', 'max-x', 'my-cookie']); assert.deepStrictEqual(kept(all, 'https://A.example/z'), Object.keys(all)); assert.deepStrictEqual(kept(all, 'http://a.example/z'), ['accept', 'max-x', 'my-cookie']); assert.deepStrictEqual(kept(all, 'https://a.example:8443/'), ['accept', 'max-x', 'my-cookie']);
+  assert.deepStrictEqual([net.keepsSecrets('http://a.example/', 'https://a.example/'), net.keepsSecrets('http://a.example/', 'http://a.example/?u=http:'), net.keepsSecrets(home, 'https://a.example/?u=http://x')], [true, true, true]);
+});
+
+test('a page asking for "without" or with its own cookie; empty values and a second user agent are not sent', async () => {
+  const sent = async (o) => { ask((r) => r.reply(200)); await net.open('https://a.example/', o); return asked[0]; }; const session = { getUserAgent: () => 'UA' };
+  assert.deepStrictEqual([(await sent({})).o.useSessionCookies, (await sent({ headers: { cookie: 'a=1' } })).o.useSessionCookies, (await sent({ headers: { Cookie: 'a=1' } })).o.useSessionCookies, (await sent({ cookies: false })).o.useSessionCookies], [true, false, false, false]);
+  const { o } = await sent({}); assert.deepStrictEqual([o.method, o.redirect, o.cache], ['GET', 'manual', 'no-store']); assert.deepStrictEqual((await sent({ session, headers: { 'User-Agent': 'own' } })).headers, { 'User-Agent': 'own' }); assert.deepStrictEqual((await sent({ headers: { a: undefined, b: null, c: '', d: '0' } })).headers, { d: '0' });
+});
+
+test('which errors are worth another try', () => {
+  const fatal = (s) => new net.HttpError(s).fatal; assert.deepStrictEqual([399, 400, 404, 408, 425, 429, 499, 500, 503].map(fatal), [false, true, true, false, false, false, true, false, false]); assert.equal(new net.HttpError(404).message, 'HTTP 404'); assert.equal(new net.HttpError(404, 'gone').message, 'gone');
+});

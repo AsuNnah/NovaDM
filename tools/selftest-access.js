@@ -23,8 +23,10 @@ module.exports = async ({ app, browser, browsing, downloads, chromeView, overlay
     await bar("setBadge('dl-badge', 0); 1");
     result.plain = await bar("$('dl-btn').getAttribute('aria-label')");
     for (const [name, open] of [['tab search', "call('panel.open', { name: 'tabsearch' })"], ['menu', "$('menu-btn').click()"]]) {
-      await bar(`${open}; 1`); await sleep(700);
-      result[name] = await overlayView.webContents.executeJavaScript("!document.getElementById('pop').hidden");
+      await bar(`${open}; 1`);
+      result[name] = await until(() => overlayView.webContents.executeJavaScript("!document.getElementById('pop').hidden"));
+      // Not halfway its fade: the colours would be measured against what shines through.
+      await overlayView.webContents.executeJavaScript('Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))).then(() => 1)');
       await look(name, overlayView.webContents);
       await bar("call('panel.close', {}).catch(() => {}); 1"); await sleep(300);
     }

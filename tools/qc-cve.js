@@ -118,7 +118,7 @@ async function check(ref) {
   const version = JSON.parse(show('package.json')).version;
   const lock = JSON.parse(show('package-lock.json'));
   const workflows = git('ls-tree', '-r', '--name-only', ref, '.github/workflows').split('\n').filter(Boolean).map(show);
-  const notes = [];
+  const notes = []; const unsorted = [];
   const skip = ignored(fs.readFileSync(path.join(__dirname, '..', 'osv-scanner.toml'), 'utf8')); // today's exceptions, not the release's
   const findings = [...await osvPackages(packagesOf(lock), 'npm'), ...await osvPackages(actionsOf(workflows), 'GitHub Actions')];
 
@@ -149,13 +149,13 @@ async function check(ref) {
     for (const x of await look(fetchJson)) findings.push({ ...x, what: `${name} ${v}`, where: 'add-on', fix: id === 'aria2' ? 'a newer aria2 in src/main/torrent/aria2.js' : 'users get the fix with the add-on\'s next release', about: '' });
     await sleep(7000);
     if (id !== 'ytdlp') { // OSV answers for yt-dlp; NVD for these
-      const open = await unmatched(fetchJson, name);
-      if (open.length) notes.push(`${name}: ${open.length} problem(s) of the last 4 months are not matched to versions yet, so look at them by hand: ${open.slice(0, 12).map((x) => `[${x}](https://nvd.nist.gov/vuln/detail/${x})`).join(', ')}${open.length > 12 ? ', …' : ''}.`);
+      const open = (await unmatched(fetchJson, name)).filter((cve) => !skip.has(cve));
+      if (open.length) unsorted.push(`${name}: ${open.length} problem(s) of the last 4 months are not matched to versions yet, so look at them by hand: ${open.slice(0, 12).map((x) => `[${x}](https://nvd.nist.gov/vuln/detail/${x})`).join(', ')}${open.length > 12 ? ', …' : ''}.`);
       await sleep(7000);
     }
   }
   const seen = new Set();
-  return { version, notes, findings: findings.filter((f) => ![f.id, ...(f.ids || [])].some((id) => skip.has(id))).filter((f) => !seen.has(f.id + f.what) && seen.add(f.id + f.what))
+  return { version, notes, unsorted, findings: findings.filter((f) => ![f.id, ...(f.ids || [])].some((id) => skip.has(id))).filter((f) => !seen.has(f.id + f.what) && seen.add(f.id + f.what))
     .sort((a, b) => (RANK[b.severity] || 0) - (RANK[a.severity] || 0) || a.what.localeCompare(b.what)) };
 }
 
@@ -164,8 +164,13 @@ const cell = (s) => String(s).replace(/<!--/g, '').replace(/\|/g, '\\|').replace
 const MARK = '<!-- qc-key: security-watch -->';
 const ROWS = 120;
 
+/** Reports not matched to versions yet are no reason for an issue: there are always some for FFmpeg (newest build, which NovaDM
+ *  uses only to copy tracks and to make MP3s), and what can be done about them is known only when they are matched. */
+const nothingToDo = (r) => !r.findings.length && !r.notes.length;
+
 /** The issue: its text, and the findings that weren't in the old one. First-seen dates are kept in the text. */
-function issueText({ version, findings, notes }, oldBody, today) {
+function issueText({ version, findings, notes: toDo, unsorted = [] }, oldBody, today) {
+  const notes = [...toDo, ...unsorted];
   let first = {};
   try { first = JSON.parse(/<!-- first-seen (.*?) -->/s.exec(oldBody)[1]); } catch {} // a new issue has none
   const key = (f) => `${f.id} ${f.what.replace(/ [^ ]+$/, '')}`; // the same problem in the next version keeps its date
@@ -195,7 +200,7 @@ async function main() {
   const gh = (args, input) => execFileSync('gh', [...args, '--repo', process.env.GITHUB_REPOSITORY], { encoding: 'utf8', input });
   gh(['label', 'create', 'qc:security', '--color', 'b60205', '--description', 'Known security problems in the released version', '--force']);
   const open = JSON.parse(gh(['issue', 'list', '--label', 'qc:security', '--state', 'open', '--limit', '100', '--json', 'number,body'])).find((i) => i.body.startsWith(MARK));
-  if (!r.findings.length && !r.notes.length) { if (open) gh(['issue', 'close', String(open.number), '--comment', `No known problem in NovaDM ${r.version} any more.`]); return; }
+  if (nothingToDo(r)) { if (open) gh(['issue', 'close', String(open.number), '--comment', `No known problem in NovaDM ${r.version} any more.`]); return; }
   const next = issueText(r, open?.body || '', today);
   const title = `Security watch: NovaDM ${r.version}`;
   if (!open) { gh(['issue', 'create', '--title', title, '--label', 'qc:security', '--body-file', '-'], next.body); return; }
@@ -207,4 +212,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e); process.exit(1); }); // a check that couldn't run must not look clean
 
-module.exports = { packagesOf, actionsOf, affects, fixedIn, ignored, issueText, chromiumState, nodeProblems };
+module.exports = { packagesOf, actionsOf, affects, fixedIn, ignored, issueText, nothingToDo, chromiumState, nodeProblems };

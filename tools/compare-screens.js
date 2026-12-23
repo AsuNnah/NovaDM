@@ -1,6 +1,12 @@
 'use strict';
 // How to bring up each screen of the design in the real app, for compare-ui.js: [name, prepare, options].
 // The accessibility checks need the private window open a little longer.
+const fs = require('fs');
+const path = require('path');
+
+// Every section of the settings page, also one added tomorrow; the ones named below have made-up content of their own.
+const SECTIONS = [...fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'settings.html'), 'utf8').matchAll(/<section id="([\w-]+)"/g)].map((m) => m[1])
+  .filter((s) => !['appearance', 'privacy', 'downloads', 'add-ons', 'about'].includes(s));
 const LINGER = process.env.NOVADM_COMPARE_AUDIT ? 12000 : 1500;
 
 module.exports = ({ browser, closeAll, getWindow, downloads, pageOf, browsing, chromeView, overlayView, ids, openPanel, panelOf, open, internal, select, PAGE, MB, addFlow, panel, sleep }) => [
@@ -37,7 +43,10 @@ module.exports = ({ browser, closeAll, getWindow, downloads, pageOf, browsing, c
   ['download-settings', pageOf('settings/downloads')],
   ['addons', pageOf('settings/add-ons', `for (const [k, st] of [['a2', 'done'], ['ff', 'wait'], ['yt', 'wait']]) { say($(k + 'Status'), st, st === 'done' ? 'Ready, 1.37.0' : 'Not installed'); $(k + 'Install').hidden = st === 'done'; $(k + 'Remove').hidden = st !== 'done'; }`)],
   ['about', pageOf('settings/about', `$('aboutVersion').textContent = '1.9.7'; $('aboutBuild').textContent = 'Installed. Electron 45.7.0, Chromium 156.0.8078.129'; $('aboutUpdate').textContent = 'Updates install by themselves. When one is ready, Restart to update appears here.'`)],
+  ...SECTIONS.map((s) => [`settings-${s}`, pageOf(`settings/${s}`)]),
   ['history', pageOf('history')],
+  ['find', async () => { browsing.openFind('harbour'); await sleep(900); }],
+  ['reader', async () => { const id = await open(`${PAGE}/morning`); await select(id); const r = await browsing.openReader(id); if (!r.ok) throw new Error(r.error); await sleep(1200); }],
   ['bookmarks', pageOf('bookmarks', `tick(kids('bar')[1], true); document.querySelector('#list input').focus()`)],
   ['newtab', pageOf('newtab')],
   ['private', async () => {

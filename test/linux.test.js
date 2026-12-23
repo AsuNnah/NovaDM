@@ -176,11 +176,18 @@ test('L10: the release builds, installs and checks the .deb, and publishes it wi
   const fs = require('fs'); const path = require('path');
   const wf = (f) => fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', f), 'utf8');
   const rel = wf('auto-release.yml');
-  assert.match(rel, /release:\n {4}needs: \[plan, test, linux\]/, 'no release without a good Linux build');
-  const linux = rel.slice(rel.indexOf('\n  linux:'), rel.indexOf('\n  release:'));
-  for (const step of [/npm run dist:linux/, /check-private\.js --build dist\/linux-unpacked/, /latest-linux\.yml and the \.deb match/, /apt-get install -y "\.\/dist\/NovaDM-\$VERSION-amd64\.deb"/, /check-build-security\.js --exe \/opt\/NovaDM\/novadm/, /gnome-keyring-daemon --unlock/])
+  const job = (name) => new RegExp(`\\n  ${name}:\\n([\\s\\S]*?)(?=\\n  [a-z]+:\\n|$)`).exec(rel)[1];
+  assert.match(job('publish'), /needs: \[plan, linux, windows\]/, 'no release without a good Linux build');
+  // What may write a release runs no code from packages; what builds may only read, and only after the gate (audit of 2026-12-23).
+  assert.doesNotMatch(job('publish'), /\bnpm\b|npx/);
+  for (const name of ['linux', 'windows']) { assert.match(job(name), /needs: \[plan, gate, test\]/); assert.doesNotMatch(job(name), /: write|GH_TOKEN/); }
+  // Semgrep's alerts have no security level, only "error"; and a job of the pull request's own can be called "Result", so the workflow itself is asked.
+  assert.match(job('gate'), /for name in analyze semgrep "osv-scanner \/ osv-scan"[\s\S]*code-scanning\/alerts[\s\S]*rule\.severity == "error"[\s\S]*workflows\/pull-request\.yml\/runs\?head_sha=/); assert.match(job('publish'), /pattern: '\{linux,windows\}'/);
+  assert.match(job('publish'), /gh attestation verify .* \|\| exit 1/, 'in a loop only the last result counts');
+  const linux = job('linux');
+  for (const step of [/npm run dist:linux/, /check-private\.js --build dist\/linux-unpacked/, /apt-get install -y "\.\/dist\/NovaDM-\$VERSION-amd64\.deb"/, /check-build-security\.js --exe \/opt\/NovaDM\/novadm/, /gnome-keyring-daemon --unlock/])
     assert.match(linux, step);
-  assert.match(rel, /"dist\/NovaDM-\$VERSION-amd64\.deb" dist\/latest-linux\.yml/, 'uploaded to the release (installed copies update from latest-linux.yml)');
+  assert.match(linux, /dist\/latest-linux\.yml/); assert.match(job('publish'), /check-update-files\.js[\s\S]*gh release create "v\$VERSION" dist\/\*/, 'uploaded to the release (installed copies update from latest-linux.yml)');
   assert.match(wf('ci.yml'), /test-linux:\n {4}runs-on: ubuntu-24\.04[\s\S]*libarchive-tools[\s\S]*npm test/);
 });
 

@@ -9,3 +9,8 @@ reason = "Build-time only (electron-builder > @electron/get > global-agent > roa
 id = "CVE-2026-97058"
 ignoreUntil = 2027-01-11T00:00:00Z
 reason = "Same advisory as GHSA-hp3w-g68c-fv3c"
+
+[[IgnoredVulns]]
+id = "CVE-2026-75421" # aria2 <= 1.37.0: reads one byte before a buffer in a broken list of addresses (aria2c -i <file>)
+ignoreUntil = 2027-03-23T00:00:00Z
+reason = "Not reachable: NovaDM never starts aria2 with -i (torrent/aria2.js); links and torrents go through its RPC. aria2 1.37.0 is the newest release and has no fix yet"

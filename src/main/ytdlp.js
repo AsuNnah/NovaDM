@@ -8,6 +8,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { keepPrevious, exeName } = require('./util');
+const { Addon } = require('./addon');
 const { execFile } = require('child_process');
 
 const RELEASE = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/';
@@ -120,28 +121,9 @@ function sameYouTubeFile(a, b) {
   } catch { return false; }
 }
 
-class YtDlp {
-  /** ctx: { settings, userDataDir, download(url, dest, onProgress), fetchText(url), run (tests) } */
-  constructor(ctx) {
-    this.settings = ctx.settings;
-    this.dir = path.join(ctx.userDataDir, 'tools', 'yt-dlp');
-    this.download = ctx.download;
-    this.fetchText = ctx.fetchText;
-    this.runner = ctx.run || null;
-    this.installing = null;
-  }
-
-  exe() {
-    const custom = this.settings.get('ytdlpPath');
-    if (custom && fs.existsSync(custom)) return custom;
-    const own = path.join(this.dir, exeName('yt-dlp'));
-    return fs.existsSync(own) ? own : '';
-  }
-
-  /** The version of NovaDM's own copy ('' when the user's own copy is in use: its version says nothing about ours). */
-  async ownVersion() { const st = await this.status(); return st.custom ? '' : st.version || ''; }
-
-  available() { return !!(this.runner || this.exe()); }
+class YtDlp extends Addon {
+  /** ctx: see Addon. */
+  constructor(ctx) { super(ctx, { folder: 'yt-dlp', program: 'yt-dlp', setting: 'ytdlpPath' }); }
 
   async status() {
     const exe = this.exe();
@@ -154,29 +136,21 @@ class YtDlp {
   }
 
   install(onProgress = () => {}) {
-    if (this.installing) return this.installing;
-    this.installing = (async () => {
+    return this.installOnce(async (tmp) => {
       onProgress({ phase: 'checking' });
       const sha = shaFromList(await this.fetchText(RELEASE + 'SHA2-256SUMS'), ASSET());
       if (!sha) throw new Error('Could not read the checksum list of the yt-dlp release');
-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-ytdlp-'));
-      try {
-        const file = path.join(tmp, exeName('yt-dlp'));
-        await this.download(RELEASE + ASSET(), file, (p) => onProgress({ phase: 'downloading', ...p }));
-        onProgress({ phase: 'verifying' });
-        const got = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-        if (got !== sha) throw new Error('The download did not match its published checksum; nothing was installed');
-        keepPrevious(this.dir, await this.ownVersion()); // TD-012: the replaced copy stays for "Go back"
-        fs.mkdirSync(this.dir, { recursive: true });
-        fs.copyFileSync(file, path.join(this.dir, exeName('yt-dlp')));
-        fs.chmodSync(path.join(this.dir, exeName('yt-dlp')), 0o755);
-        onProgress({ phase: 'done' });
-        return this.status();
-      } finally {
-        fs.rmSync(tmp, { recursive: true, force: true });
-      }
-    })().finally(() => { this.installing = null; });
-    return this.installing;
+      const file = path.join(tmp, exeName('yt-dlp'));
+      await this.download(RELEASE + ASSET(), file, (p) => onProgress({ phase: 'downloading', ...p }));
+      onProgress({ phase: 'verifying' });
+      const got = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+      if (got !== sha) throw new Error('The download did not match its published checksum; nothing was installed');
+      keepPrevious(this.dir, await this.ownVersion()); // TD-012: the replaced copy stays for "Go back"
+      fs.mkdirSync(this.dir, { recursive: true });
+      fs.copyFileSync(file, this.program);
+      fs.chmodSync(this.program, 0o755);
+      onProgress({ phase: 'done' });
+    });
   }
 
   uninstall() { fs.rmSync(this.dir, { recursive: true, force: true }); }

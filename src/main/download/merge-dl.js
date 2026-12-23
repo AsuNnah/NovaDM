@@ -599,7 +599,7 @@ class MergeDownload extends EventEmitter {
     const raw = t.ready.get(idx);
     t.ready.delete(idx);
     if (this.mode === 'files') {
-      await this.writeTrack(i, raw);
+      if (raw.length) await this.writeTrack(i, raw); // a part missed while recording is an empty list
       t.nextWrite++;
       if (Date.now() - this._lastCheckpoint >= this.checkpointMs || this.writtenBytes - this._checkpointWritten >= this.checkpointBytes) await this.checkpoint();
       this.emitUpdate();

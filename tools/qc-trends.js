@@ -1,6 +1,6 @@
 'use strict';
 // Speed and memory of main against the last release, and tests that pass only sometimes. Report only.
-//   node tools/qc-trends.js measure --old <tag> [--rounds 5] [--history file.json] [--out findings.json]
+//   node tools/qc-trends.js measure --old <tag> [--rounds 6] [--history file.json] [--out findings.json]
 //     Both versions run the same benchmarks in turn on this machine, so a slow machine slows both. The first round only
 //     warms up. A number more than 10 % worse two runs in a row (the history file) is a finding.
 //   node tools/qc-trends.js flaky <folder with nightly reports> [--out findings.json]
@@ -11,7 +11,8 @@ const { execFileSync, spawnSync } = require('child_process');
 const { git, arg, annotation } = require('./qc');
 
 const root = path.join(__dirname, '..');
-const median = (a) => { const s = a.filter((x) => typeof x === 'number').sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
+/** The middle one, or the mean of the middle two. */
+const median = (a) => { const s = a.filter((x) => typeof x === 'number').sort((x, y) => x - y); const m = s.length / 2; return s.length ? (s[Math.floor(m)] + s[Math.ceil(m) - 1]) / 2 : null; };
 
 // What each number is, where a change of it starts, and the smallest difference worth a word.
 const HTTP = 'src/main/download/http.js';
@@ -35,7 +36,7 @@ function bench(dir) {
 
 function inApp(dir, name) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-trend-'));
-  spawnSync('xvfb-run', ['-a', process.execPath, path.join(root, 'node_modules', 'electron', 'cli.js'), '.', '--no-sandbox'], { cwd: dir, stdio: 'ignore', timeout: 3 * 60000,
+  spawnSync('xvfb-run', ['-a', process.execPath, path.join(dir, 'node_modules', 'electron', 'cli.js'), '.', '--no-sandbox'], { cwd: dir, stdio: 'ignore', timeout: 3 * 60000,
     env: { ...process.env, TMPDIR: tmp, NOVADM_SELFTEST: `tools/selftest-${name}.js`, NOVADM_USERDATA: path.join(tmp, 'u') } });
   try { return JSON.parse(fs.readFileSync(path.join(tmp, `novadm-selftest-${name}.json`), 'utf8')); } catch { return {}; } finally { fs.rmSync(tmp, { recursive: true, force: true }); } // as above
 }
@@ -43,6 +44,9 @@ function inApp(dir, name) {
 const round = (dir) => ({ ...bench(dir), uiperf: inApp(dir, 'uiperf'), biglist: inApp(dir, 'biglist') });
 
 /** { name: [old, now] } medians of the rounds, without numbers either side lacks. */
+/** The numbers a version gave no answer for. */
+const notMeasured = (rounds) => Object.keys(NUMBERS).filter((k) => median(rounds.map((r) => pick(r, k))) === null);
+
 function medians(oldRounds, newRounds) {
   const out = {};
   for (const k of Object.keys(NUMBERS)) {
@@ -51,6 +55,9 @@ function medians(oldRounds, newRounds) {
   }
   return out;
 }
+
+/** The lockfile's packages, without NovaDM's own entry (its version differs in every release). */
+const packagesOf = (dir) => JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(dir, 'package-lock.json'), 'utf8')).packages, '': 0 });
 
 const worse = (k, [a, b]) => b > a * 1.1 && b - a >= NUMBERS[k][2];
 
@@ -96,10 +103,14 @@ function measure() {
   git('worktree', 'add', '--detach', old, tag);
   const oldRounds = []; const newRounds = [];
   try {
-    fs.symlinkSync(path.join(root, 'node_modules'), path.join(old, 'node_modules'), 'junction');
+    // The old version with its own Electron and packages: with today's, a slower one of those would never show.
+    if (packagesOf(old) === packagesOf(root)) fs.symlinkSync(path.join(root, 'node_modules'), path.join(old, 'node_modules'), 'junction');
+    else for (const args of [['npm', 'ci'], [process.execPath, 'node_modules/electron/install.js']]) execFileSync(args[0], args.slice(1), { cwd: old, stdio: 'inherit' });
     fs.cpSync(path.join(root, 'tools'), path.join(old, 'tools'), { recursive: true }); // the same benchmarks for both
     execFileSync(process.execPath, ['tools/build-ui-preload.js'], { cwd: old, stdio: 'ignore' });
-    for (let i = 0; i <= Number(arg('--rounds', 5)); i++) {
+    // An even number: each version goes first equally often. With three, the new one ran second twice, and the second place is slower.
+    const rounds = 2 * Math.ceil(Number(arg('--rounds', 6)) / 2);
+    for (let i = 0; i <= rounds; i++) {
       const [a, b] = i % 2 ? [round(old), round(root)] : [round(root), round(old)].reverse();
       if (i) { oldRounds.push(a); newRounds.push(b); }
       console.log(`round ${i}${i ? '' : ' (warm-up, not counted)'} done`);
@@ -109,7 +120,7 @@ function measure() {
     fs.rmSync(dir, { recursive: true, force: true });
   }
   const numbers = medians(oldRounds, newRounds);
-  const missing = Object.keys(NUMBERS).filter((k) => !numbers[k]);
+  const missing = Object.keys(NUMBERS).filter((k) => !numbers[k]); const broken = notMeasured(newRounds); // a new benchmark the last release can't run is no error
   let history = [];
   const file = arg('--history');
   try { history = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {} // the first run has none
@@ -118,7 +129,7 @@ function measure() {
   const rows = Object.entries(numbers).map(([k, [a, b]]) => `| ${NUMBERS[k][0]} | ${a} | ${b} | ${a ? `${b >= a ? '+' : ''}${Math.round((b / a - 1) * 100)} %` : ''}${worse(k, [a, b]) ? ' ⚠' : ''} |`);
   if (!file) for (const [k, v] of Object.entries(numbers)) if (worse(k, v)) console.log(`::warning title=QC speed::${NUMBERS[k][0]}: ${v[0]} in ${tag}, ${v[1]} here. One look on a busy machine can be chance: look again if the change could do this.`);
   finish(trendFindings(history), `### main against ${tag}\n\n| | ${tag} | main | |\n|---|---|---|---|\n${rows.join('\n')}\n${missing.length ? `\nNot measured (a benchmark gave no answer): ${missing.join(', ')}\n` : ''}`, !missing.length && history.at(-2)?.old === tag && Object.keys(NUMBERS).every((k) => history.at(-2).numbers[k]) ? ['trend'] : []); // only a complete second look may close an issue
-  if (!rows.length) process.exit(1); // nothing measured is a broken check, not a good result
+  if (broken.length) { console.log(`::error::Not measured, a benchmark gave no answer: ${broken.join(', ')}`); process.exit(1); } // a missing number is a broken check, not a good result
 }
 
 if (require.main === module) {
@@ -135,4 +146,4 @@ if (require.main === module) {
   } else { console.error('usage: node tools/qc-trends.js measure --old <tag> | flaky <folder>'); process.exit(2); }
 }
 
-module.exports = { medians, trendFindings, flakyFindings };
+module.exports = { medians, notMeasured, trendFindings, flakyFindings };

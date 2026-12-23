@@ -2,7 +2,7 @@
 // tools/qc-issues.js: one issue per check and file, for clean-up and tests one per check; known ones updated, gone ones closed, at most MAX new ones.
 const test = require('node:test');
 const assert = require('node:assert');
-const { issuesFor, plan, keyOf, complete, closable } = require('../tools/qc-issues');
+const { issuesFor, plan, keyOf, complete, closable, weak } = require('../tools/qc-issues');
 
 const f = (check, file, line, severity = 'low') => ({ check, rule: 'r', file, line, message: 'm', severity });
 const opts = { repo: 'o/r', commit: 'abcdef1234' };
@@ -73,4 +73,8 @@ test('qc-issues: a fuzz issue is one per parser and keeps its first input', () =
   const open = issuesFor([fz('hls', 'input one')], o).map((w) => ({ number: 1, body: w.body }));
   const p = plan(issuesFor([fz('picture', 'x'), fz('hls', 'input two')], o), open);
   assert.deepStrictEqual([p.create.map((w) => w.key), p.update], [['fuzz-picture:src/main/media/hls.js'], []]);
+});
+
+test('weak tests: a file is listed below 80 % caught, counted over all its pieces', () => {
+  assert.deepStrictEqual(weak([{ 'a.js': [10, 10] }, { 'a.js': [6, 10], 'b.js': [79, 100] }, { 'c.js': [0, 0], 'd.js': [7, 10] }, { 'd.js': [1, 1] }]), ['b.js', 'd.js']);
 });

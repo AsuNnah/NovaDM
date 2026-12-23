@@ -12,9 +12,11 @@ test('R02: a stream segment or key that never ends stops at its size limit inste
   const res = new PassThrough();
   let aborted = false;
   const p = readAll({ res, abort: () => { aborted = true; } }, { maxBytes: 64 * 1024 });
-  const t = setInterval(() => res.write(Buffer.alloc(16 * 1024)), 1); // an endless body
+  let sent = 0;
+  const more = () => { while (!aborted && res.write(Buffer.alloc(16 * 1024))) sent++; }; // an endless body, as fast as it is read
+  res.on('drain', more); more();
   await assert.rejects(p, /Response too large/);
-  clearInterval(t);
+  assert.ok(sent < 64, `stopped after ${sent * 16} KB`);
   assert.ok(aborted, 'the connection is closed');
   const ok = new PassThrough();
   const q = readAll({ res: ok, abort() {} }, { maxBytes: 64 * 1024 });

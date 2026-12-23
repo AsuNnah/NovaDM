@@ -2,9 +2,9 @@
 // In-app self-test for 1.8.0 (SEC-108): NovaDM's own pages load from app://ui/ and still work (their calls, the
 // private look), the toolbar and panel views too; a web page can't open, frame, redirect to or pop up an app:// page,
 // and a typed app:// address doesn't open the page. Made-up pages on this PC only.
-const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { finish } = require('./in-app');
 const http = require('http');
 
 const OUT = path.join(os.tmpdir(), 'novadm-selftest-appscheme.json');
@@ -61,12 +61,8 @@ module.exports = async ({ app, browser, ipc, chromeView, overlayView }) => {
     const p = await until(() => [...browser.tabs.values()].find((t) => t.incognito && t.url.startsWith('novadm://settings') && t.wc && !t.loading));
     await sleep(400);
     c.privateLook = !!p && await p.wc.executeJavaScript(`document.documentElement.classList.contains('private') && location.search.includes('private=1')`).catch(() => false);
-
-    result.ok = Object.values(c).every(Boolean);
   } catch (e) {
     result.fatal = String((e && e.stack) || e);
   }
-  try { if (server) server.close(); } catch {}
-  fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
-  app.exit(0);
+  finish(app, OUT, result, { checks: c, server });
 };

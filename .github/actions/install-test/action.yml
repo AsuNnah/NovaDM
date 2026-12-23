@@ -1,5 +1,9 @@
 name: Install, update, remove
 description: Builds the installer, tries it over the last release, removes it; the findings are kept as "release-<system>"
+inputs:
+  strict:
+    description: "'true': a finding fails the job (pull requests)"
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -20,14 +24,31 @@ runs:
         SETUP: ${{ runner.os == 'Windows' && 'NovaDM-Setup-*.exe' || 'NovaDM-*-amd64.deb' }}
     - if: runner.os == 'Windows'
       shell: bash
-      run: node tools/check-install.js --old last/NovaDM-Setup-*.exe --new dist/NovaDM-Setup-*.exe --asar dist/win-unpacked/resources/app.asar --portable dist/NovaDM-Portable-*.exe --out findings/install/findings.json
+      env:
+        STRICT: ${{ inputs.strict == 'true' && '--strict' || '' }}
+      run: node tools/check-install.js $STRICT --old last/NovaDM-Setup-*.exe --new dist/NovaDM-Setup-*.exe --asar dist/win-unpacked/resources/app.asar --portable dist/NovaDM-Portable-*.exe --out findings/install/findings.json
     - if: runner.os == 'Linux'
       shell: bash
       run: |
-        dbus-run-session -- bash -c 'printf ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null && xvfb-run -a node tools/check-install.js --old last/NovaDM-*.deb --new dist/NovaDM-*-amd64.deb --asar dist/linux-unpacked/resources/app.asar --out findings/install/findings.json'
+        dbus-run-session -- bash -c 'printf ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null && xvfb-run -a node tools/check-install.js $STRICT --old last/NovaDM-*.deb --new dist/NovaDM-*-amd64.deb --asar dist/linux-unpacked/resources/app.asar --out findings/install/findings.json'
+      env:
+        XDG_CURRENT_DESKTOP: GNOME
+        STRICT: ${{ inputs.strict == 'true' && '--strict' || '' }}
+    # The same checks as before a release: what a page may do, the switches built into the program, encrypted sign-ins.
+    - name: Security checks on the built app
+      if: ${{ !cancelled() && runner.os == 'Windows' }}
+      shell: bash
+      run: node tools/check-build-security.js
+    - name: Security checks on the installed app
+      if: ${{ !cancelled() && runner.os == 'Linux' }}
+      shell: bash
+      run: |
+        sudo apt-get install -y ./dist/NovaDM-*-amd64.deb
+        dbus-run-session -- bash -c 'printf ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null && xvfb-run -a node tools/check-build-security.js --exe /opt/NovaDM/novadm'
       env:
         XDG_CURRENT_DESKTOP: GNOME
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: ${{ !cancelled() }}
       with:
         name: release-${{ runner.os }}
         path: findings

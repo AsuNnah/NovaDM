@@ -8,12 +8,15 @@ on:
     types: [opened, edited]
 
 permissions:
-  issues: write
   contents: read
 
 jobs:
   label:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
     steps:
       - uses: github/issue-labeler@ccca1e16fcb66762200e616fc29b57b940c1cb67 # v3.5
         with:
