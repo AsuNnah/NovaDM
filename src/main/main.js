@@ -743,71 +743,84 @@ function reviewBlockedPopup() {
   sendUI('popup-ask', { tabId: browser.activeId, pageUrl: last.pageUrl, url: last.url, reviewed: true, reason: last.reason, incognito: !!(browser.activeTab() && browser.activeTab().incognito) });
 }
 
-// Keyboard shortcuts (shortcuts.js), from a page or from NovaDM's own views.
+// Keyboard shortcuts (shortcuts.js), from a page or from NovaDM's own views: action -> what it does with the tab and its page.
+const pickTab = (i) => { if (browser.order[i] != null) browser.selectTab(browser.order[i]); };
+const openPanelWithKeys = (data) => { setPanel(true); overlayView.webContents.focus(); sendUI('open-panel', data); };
+// Tabs in folded groups are skipped (as in Chrome), unless every other tab is folded.
+function stepToTab(tab, forward) {
+  const n = browser.order.length;
+  const at = browser.order.indexOf(tab.id);
+  for (let s = 1; s < n; s++) {
+    const i = (at + (forward ? s : n - s)) % n;
+    if (!browser.isFolded(browser.tabs.get(browser.order[i]))) return pickTab(i);
+  }
+  pickTab((at + (forward ? 1 : n - 1)) % n);
+}
+const focusAddress = () => { leavePageFs(); chromeView.webContents.focus(); sendUI('focus-address', {}); };
+// F6: the newest notice if one is on the screen, otherwise the address box.
+function nextArea(tab, wc) {
+  if (wins[curKind].noticeH && !panelOpen) { overlayView.webContents.focus(); return sendUI('notice-focus', {}); }
+  if (!wc || !/^novadm:\/\/downloads/.test(tab.url)) return focusAddress();
+  // On the Downloads page with the details open: between them and the list.
+  wc.executeJavaScript('window.nextArea ? nextArea() : false').then((done) => { if (!done) focusAddress(); }).catch(() => {});
+}
+const findStep = (forward) => (browsing.findOpen ? sendFindStep(forward) : browsing.openFind());
+const SHORTCUT_ACTIONS = {
+  // In Settings, Ctrl+F finds a setting.
+  find: (tab, wc) => {
+    if (!wc || !/^novadm:\/\/settings/.test(tab.url)) return browsing.openFind();
+    wc.focus(); wc.executeJavaScript("document.getElementById('settingsSearch').focus()").catch(() => {});
+  },
+  'find-next': () => findStep(true),
+  'find-prev': () => findStep(false),
+  bookmark: () => browsing.toggleActiveBookmark(),
+  'bookmark-all': () => ipcHandlers['bookmarks.addAllTabs'](),
+  'bookmarks-bar': () => ipcHandlers['bookmarks.setBar']({ show: settings.get('showBookmarksBar') === false }),
+  bookmarks: () => browser.openInternal('bookmarks'),
+  history: () => browser.openInternal('history'),
+  downloads: () => browser.openInternal('downloads'),
+  'clear-data': () => browser.openPage('novadm://history?clear=1'),
+  'new-tab': (tab) => browser.createTab({ incognito: tab.incognito }),
+  'new-window': () => newWindow(),
+  'new-private': () => browser.createTab({ incognito: true }),
+  'close-tab': (tab) => browser.closeTab(tab.id),
+  'close-window': () => win && win.close(),
+  'reopen-tab': (tab) => browser.reopenClosed(!!tab.incognito),
+  'next-area': nextArea,
+  'focus-address': focusAddress,
+  reload: (tab) => browser.reload(tab.id),
+  'hard-reload': (_tab, wc) => wc && wc.reloadIgnoringCache(),
+  stop: (tab) => browser.stop(tab.id),
+  back: (tab) => browser.back(tab.id),
+  forward: (tab) => browser.forward(tab.id),
+  home: (tab) => browser.navigate(tab.id, settings.get('homepage') || 'novadm://newtab'),
+  'next-tab': (tab) => stepToTab(tab, true),
+  'prev-tab': (tab) => stepToTab(tab, false),
+  'move-tab-left': (tab) => browser.stepTab(tab.id, -1),
+  'move-tab-right': (tab) => browser.stepTab(tab.id, 1),
+  'group-new': (tab) => browser.emit('group-edit', browser.addToGroup(tab.id), browser.kindOf(tab)),
+  'group-remove': (tab) => browser.removeFromGroup(tab.id),
+  'group-fold': (tab) => { const g = tab.groupId != null && browser.groups[browser.kindOf(tab)].tabGroups.get(tab.groupId); if (g) browser.updateGroup(g.id, { collapsed: !g.collapsed }); },
+  'tab-last': () => pickTab(browser.order.length - 1),
+  fullscreen: () => { if (!leavePageFs() && win) win.setFullScreen(!win.isFullScreen()); }, // F11 in a page's own fullscreen ends that first
+  print: (_tab, wc) => wc && wc.print(),
+  'save-page': (_tab, wc) => wc && /^https?:/i.test(wc.getURL()) && wc.downloadURL(wc.getURL()), // to NovaDM's downloader
+  'open-file': () => openFileInTab(),
+  'view-source': (tab) => /^https?:/i.test(tab.url || '') && browser.createTab({ url: 'view-source:' + tab.url, openerPartition: tab.id }),
+  devtools: (_tab, wc) => wc && wc.toggleDevTools(),
+  'devtools-console': (_tab, wc) => wc && devTools(wc, 'DevToolsAPI.showPanel("console")'),
+  'devtools-inspect': (_tab, wc) => wc && devTools(wc, 'DevToolsAPI.enterInspectElementMode()'),
+  menu: () => { setPanel(true); sendUI('open-panel', { name: 'menu' }); },
+  'history-panel': () => openPanelWithKeys({ name: 'history', toggle: true }),
+  'tab-search': () => openPanelWithKeys({ name: 'tabsearch' }),
+  'task-manager': () => showTaskManager(),
+  'shortcut-list': () => showShortcutList(),
+};
 function handleShortcut(tab, action) {
   if (!tab) return;
-  const wc = tab.wc;
-  const pick = (i) => { if (browser.order[i] != null) browser.selectTab(browser.order[i]); };
-  switch (action) {
-    // In Settings, Ctrl+F finds a setting.
-    case 'find': if (/^novadm:\/\/settings/.test(tab.url) && wc) { wc.focus(); return wc.executeJavaScript("document.getElementById('settingsSearch').focus()").catch(() => {}); } return browsing.openFind();
-    case 'find-next': case 'find-prev': return browsing.findOpen ? sendFindStep(action === 'find-next') : browsing.openFind();
-    case 'bookmark': return browsing.toggleActiveBookmark();
-    case 'bookmark-all': return ipcHandlers['bookmarks.addAllTabs']();
-    case 'bookmarks-bar': return ipcHandlers['bookmarks.setBar']({ show: settings.get('showBookmarksBar') === false });
-    case 'bookmarks': return browser.openInternal('bookmarks');
-    case 'history': return browser.openInternal('history');
-    case 'downloads': return browser.openInternal('downloads');
-    case 'clear-data': return browser.openPage('novadm://history?clear=1');
-    case 'new-tab': return browser.createTab({ incognito: tab.incognito });
-    case 'new-window': return newWindow();
-    case 'new-private': return browser.createTab({ incognito: true });
-    case 'close-tab': return browser.closeTab(tab.id);
-    case 'close-window': return win && win.close();
-    case 'reopen-tab': return browser.reopenClosed(!!(tab && tab.incognito));
-    // F6: the newest notice if one is on the screen, otherwise the address box.
-    case 'next-area': if (wins[curKind].noticeH && !panelOpen) { overlayView.webContents.focus(); return sendUI('notice-focus', {}); }
-      // On the Downloads page with the details open: between them and the list.
-      if (/^novadm:\/\/downloads/.test(tab.url) && wc) { wc.executeJavaScript('window.nextArea ? nextArea() : false').then((done) => { if (!done) handleShortcut(tab, 'focus-address'); }).catch(() => {}); return; } // falls through
-    case 'focus-address': leavePageFs(); chromeView.webContents.focus(); return sendUI('focus-address', {});
-    case 'reload': return browser.reload(tab.id);
-    case 'hard-reload': return wc && wc.reloadIgnoringCache();
-    case 'stop': return browser.stop(tab.id);
-    case 'back': return browser.back(tab.id);
-    case 'forward': return browser.forward(tab.id);
-    case 'home': return browser.navigate(tab.id, settings.get('homepage') || 'novadm://newtab');
-    case 'next-tab': case 'prev-tab': {
-      // Tabs in folded groups are skipped (as in Chrome), unless every other tab is folded.
-      const n = browser.order.length;
-      const at = browser.order.indexOf(tab.id);
-      for (let s = 1; s < n; s++) {
-        const i = (at + (action === 'next-tab' ? s : n - s)) % n;
-        if (!browser.isFolded(browser.tabs.get(browser.order[i]))) return pick(i);
-      }
-      return pick((at + (action === 'next-tab' ? 1 : n - 1)) % n);
-    }
-    case 'move-tab-left': case 'move-tab-right': return browser.stepTab(tab.id, action === 'move-tab-left' ? -1 : 1);
-    case 'group-new': return browser.emit('group-edit', browser.addToGroup(tab.id), browser.kindOf(tab));
-    case 'group-remove': return browser.removeFromGroup(tab.id);
-    case 'group-fold': { const g = tab.groupId != null && browser.groups[browser.kindOf(tab)].tabGroups.get(tab.groupId); return g && browser.updateGroup(g.id, { collapsed: !g.collapsed }); }
-    case 'tab-last': return pick(browser.order.length - 1);
-    case 'fullscreen': if (leavePageFs()) return; return win && win.setFullScreen(!win.isFullScreen()); // F11 in a page's own fullscreen ends that first
-    case 'print': return wc && wc.print();
-    case 'save-page': return wc && /^https?:/i.test(wc.getURL()) && wc.downloadURL(wc.getURL()); // to NovaDM's downloader
-    case 'open-file': return openFileInTab();
-    case 'view-source': return /^https?:/i.test(tab.url || '') && browser.createTab({ url: 'view-source:' + tab.url, openerPartition: tab.id });
-    case 'devtools': return wc && wc.toggleDevTools();
-    case 'devtools-console': return wc && devTools(wc, 'DevToolsAPI.showPanel("console")');
-    case 'devtools-inspect': return wc && devTools(wc, 'DevToolsAPI.enterInspectElementMode()');
-    case 'menu': setPanel(true); return sendUI('open-panel', { name: 'menu' });
-    case 'history-panel': setPanel(true); overlayView.webContents.focus(); return sendUI('open-panel', { name: 'history', toggle: true });
-    case 'tab-search': setPanel(true); overlayView.webContents.focus(); return sendUI('open-panel', { name: 'tabsearch' });
-    case 'task-manager': return showTaskManager();
-    case 'shortcut-list': return showShortcutList();
-    default:
-      if (/^tab-[1-8]$/.test(action)) return pick(Number(action.slice(4)) - 1);
-      if (action.startsWith('zoom') && wc) return browser.zoom(tab, action);
-  }
+  if (Object.hasOwn(SHORTCUT_ACTIONS, action)) return SHORTCUT_ACTIONS[action](tab, tab.wc);
+  if (/^tab-[1-8]$/.test(action)) return pickTab(Number(action.slice(4)) - 1);
+  if (action.startsWith('zoom') && tab.wc) return browser.zoom(tab, action);
 }
 
 // Ctrl+Shift+J / C: open DevTools (if closed), then the Console or the element picker, as in Chrome.

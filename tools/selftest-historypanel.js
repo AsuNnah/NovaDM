@@ -5,6 +5,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { finish } = require('./in-app');
 const http = require('http');
 const { BaseWindow } = require('electron');
 
@@ -95,12 +96,8 @@ module.exports = async ({ app, browser, ipc, browsing, chromeView }) => {
     c.privateShowsNothing = !!ps && ps.rows === 0 && /private/i.test(ps.empty);
     c.privateNoWayToFullHistory = !!ps && ps.buttons === 0; // trash and … would open the normal History page
     c.privateHandlerEmpty = browser.inGroup('private', () => { const r = ipc['history.panel']({}); return r.private === true && !r.items.length && !r.closed.length; });
-
-    result.ok = Object.values(c).every(Boolean);
   } catch (e) {
     result.fatal = String((e && e.stack) || e);
   }
-  try { if (server) server.close(); } catch {}
-  fs.writeFileSync(OUT, JSON.stringify(result, null, 2));
-  app.exit(0);
+  finish(app, OUT, result, { checks: c, server });
 };

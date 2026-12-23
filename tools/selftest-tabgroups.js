@@ -8,7 +8,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const http = require('http');
+const { namedTabs } = require('./in-app');
 
 const PHASE = process.env.NOVADM_V1_PHASE || '1';
 const OUT = path.join(os.tmpdir(), `novadm-selftest-tabgroups${PHASE === '2' ? '-2' : '-1'}.json`);
@@ -43,13 +43,7 @@ module.exports = async ({ app, browser, chromeView, settings }) => {
     }
 
     settings.set({ restoreTabs: true });
-    const server = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(`<title>${req.url.slice(1) || 'home'}</title><body>${req.url}</body>`); });
-    await new Promise((r) => server.listen(0, '127.0.0.1', r));
-    const base = `http://127.0.0.1:${server.address().port}/`;
-    const first = browser.activeId;
-    const [A, B, C, D, E] = ['A', 'B', 'C', 'D', 'E'].map((n) => browser.createTab({ url: base + n }));
-    browser.closeTab(first);
-    await until(() => [A, B, C, D, E].every((id) => t(id).title.length === 1));
+    const { server, base, ids: [A, B, C, D, E] } = await namedTabs(browser, ['A', 'B', 'C', 'D', 'E'], until);
 
     // A new group: the strip asks for its name; typing it and Enter names the group.
     const g = browser.addToGroup(B);

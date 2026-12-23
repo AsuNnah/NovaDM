@@ -149,7 +149,7 @@ async function check(ref) {
     for (const x of await look(fetchJson)) findings.push({ ...x, what: `${name} ${v}`, where: 'add-on', fix: id === 'aria2' ? 'a newer aria2 in src/main/torrent/aria2.js' : 'users get the fix with the add-on\'s next release', about: '' });
     await sleep(7000);
     if (id !== 'ytdlp') { // OSV answers for yt-dlp; NVD for these
-      const open = await unmatched(fetchJson, name);
+      const open = (await unmatched(fetchJson, name)).filter((cve) => !skip.has(cve));
       if (open.length) notes.push(`${name}: ${open.length} problem(s) of the last 4 months are not matched to versions yet, so look at them by hand: ${open.slice(0, 12).map((x) => `[${x}](https://nvd.nist.gov/vuln/detail/${x})`).join(', ')}${open.length > 12 ? ', …' : ''}.`);
       await sleep(7000);
     }
