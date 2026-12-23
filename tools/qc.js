@@ -299,7 +299,7 @@ function mutation(mutate) {
   const config = path.join(dir, 'stryker.json');
   const own = JSON.parse(fs.readFileSync(path.join(root, 'stryker.config.json'), 'utf8'));
   const temp = path.join(dir, 't'); fs.mkdirSync(temp); // the tests run thousands of times and leave folders: 79 GB on 2026-12-23; gone with dir
-  const skip = ['check-private', ...readsSource(mutate)];
+  const skip = ['check-*', 'qc', 'qc-*', ...readsSource(mutate)]; // tests of these tools say nothing about the app
   fs.writeFileSync(config, JSON.stringify({ ...own, tap: { ...own.tap, testFiles: [`test/!(${skip.join('|')}).test.js`] },
     mutate, jsonReporter: { fileName: result }, tempDirName: path.join(dir, 'sandbox') }));
   let r;
