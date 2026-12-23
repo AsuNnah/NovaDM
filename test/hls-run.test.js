@@ -7,15 +7,14 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { EventEmitter } = require('events');
 const { HlsDownload } = require('../src/main/download/hls-dl');
 const { HttpError } = require('../src/main/net');
+const { answer: played, until } = require('./support/played-server');
 const diagnostics = require('../src/main/diagnostics');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-hls-run-'));
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const KB = 1024; let n = 0; const H = 'https://v.example/';
-const until = async (ok) => { for (let i = 0; i < 2000; i++) { if (await ok()) return true; await new Promise((r) => setTimeout(r, 2)); } return false; };
 const clock = (t, now = 1e9) => t.mock.timers.enable({ apis: ['Date'], now });
 
 /** An fMP4 piece: a box of that type, filled with one letter. */
@@ -25,11 +24,7 @@ const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a
 const list = (parts, { end = true, first = 0, head = '#EXT-X-MAP:URI="init"', dur = 4 } = {}) => `#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:${first}\n${head}\n${parts.map((p) => (p.startsWith('#') ? p : `#EXTINF:${dur},\n${p}`)).join('\n')}\n${end ? '#EXT-X-ENDLIST\n' : ''}`;
 const names = (k) => Array.from({ length: k }, (_, i) => `s${i}`);
 
-function answer(status, body = Buffer.alloc(0), headers = {}, more = {}) {
-  const res = new EventEmitter(); let paused = false; let sent = false; let ended = false; const conn = { status, headers, res, aborted: 0, abort() { this.aborted++; }, ...more };
-  const go = () => setImmediate(() => { if (paused || conn.aborted || ended) return; if (!sent && body.length) { sent = true; res.emit('data', body); return go(); } ended = true; res.emit('end'); });
-  res.pause = () => { paused = true; }; res.resume = () => { if (paused) { paused = false; go(); } }; go(); return conn;
-}
+const answer = (status, body, headers, more) => Object.assign(played(status, headers, body), more);
 /** files: { name: Buffer | text | (q, times) => answer | Buffer }. d.asked lists what was asked for; waits take no time. */
 function make(files = {}, o = {}) {
   const times = {}; const d = new HlsDownload({ id: 7, savePath: path.join(dir, `v${n++}.mp4`), playlistUrl: H + 'list', retryDelayMs: 100, retries: 2, patienceMs: 0,

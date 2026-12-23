@@ -6,27 +6,15 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { EventEmitter } = require('events');
 const { HttpDownload } = require('../src/main/download/http');
+const { answer, until } = require('./support/played-server');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-http-run-'));
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const KB = 1024; const MB = 1024 * KB;
 const FILE = Buffer.alloc(3 * MB); for (let i = 0; i < FILE.length; i += 4) FILE.writeUInt32LE((i * 2654435761) >>> 0, i);
 let n = 0;
-const until = async (ok) => { for (let i = 0; i < 2000; i++) { if (ok()) return true; await new Promise((r) => setTimeout(r, 2)); } return false; };
 
-/** An answer that sends `body` in pieces and then ends, is cut (`end: 'error' | 'aborted'`) or says nothing more ('silent'). */
-function answer(status, headers, body = Buffer.alloc(0), { end = 'end', step = 64 * KB } = {}) {
-  const res = new EventEmitter(); let off = 0; let paused = false; let ended = false; const conn = { status, headers, res, aborted: 0, abort() { this.aborted++; } };
-  const go = () => setImmediate(() => {
-    if (paused || conn.aborted || ended) return;
-    if (off < body.length) { const piece = body.subarray(off, off + step); off += step; res.emit('data', piece); return go(); }
-    ended = true; if (end === 'error') res.emit('error', new Error('cut')); else if (end !== 'silent') res.emit(end);
-  });
-  res.pause = () => { paused = true; }; res.resume = () => { if (paused) { paused = false; go(); } }; go();
-  return conn;
-}
 const part = (q, file = FILE, o = {}, more = {}) => {
   const [, a, b] = /^bytes=(\d+)-(\d*)$/.exec(q.range); const to = b === '' ? file.length - 1 : Number(b);
   return answer(206, { 'content-range': `bytes ${a}-${to}/${file.length}`, ...more }, file.subarray(Number(a), o.cut ? Number(a) + o.cut : to + 1), o);

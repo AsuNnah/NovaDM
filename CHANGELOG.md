@@ -14,6 +14,7 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ### Fixed: downloads
 - **An archive with a password** is now said to need one at once, instead of "unpacking" for up to half an hour.
+- **Recording a live WebM stream** no longer ends early when one part is missing on the server: the gap is skipped.
 
 ### Fixed: safer
 - **The second half of a double-click no longer answers the next question.** When one question closes and another opens under
