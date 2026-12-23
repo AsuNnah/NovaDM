@@ -444,7 +444,7 @@ async function main() {
     const r = coverageFindings(withInApp(coverage(), inApp ? JSON.parse(fs.readFileSync(inApp, 'utf8')) : {}), files, changed);
     const total = r.all + r.unmeasured;
     const pct = total ? Math.round((100 * r.hit) / total) : 100;
-    const line = base ? (total ? `Changed lines run by unit tests: ${r.hit} of ${total} (${pct} %; the aim is 80 %).${r.unmeasured ? ` ${r.unmeasured} of them are in files no unit test loads.` : ''}` : 'No changed line of src/main to measure.') : `Unit tests run ${pct} % of the lines of the files they load.`;
+    const line = base ? (total ? `Changed lines run by unit tests: ${r.hit} of ${total} (${pct} %; the aim is 80 %).${r.unmeasured ? ` ${r.unmeasured} of them are in files no unit test loads.` : ''}` : 'No changed line of src/main to measure.') : `${inApp ? 'Unit and in-app' : 'Unit'} tests run ${pct} % of the lines of the files they load.`;
     if (base && pct < 80) console.log(`::warning title=QC coverage::${line}`);
     report(r.findings, base ? 'Coverage of the lines this change adds' : 'Coverage of src/main', line, out, { group: 'tests', checks: ['coverage'] });
   } else if (cmd === 'failfirst' && base) {
