@@ -134,8 +134,9 @@ test('mutation testing: a broken copy that fills memory stops itself instead of 
 
 test('mutation testing: a broken copy that fills memory outside the JavaScript heap is stopped too (it reached 32 GB)', () => {
   // At most 400 MB: the watch is set to 200 MB here, and the loop ends by itself after 400.
-  const r = require('child_process').spawnSync(process.execPath, ['-r', path.join(__dirname, '..', 'tools', 'test-temp.js'), '-e', 'const keep = []; for (let i = 0; i < 400; i++) { keep.push(Buffer.alloc(1 << 20, 1)); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); }'], { timeout: 30000, env: { ...process.env, NOVADM_TEST_MEMORY_MB: '200' } });
-  assert.equal(r.signal, 'SIGKILL', 'stopped by its memory watch');
+  const r = require('child_process').spawnSync(process.execPath, ['-r', path.join(__dirname, '..', 'tools', 'test-temp.js'), '-e', 'const keep = []; for (let i = 0; i < 400; i++) { keep.push(Buffer.alloc(1 << 20, 1)); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); } console.log("ran to the end");'], { timeout: 30000, encoding: 'utf8', env: { ...process.env, NOVADM_TEST_MEMORY_MB: '200' } });
+  // Linux names the signal; Windows has none and gives an exit code.
+  assert.equal(r.stdout, '', 'stopped by its memory watch'); assert.ok(r.signal === 'SIGKILL' || r.status !== 0); assert.equal(r.error, undefined, 'before the time limit');
 });
 
 test('mutation testing: the memory watch is one thread, and adds no memory to a test', () => {

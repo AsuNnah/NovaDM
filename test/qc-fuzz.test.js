@@ -24,7 +24,7 @@ test('qc-fuzz --strict: a finding ends with exit code 1, without --strict with 0
   const { spawnSync } = require('child_process'); const fs = require('fs'); const os = require('os'); const path = require('path');
   // A stand-in for the DASH reader that always crashes, put in its place in the check's own threads.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-fz-')); const hook = path.join(dir, 'hook.js');
-  fs.writeFileSync(hook, "const M = require('module'); const load = M._load; M._load = function (id, ...r) { const m = load.call(this, id, ...r); return /media\\/dash/.test(id) ? new Proxy(m, { get: (t, k) => (typeof t[k] === 'function' ? () => { throw new TypeError('planted'); } : t[k]) }) : m; };");
+  fs.writeFileSync(hook, "const M = require('module'); const load = M._load; M._load = function (id, ...r) { const m = load.call(this, id, ...r); return /media[\\\\/]dash/.test(id) ? new Proxy(m, { get: (t, k) => (typeof t[k] === 'function' ? () => { throw new TypeError('planted'); } : t[k]) }) : m; };");
   const run = (...a) => spawnSync(process.execPath, ['-r', hook, path.join(__dirname, '..', 'tools', 'qc-fuzz.js'), '--only', 'dash', '--seconds', '1', ...a], { encoding: 'utf8' });
   const r = run('--strict');
   assert.match(r.stdout, /planted/); assert.equal(r.status, 1); assert.equal(run().status, 0);

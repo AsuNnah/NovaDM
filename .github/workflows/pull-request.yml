@@ -189,13 +189,14 @@ jobs:
         env:
           V: 1.7.12
           GH_TOKEN: ${{ github.token }}
+          FORMAT: '{{range $e := .}}::warning file={{$e.Filepath}},line={{$e.Line}},title=QC actionlint::{{$e.Message}}\n{{end}}'
         run: |
           cd "$RUNNER_TEMP"
           gh release download "v$V" --repo rhysd/actionlint --pattern "actionlint_${V}_linux_amd64.tar.gz" --pattern "actionlint_${V}_checksums.txt"
           grep "linux_amd64.tar.gz" "actionlint_${V}_checksums.txt" | sha256sum -c -
           tar xzf "actionlint_${V}_linux_amd64.tar.gz" actionlint
           cd "$GITHUB_WORKSPACE"
-          "$RUNNER_TEMP/actionlint" -format '{{range $e := .}}::warning file={{$e.Filepath}},line={{$e.Line}},title=QC actionlint::{{$e.Message}}\n{{end}}'
+          "$RUNNER_TEMP/actionlint" -format "$FORMAT"
       - name: zizmor (security of the workflow files)
         if: ${{ !cancelled() }}
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
