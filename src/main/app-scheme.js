@@ -10,7 +10,7 @@ const UI_DIR = path.join(__dirname, '..', 'ui');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.woff2': 'font/woff2' };
 
 // What an ad script is replaced with (adblock.js). A page's own security policy must not stop it: bypassCSP.
-const STANDIN = 'novadm-standin';
+const STANDIN = 'standin';
 
 // Before app 'ready' (Electron's rule for privileged schemes).
 function registerPrivileged(protocol) {

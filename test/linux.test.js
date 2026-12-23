@@ -181,7 +181,9 @@ test('L10: the release builds, installs and checks the .deb, and publishes it wi
   // What may write a release runs no code from packages; what builds may only read, and only after the gate (audit of 2026-12-23).
   assert.doesNotMatch(job('publish'), /\bnpm\b|npx/);
   for (const name of ['linux', 'windows']) { assert.match(job(name), /needs: \[plan, gate, test\]/); assert.doesNotMatch(job(name), /: write|GH_TOKEN/); }
-  assert.match(job('gate'), /code-scanning\/alerts[\s\S]*check_name=Result/);
+  // Semgrep's alerts have no security level, only "error"; and a job of the pull request's own can be called "Result", so the workflow itself is asked.
+  assert.match(job('gate'), /for name in analyze semgrep "osv-scanner \/ osv-scan"[\s\S]*code-scanning\/alerts[\s\S]*rule\.severity == "error"[\s\S]*workflows\/pull-request\.yml\/runs\?head_sha=/); assert.match(job('publish'), /pattern: '\{linux,windows\}'/);
+  assert.match(job('publish'), /gh attestation verify .* \|\| exit 1/, 'in a loop only the last result counts');
   const linux = job('linux');
   for (const step of [/npm run dist:linux/, /check-private\.js --build dist\/linux-unpacked/, /apt-get install -y "\.\/dist\/NovaDM-\$VERSION-amd64\.deb"/, /check-build-security\.js --exe \/opt\/NovaDM\/novadm/, /gnome-keyring-daemon --unlock/])
     assert.match(linux, step);

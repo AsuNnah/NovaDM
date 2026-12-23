@@ -13,7 +13,7 @@ module.exports = async ({ app, overlayView, addFlow, downloads, settings, setPan
     const wc = overlayView.webContents;
     const js = (code) => wc.executeJavaScript(code);
     const at = async (sel) => { for (let i = 0; i < 100; i++) { const p = await js(`(() => { const e = ${sel}; if (!e) return null; const r = e.getBoundingClientRect(); return r.width ? { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) } : null; })()`); if (p) return p; await sleep(20); } throw new Error('not shown: ' + sel); };
-    const click = (p) => { for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, ...p, button: 'left', clickCount: 1 }); };
+    const mouse = (type, p) => wc.sendInputEvent({ type, ...p, button: 'left', clickCount: 1 }); const click = (p) => { mouse('mouseDown', p); mouse('mouseUp', p); };
     const enter = () => { for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode: 'Enter' }); };
     const added = () => downloads.list().length;
     const GO = "document.getElementById('na-go')";
@@ -29,8 +29,10 @@ module.exports = async ({ app, overlayView, addFlow, downloads, settings, setPan
     setPanel(true); wc.send('novadm:event', 'permission-ask', { ask: 1, origin: 'https://site.example', permission: 'geolocation' });
     const ALLOW = "[...document.querySelectorAll('.acts button')].find((b) => b.textContent === 'Allow')";
     const allow = await at(ALLOW); click(allow); await sleep(100); result.permissionStillAsked = await js(`!!(${ALLOW})`);
-    await sleep(500); click(allow); await sleep(200); result.permissionAnswered = !(await js(`!!(${ALLOW})`));
-    result.ok = result.afterDoubleClick === 1 && result.stillAsking === 'b.bin' && result.afterRealClick === 2 && result.afterEnter === 3 && result.permissionStillAsked && result.permissionAnswered;
+    // Pressed in the first moment and let go after it: still the click that was meant for something else.
+    mouse('mouseDown', allow); await sleep(500); mouse('mouseUp', allow); await sleep(200); result.slowClickStopped = await js(`!!(${ALLOW})`);
+    click(allow); await sleep(200); result.permissionAnswered = !(await js(`!!(${ALLOW})`));
+    result.ok = result.afterDoubleClick === 1 && result.stillAsking === 'b.bin' && result.afterRealClick === 2 && result.afterEnter === 3 && result.permissionStillAsked && result.slowClickStopped && result.permissionAnswered;
   } catch (e) { result.fatal = String((e && e.stack) || e); }
   fs.writeFileSync(path.join(os.tmpdir(), 'novadm-selftest-doubleclick.json'), JSON.stringify(result, null, 2));
   app.exit(0);

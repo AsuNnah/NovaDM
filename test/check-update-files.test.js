@@ -17,5 +17,6 @@ test('update files: the right ones pass; a changed installer, another version, a
   put(exe, 'evil'); assert.match(problems('2.0.0', dir).join(), /^NovaDM-Setup.*SHA-512/); good();
   put('latest-linux.yml', yml('1.0.0', deb, 'deb')); assert.match(problems('2.0.0', dir).join(), /^latest-linux\.yml names version/); good();
   put('latest.yml', yml('2.0.0', 'x.exe', 'win')); assert.match(problems('2.0.0', dir).join(), /names the file "x\.exe"/); good();
-  fs.rmSync(path.join(dir, deb)); fs.rmSync(path.join(dir, `${exe}.blockmap`)); assert.equal(problems('2.0.0', dir).length, 2);
+  fs.rmSync(path.join(dir, deb)); fs.rmSync(path.join(dir, `${exe}.blockmap`)); assert.equal(problems('2.0.0', dir).length, 2); good();
+  for (const f of ['NovaDM-Portable-2.0.0.exe', 'NovaDM-2.0.0-sbom.cdx.json']) put(f, ''); assert.deepStrictEqual(problems('2.0.0', dir), []); put('NovaDM-Portable-1.0.0.exe', ''); assert.deepStrictEqual(problems('2.0.0', dir), ['NovaDM-Portable-1.0.0.exe does not belong to this release']);
 });

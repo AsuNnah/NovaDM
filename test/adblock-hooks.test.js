@@ -45,10 +45,11 @@ test('an ad is cancelled and counted for its tab; the page itself, other files a
 
 test('a script a page can\'t do without is replaced by an empty one', async () => {
   const b = make({}, RULES); b.engine.updateResources(JSON.stringify({ redirects: [{ name: 'noop.js', aliases: [], body: '(()=>{})()', contentType: 'application/javascript' }], scriptlets: [] }), 'v'); const { ask } = session(b);
-  const to = ask({ url: 'https://swap.example/x.js', resourceType: 'script' }).redirectURL; assert.match(to, /^novadm-standin:\/\/[0-9a-f-]{36}\/noop\.js$/, 'Chromium refuses a data: address here'); assert.equal(b.count(1), 0);
+  const get = () => ask({ url: 'https://swap.example/x.js', resourceType: 'script' }).redirectURL; const to = get(); assert.match(to, /^standin:\/\/[0-9a-f-]{36}\/$/, 'Chromium refuses a data: address here'); assert.equal(b.count(1), 0);
   const r = await b.serveStandin({ url: to }); assert.deepStrictEqual([r.status, await r.text(), r.headers.get('content-type'), r.headers.get('access-control-allow-origin')], [200, '(()=>{})()', 'application/javascript', '*']);
-  for (const url of ['novadm-standin://noop/noop.js', to.replace('noop.js', 'other.js')]) assert.equal((await b.serveStandin({ url })).status, 404, 'a page that guesses learns nothing');
-  assert.notEqual(make().standinHost, b.standinHost);
+  for (const url of ['standin://noop/', to]) assert.equal((await b.serveStandin({ url })).status, 404, 'an address works once: a page that reads it can\'t use it past its own policy');
+  assert.notEqual(new URL(get()).host, new URL(to).host, 'never the same twice: two sites, or a private window, can\'t tell by it that it is the same person');
+  const first = get(); for (let i = 0; i < 1000; i++) get(); assert.equal((await b.serveStandin({ url: first })).status, 404); assert.equal(b.standins.size, 1000, 'those never fetched don\'t pile up');
 });
 
 test('Guard off in a private window stays there', (t) => {

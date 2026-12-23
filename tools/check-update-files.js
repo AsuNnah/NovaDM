@@ -17,7 +17,10 @@ function problems(version, dir) {
     if (said('path') !== file) out.push(`${yml} names the file "${said('path')}"`);
     if (said('sha512') !== crypto.createHash('sha512').update(fs.readFileSync(path.join(dir, file))).digest('base64')) out.push(`${file}: its SHA-512 is not the one in ${yml}`);
   }
-  if (!fs.existsSync(path.join(dir, `NovaDM-Setup-${version}.exe.blockmap`))) out.push('the blockmap is missing');
+  const setup = `NovaDM-Setup-${version}.exe`;
+  if (!fs.existsSync(path.join(dir, `${setup}.blockmap`))) out.push('the blockmap is missing');
+  const ours = ['latest.yml', 'latest-linux.yml', setup, `${setup}.blockmap`, `NovaDM-${version}-amd64.deb`, `NovaDM-Portable-${version}.exe`, `NovaDM-${version}-sbom.cdx.json`];
+  for (const f of fs.readdirSync(dir)) if (!ours.includes(f)) out.push(`${f} does not belong to this release`); // everything in dir is published
   return out;
 }
 

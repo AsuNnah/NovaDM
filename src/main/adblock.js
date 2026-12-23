@@ -105,8 +105,7 @@ class AdBlocker extends EventEmitter {
     this.phishAllowed = new Set(); // sites the user chose to open anyway, until NovaDM closes
     this.myApplied = []; // My filters now in the engine
     this.myStatus = { rules: 0, bad: [] };
-    this.standins = new Map(); // file name -> data: address, of the replacements used so far
-    this.standinHost = crypto.randomUUID(); // new at every start, so a page can't ask for one to find out that this is NovaDM
+    this.standins = new Map(); // one-time name -> data: address, of the replacements not fetched yet
     this.earlyTabs = new WeakSet(); // tab pages whose preload runs the scriptlets at document start (EARLY_CH)
   }
 
@@ -126,15 +125,18 @@ class AdBlocker extends EventEmitter {
   }
 
   /** The internal address of a replacement: Chromium refuses to send a request on to a data: address, the page got an error. */
-  standinUrl({ filename, dataUrl }) {
-    this.standins.set(filename, dataUrl);
-    return `${STANDIN}://${this.standinHost}/${encodeURIComponent(filename)}`;
+  // A page can read it, so every one is used once: a name that stays would tell two sites that it is the same person.
+  standinUrl({ dataUrl }) {
+    const once = crypto.randomUUID();
+    this.standins.set(once, dataUrl);
+    if (this.standins.size > 1000) this.standins.delete(this.standins.keys().next().value); // asked for and never fetched
+    return `${STANDIN}://${once}/`;
   }
 
   /** Answers standinUrl(); set up before the first page opens (a page keeps the schemes that were there when it opened). */
   async serveStandin(req) {
-    const u = new URL(req.url);
-    const dataUrl = u.host === this.standinHost && this.standins.get(decodeURIComponent(u.pathname.slice(1)));
+    const once = new URL(req.url).host;
+    const dataUrl = this.standins.get(once); this.standins.delete(once);
     if (!dataUrl) return new Response('', { status: 404 });
     const r = await globalThis.fetch(dataUrl); // only decodes it
     return new Response(r.body, { headers: { 'content-type': r.headers.get('content-type'), 'access-control-allow-origin': '*' } });
