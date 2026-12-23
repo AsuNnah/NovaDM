@@ -114,3 +114,10 @@ test('qc repeat: a test that fails now and then, and a file without tests, are b
   put('test/empty.test.js', "'use strict';\n"); put('test/some.test.js', "const fs = require('fs'); let n = 0; try { n = +fs.readFileSync(__dirname + '/n'); } catch {} fs.writeFileSync(__dirname + '/n', String(n + 1)); require('node:test')('t', () => require('node:assert').ok(n !== 12));\n"); git('add', '.'); git('commit', '-qm', 'tests');
   const r = require(path.join(root, 'tools', 'qc.js')).repeat(base, 15); assert.deepStrictEqual(r.findings.map((f) => `${f.rule} ${f.file}`), ['empty test/empty.test.js', 'unstable test/some.test.js'], 'the 13th run: ten would have missed it'); fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('mutation testing: what a test leaves in the temp folder goes with it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-tth-')); const old = path.join(dir, 'novadm-tt-killed'); fs.mkdirSync(old); fs.utimesSync(old, 1, 1);
+  const out = execFileSync(process.execPath, ['-r', path.join(__dirname, '..', 'tools', 'test-temp.js'), '-e', "const d = require('os').tmpdir(); require('fs').writeFileSync(d + '/left', 'x'); console.log(d);"], { env: { ...process.env, TMPDIR: dir, TEMP: dir, TMP: dir }, encoding: 'utf8' });
+  assert.match(out, /novadm-tt-/); assert.deepStrictEqual(fs.readdirSync(dir), []); fs.rmSync(dir, { recursive: true, force: true });
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'stryker.config.json'), 'utf8')).tap.nodeArgs.slice(0, 2), ['-r', './tools/test-temp.js']);
+});

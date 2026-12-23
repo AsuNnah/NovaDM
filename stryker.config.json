@@ -4,7 +4,7 @@
   "plugins": ["@stryker-mutator/tap-runner"],
   "tap": {
     "testFiles": ["test/!(check-private).test.js"],
-    "nodeArgs": ["--test-reporter=tap"]
+    "nodeArgs": ["-r", "./tools/test-temp.js", "--test-reporter=tap"]
   },
   "coverageAnalysis": "perTest",
   "reporters": ["json", "progress"],
