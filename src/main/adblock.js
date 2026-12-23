@@ -1,10 +1,12 @@
 'use strict';
 // Ad/tracker blocker built on the Ghostery engine, with a per-site whitelist and per-tab block
 // counts. Network blocking + CSP + cosmetic (element-hiding) filters. Lists are cached to disk.
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { EventEmitter } = require('events');
 const { app, ipcMain } = require('electron');
+const { STANDIN } = require('./app-scheme');
 // List downloads go through Chromium's network stack, so a proxy or country profile applies (SEC-111), not Node's fetch;
 // through net.js, which signs in to a proxy that asks (net.fetch has no sign-in and gets 407).
 const fetch = (url) => require('./net').fetchBuffer(url, { timeoutMs: 60000 }).then((r) => {
@@ -103,6 +105,8 @@ class AdBlocker extends EventEmitter {
     this.phishAllowed = new Set(); // sites the user chose to open anyway, until NovaDM closes
     this.myApplied = []; // My filters now in the engine
     this.myStatus = { rules: 0, bad: [] };
+    this.standins = new Map(); // file name -> data: address, of the replacements used so far
+    this.standinHost = crypto.randomUUID(); // new at every start, so a page can't ask for one to find out that this is NovaDM
     this.earlyTabs = new WeakSet(); // tab pages whose preload runs the scriptlets at document start (EARLY_CH)
   }
 
@@ -119,6 +123,21 @@ class AdBlocker extends EventEmitter {
     if (added.length || removed.length) this.engine.updateFromDiff({ added, removed });
     this.myApplied = rules;
     return this.myStatus;
+  }
+
+  /** The internal address of a replacement: Chromium refuses to send a request on to a data: address, the page got an error. */
+  standinUrl({ filename, dataUrl }) {
+    this.standins.set(filename, dataUrl);
+    return `${STANDIN}://${this.standinHost}/${encodeURIComponent(filename)}`;
+  }
+
+  /** Answers standinUrl(); set up before the first page opens (a page keeps the schemes that were there when it opened). */
+  async serveStandin(req) {
+    const u = new URL(req.url);
+    const dataUrl = u.host === this.standinHost && this.standins.get(decodeURIComponent(u.pathname.slice(1)));
+    if (!dataUrl) return new Response('', { status: 404 });
+    const r = await globalThis.fetch(dataUrl); // only decodes it
+    return new Response(r.body, { headers: { 'content-type': r.headers.get('content-type'), 'access-control-allow-origin': '*' } });
   }
 
   /** Load the phishing lists (cached for a day). Failure leaves the check off until the next try. */
@@ -299,7 +318,7 @@ class AdBlocker extends EventEmitter {
       if (request.type === 'other') request.guessTypeOfRequest();
       if (request.isMainFrame()) return callback({});
       const { redirect, match } = this.engine.match(request);
-      if (redirect) return callback({ redirectURL: redirect.dataUrl });
+      if (redirect) return callback({ redirectURL: this.standinUrl(redirect) });
       if (match) { this.bump(details.webContents); return callback({ cancel: true }); }
       callback({});
     });

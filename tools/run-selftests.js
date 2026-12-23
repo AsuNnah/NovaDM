@@ -14,7 +14,7 @@ const WIN = process.platform === 'win32';
 const TIMEOUT_MS = 300000;
 const NOT_TESTS = ['playstart', 'ram', 'uiperf']; // measurements, no pass or fail
 // Tests of a restart: the app runs twice on one profile, with this variable set to 1, then 2.
-const TWICE = { v1: 'NOVADM_V1_PHASE', v12: 'NOVADM_V1_PHASE', keepsignin: 'KEEP_PHASE' };
+const TWICE = { v1: 'NOVADM_V1_PHASE', v12: 'NOVADM_V1_PHASE', keepsignin: 'KEEP_PHASE', adblock: 'ADBLOCK_PHASE' };
 
 /** '' when the test's result file says it passed, else what went wrong. A crash may leave a file without `ok`. */
 function problem(r) {
