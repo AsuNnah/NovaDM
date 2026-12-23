@@ -92,3 +92,10 @@ test('a cut-off archive, a locked one and a name Windows keeps for itself end wi
   assert.equal(typeof con.r.ok, 'boolean');
   assert.deepStrictEqual(con.out, []);
 });
+
+test('the downloads list says why an archive could not be unpacked', () => {
+  const { dlLine } = require('../src/ui/format');
+  const text = JSON.stringify(dlLine({ state: 'done', completedAt: Date.now(), size: 5, extract: 'error', extractError: 'it has a password, open it with a program that asks for it' }, []));
+  assert.match(text, /could not be unpacked: it has a password/);
+  assert.doesNotMatch(JSON.stringify(dlLine({ state: 'done', completedAt: Date.now(), size: 5, extract: 'error' }, [])), /unpacked:/);
+});

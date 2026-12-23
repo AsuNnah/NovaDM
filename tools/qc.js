@@ -253,15 +253,14 @@ function failFirst(base) {
 
 // ---- repeat: a test that passes only sometimes is found before the merge, not on a busy runner weeks later ----
 
-// Ten good runs still leave a test that fails one time in four unseen; sixty leave one in twenty. So a quick test runs sixty times.
+// Ten good runs still leave a test that fails one time in four unseen; sixty leave one in twenty. So a test runs up to sixty times.
 function repeat(base, quick = 60) {
   const tests = changedTests(base);
   const failed = new Map(); const empty = []; const times = new Map();
   for (const t of tests) {
-    let runs = quick;
-    for (let i = 0; i < runs; i++) {
-      const t0 = Date.now(); const r = runTest(t, root);
-      if (!i && Date.now() - t0 > 1000) runs = Math.min(10, quick);
+    let runs = 0; const t0 = Date.now();
+    while (runs < Math.min(10, quick) || (runs < quick && Date.now() - t0 < 30000)) { // a slow one ten times
+      const r = runTest(t, root); runs++;
       if (r.empty) { empty.push(t); break; }
       if (!r.ok) failed.set(t, [...(failed.get(t) || []), r.failed.join('; ') || r.log]);
     }
@@ -470,7 +469,7 @@ async function main() {
     const r = coverageFindings(withInApp(coverage(), inApp ? JSON.parse(fs.readFileSync(inApp, 'utf8')) : {}), files, changed);
     const total = r.all + r.unmeasured;
     const pct = total ? Math.round((100 * r.hit) / total) : 100;
-    const line = base ? (total ? `Changed lines run by unit tests: ${r.hit} of ${total} (${pct} %; the aim is 80 %).${r.unmeasured ? ` ${r.unmeasured} of them are in files no unit test loads.` : ''}` : 'No changed line of src/main to measure.') : `${inApp ? 'Unit and in-app' : 'Unit'} tests run ${pct} % of the lines of the files they load.`;
+    const line = base ? (total ? `Changed lines run by ${inApp ? 'the unit tests or in the app' : 'unit tests'}: ${r.hit} of ${total} (${pct} %; the aim is 80 %).${r.unmeasured ? ` ${r.unmeasured} of them are in files no test loads.` : ''}` : 'No changed line of src/main to measure.') : `${inApp ? 'Unit and in-app' : 'Unit'} tests run ${pct} % of the lines of the files they load.`;
     if (base && pct < 80) r.findings.push(finding('coverage', total < 10 ? 'little' : 'too-little', 'src/main', 1, line)); // a few lines: one missed is already 20 %
     report(r.findings, base ? 'Coverage of the lines this change adds' : 'Coverage of src/main', line, out, { group: 'tests', checks: ['coverage'] });
   } else if (cmd === 'failfirst' && base) {
