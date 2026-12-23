@@ -1,8 +1,8 @@
 'use strict';
 // NovaDM's download engine against servers, disks and moments that go wrong. Each case may end in two ways only: the
 // exact file, or a clear error. A wrong or short file marked as finished is the worst a download manager can do.
-// Report only.
-//   node tools/qc-downloads.js [--group content,sizes,versions,compression,disk,kills,limits] [--out findings.json]
+// With --strict (pull requests) one wrong case fails the run; at night it is filed as an issue.
+//   node tools/qc-downloads.js [--strict] [--group content,sizes,versions,compression,disk,kills,limits] [--out findings.json]
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -183,7 +183,7 @@ const GROUPS = {
 };
 
 async function main() {
-  const { arg, git, annotation } = require('./qc');
+  const { arg, git, annotation, strict } = require('./qc');
   const groups = arg('--group', Object.keys(GROUPS).join(',')).split(',');
   const findings = []; const rows = [];
   for (const g of groups) {
@@ -201,7 +201,8 @@ async function main() {
   for (const f of findings) console.log(annotation(f));
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Downloads when things go wrong\n\n| Group | Case | Result | Time |\n|---|---|---|---|\n${rows.join('\n')}\n\n`);
   if (arg('--out')) fs.writeFileSync(arg('--out'), JSON.stringify({ commit: git('rev-parse', 'HEAD').trim(), group: 'downloads', checks: groups.map((g) => `downloads-${g}`), findings }));
-  process.exit(0); // a stuck engine may leave a timer behind
+  strict(findings, () => true);
+  process.exit(); // a stuck engine may leave a timer behind
 }
 
 if (process.argv[2] === '--child') engine(process.argv[3], process.argv[4]).start();

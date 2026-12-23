@@ -128,7 +128,8 @@ async function main() {
   const text = `### Install, update, remove on ${WIN ? 'Windows' : 'Linux'}: ${findings.length ? `${findings.length} problem(s)` : 'all good'}\n${findings.map((f) => `- ${f.rule}: ${f.message}`).join('\n')}\n`;
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
   for (const f of findings) console.log(`::warning title=QC install/${f.rule}::${f.message.replace(/\n/g, ' ')}`);
+  if (process.argv.includes('--strict') && findings.length) process.exitCode = 1;
   if (arg('--out')) fs.writeFileSync(arg('--out'), JSON.stringify({ commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), group: 'release', checks: ['install'], findings }));
 }
 
-main().then(() => process.exit(0), (e) => { console.error(e.stack || e); process.exit(1); });
+main().then(() => process.exit(), (e) => { console.error(e.stack || e); process.exit(1); });

@@ -18,6 +18,7 @@ test('trends: worse twice in a row against the same release is a finding, one ba
 test('trends: medians leave out a number one side lacks', () => {
   const r = (ms) => ({ 'small-256k': { ms }, uiperf: {} });
   assert.deepStrictEqual(medians([r(1), r(3), r(90)], [r(4), r(5), r(6)]), { 'small-256k.ms': [3, 5] });
+  assert.deepStrictEqual(medians([r(1), r(3)], [r(9), r(1), r(5), r(4)]), { 'small-256k.ms': [2, 4.5] }, 'an even number of rounds: the mean of the middle two');
 });
 
 test('trends: a test that needed a second try twice is unstable; one that always fails is broken, not unstable', () => {

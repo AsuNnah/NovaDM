@@ -1,5 +1,6 @@
 'use strict';
-// Quality checks for GitHub workflows. Report only: always exits 0 unless a check itself can't run.
+// Quality checks for GitHub workflows. Exits 0 with findings (they are reported), 1 when the check itself can't run, and with
+// --strict (pull requests) also 1 for the findings that must not be merged: see blocks().
 // With --base (a pull request): only findings on lines the change adds, as warnings on the PR.
 // Without: every finding, for tools/qc-issues.js to file as issues. Commands: see USAGE below.
 const fs = require('fs');
@@ -26,6 +27,17 @@ async function lint(files) {
     return finding(slop ? 'slop' : 'lint', slop ? m.ruleId.slice(5) : m.ruleId || 'parse-error',
       path.relative(root, r.filePath).split(path.sep).join('/'), m.line, m.message); // git's names use /
   }));
+}
+
+/** Findings a pull request may not be merged with. The rest (copied code, an open to-do, a changed picture) stays a warning. */
+const blocks = (f) => f.check === 'lint' || f.check === 'repeat' || f.check === 'accessibility'
+  || ['slop/placeholder', 'unused/files', 'unused/file', 'failfirst/no-test', 'failfirst/no-proof', 'coverage/too-little', 'screens/broken', 'screens/not-listed'].includes(`${f.check}/${f.rule}`);
+/** With --strict: exit code 1 when one of the findings blocks (exitCode, so that everything is still printed). */
+function strict(findings, bad = blocks) {
+  const stop = process.argv.includes('--strict') ? findings.filter(bad) : [];
+  if (!stop.length) return;
+  console.log(`::error::Not to be merged like this: ${stop.length} finding(s), ${data([...new Set(stop.map((f) => `${f.check}/${f.rule}`))].join(', '))}`);
+  process.exitCode = 1;
 }
 
 /** An export used as a member (`const net = require('./net'); net.probe(…)`), which Knip doesn't count for CommonJS. */
@@ -205,7 +217,8 @@ function failedTests(tap) {
 
 function runTest(file, cwd) {
   const r = spawnSync(process.execPath, ['--test', '--test-timeout=120000', '--test-force-exit', '--test-reporter=tap', file], { cwd, encoding: 'utf8', maxBuffer: 1 << 28, env: testEnv() });
-  return { ok: r.status === 0, ran: /^# tests [1-9]/m.test(r.stdout), log: (r.stderr || r.stdout).slice(0, 500), failed: failedTests(r.stdout) };
+  return { ok: r.status === 0, ran: /^# tests [1-9]/m.test(r.stdout),
+    empty: r.status === 0 && (r.stdout.match(/^# Subtest: .*/gm) || []).every((l) => l.endsWith(path.basename(file))) /* Node counts a file without tests as one test */, proof: /^\s*code: '?ERR_ASSERTION/m.test(r.stdout), log: (r.stderr || r.stdout).slice(0, 500), failed: failedTests(r.stdout) };
 }
 
 function failFirst(base) {
@@ -222,13 +235,15 @@ function failFirst(base) {
     fs.symlinkSync(path.join(root, 'node_modules'), path.join(old, 'node_modules'), 'junction');
     // The change's whole test folder, so helpers and fixtures it added come along; the app code stays old.
     fs.cpSync(path.join(root, 'test'), path.join(old, 'test'), { recursive: true });
-    const weak = [];
+    const weak = []; let proof = false; // a check that failed; a file that isn't there on the old code proves nothing
     for (const t of tests) {
       const r = runTest(t, old);
+      proof ||= r.proof;
       if (!r.ran) throw new Error(`no test ran in ${t} on the old code: ${r.log}`);
       if (r.ok) weak.push(t);
     }
-    return { findings: weak.map((t) => finding('failfirst', 'passes-on-old-code', t, 1, 'This test also passes on the code before the fix, so it doesn\'t prove the fix. Fine if it covers something else; otherwise make it check what was broken.')),
+    return { findings: [...weak.map((t) => finding('failfirst', 'passes-on-old-code', t, 1, 'This test also passes on the code before the fix, so it doesn\'t prove the fix. Fine if it covers something else; otherwise make it check what was broken.')),
+      ...(proof ? [] : [finding('failfirst', 'no-proof', tests[0], 1, 'No changed test fails on the code before the fix because of something it checks (an assertion). A missing file or function alone proves nothing.')])],
       text: tests.map((t) => `- \`${t}\`: ${weak.includes(t) ? 'also passes' : 'fails, as it should,'} on the code before the change`).join('\n') };
   } finally {
     git('worktree', 'remove', '--force', old);
@@ -238,17 +253,23 @@ function failFirst(base) {
 
 // ---- repeat: a test that passes only sometimes is found before the merge, not on a busy runner weeks later ----
 
-function repeat(base, runs = 10) {
+// Ten good runs still leave a test that fails one time in four unseen; sixty leave one in twenty. So a quick test runs sixty times.
+function repeat(base, quick = 60) {
   const tests = changedTests(base);
-  const failed = new Map();
-  for (let i = 0; i < runs && tests.length; i++) {
-    for (const t of tests) {
-      const r = runTest(t, root);
+  const failed = new Map(); const empty = []; const times = new Map();
+  for (const t of tests) {
+    let runs = quick;
+    for (let i = 0; i < runs; i++) {
+      const t0 = Date.now(); const r = runTest(t, root);
+      if (!i && Date.now() - t0 > 1000) runs = Math.min(10, quick);
+      if (r.empty) { empty.push(t); break; }
       if (!r.ok) failed.set(t, [...(failed.get(t) || []), r.failed.join('; ') || r.log]);
     }
+    times.set(t, runs);
   }
-  return { findings: [...failed].map(([t, n]) => finding('repeat', 'unstable', t, 1, `Failed ${n.length} of ${runs} runs in a row on the same code. ${[...new Set(n)].join(' | ')}`)),
-    text: tests.length ? `${tests.length} new or changed test file(s), ${runs} runs each.` : 'No new or changed test.' };
+  return { findings: [...empty.map((t) => finding('repeat', 'empty', t, 1, 'This test file runs no test.')),
+    ...[...failed].map(([t, n]) => finding('repeat', 'unstable', t, 1, `Failed ${n.length} of ${times.get(t)} runs in a row on the same code. ${[...new Set(n)].join(' | ')}`))],
+    text: tests.length ? `${tests.length} new or changed test file(s): ${[...times].map(([t, n]) => `\`${t}\` ${n}×`).join(', ')}.` : 'No new or changed test.' };
 }
 
 // ---- mutation: small breaks in the code that every test still passes (Stryker) ----
@@ -419,12 +440,13 @@ function report(shown, title, extra, out, meta = {}) {
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + '\n');
   else console.log(text);
   if (out) fs.writeFileSync(out, JSON.stringify({ commit: git('rev-parse', 'HEAD').trim(), ...meta, findings: shown }, null, 1));
+  strict(shown);
 }
 
 const USAGE = `usage: node tools/qc.js code [--base <ref>] [--out file]
        node tools/qc.js tests [--base <ref>] [--in-app file] [--out file]   coverage of src/main by the unit tests, and by the app's (run-selftests.js --coverage)
        node tools/qc.js failfirst --base <ref>                 a fix's new tests fail on the old code
-       node tools/qc.js repeat --base <ref>                    new and changed tests pass ten times in a row
+       node tools/qc.js repeat --base <ref>                    new and changed tests pass 10 times in a row, quick ones 60 times
        node tools/qc.js mutation (--base <ref> | --files <file[:from-to],...>) [--out file]
        node tools/qc.js ui [--base <ref>] [--out file] [--pictures folder]   screens, accessibility, wording
        node tools/qc.js shards                                 the weekly mutation jobs, as JSON`;
@@ -448,14 +470,14 @@ async function main() {
     const total = r.all + r.unmeasured;
     const pct = total ? Math.round((100 * r.hit) / total) : 100;
     const line = base ? (total ? `Changed lines run by unit tests: ${r.hit} of ${total} (${pct} %; the aim is 80 %).${r.unmeasured ? ` ${r.unmeasured} of them are in files no unit test loads.` : ''}` : 'No changed line of src/main to measure.') : `${inApp ? 'Unit and in-app' : 'Unit'} tests run ${pct} % of the lines of the files they load.`;
-    if (base && pct < 80) console.log(`::warning title=QC coverage::${line}`);
+    if (base && pct < 80) r.findings.push(finding('coverage', total < 10 ? 'little' : 'too-little', 'src/main', 1, line)); // a few lines: one missed is already 20 %
     report(r.findings, base ? 'Coverage of the lines this change adds' : 'Coverage of src/main', line, out, { group: 'tests', checks: ['coverage'] });
   } else if (cmd === 'failfirst' && base) {
     const r = failFirst(base);
     report(r.findings, 'A fix\'s tests on the code before the fix', r.text);
   } else if (cmd === 'repeat' && base) {
     const r = repeat(base);
-    report(r.findings, 'New and changed tests, run ten times', r.text);
+    report(r.findings, 'New and changed tests, run again and again', r.text);
   } else if (cmd === 'ui') {
     const r = ui(base, path.resolve(arg('--pictures') || path.join(os.tmpdir(), 'novadm-screens')));
     const words = wordingNow().filter((f) => !base || touches(f, changed));
@@ -480,4 +502,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e.message); process.exit(1); });
 
-module.exports = { git, arg, changedLines, touches, annotation, parseLcov, withInApp, coverageFindings, ranges, failFirst, shards, readsSource, usedAsMember, failedTests, uiFindings, wording };
+module.exports = { blocks, strict, git, arg, changedLines, touches, annotation, parseLcov, withInApp, coverageFindings, ranges, failFirst, repeat, shards, readsSource, usedAsMember, failedTests, uiFindings, wording };

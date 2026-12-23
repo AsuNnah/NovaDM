@@ -54,7 +54,10 @@ test('qc failfirst: a test that passes on the old code is flagged, a real one is
 
   put('test/a.test.js', testOf("require('../src/a')() > 0")); // true before and after the fix
   git('add', '.'); git('commit', '-qm', 'weak test');
-  assert.deepStrictEqual(failFirst(base).findings.map((f) => f.rule), ['passes-on-old-code']);
+  assert.deepStrictEqual(failFirst(base).findings.map((f) => f.rule), ['passes-on-old-code', 'no-proof']);
+
+  put('src/new.js', ''); put('test/a.test.js', "require('../src/new');\n" + testOf('true')); // fails on the old code only because the file isn't there
+  git('add', '.'); git('commit', '-qm', 'no proof'); assert.deepStrictEqual(failFirst(base).findings.map((f) => f.rule), ['no-proof']);
 
   put('test/a.test.js', testOf("require('../src/a')() === 2"));
   git('commit', '-qam', 'real test');
@@ -95,4 +98,19 @@ test('coverage counts what the app ran on top of the unit tests, also for a file
   const r = coverageFindings(cov, ['src/main/a.js', 'src/main/b.js', 'src/main/c.js'], null, text);
   assert.deepStrictEqual(r.findings.map((f) => [f.file, f.rule]), [['src/main/b.js', 'low'], ['src/main/c.js', 'not-loaded']]);
   assert.match(r.findings[0].message, /run 25 %.*untested: 1-3\./);
+});
+
+test('qc --strict: what must not be merged ends with exit code 1, the rest and a normal run do not', (t) => {
+  const { strict, blocks } = require('../tools/qc'); const was = process.argv; t.after(() => { process.argv = was; process.exitCode = undefined; }); t.mock.method(console, 'log', () => {});
+  const code = (args, ...f) => { process.argv = ['node', 'qc.js', ...args]; process.exitCode = undefined; strict(f.map((x) => { const [check, rule] = x.split('/'); return { check, rule }; })); const c = process.exitCode; process.exitCode = undefined; return c; };
+  for (const f of ['lint/no-eval', 'slop/placeholder', 'unused/files', 'repeat/unstable', 'repeat/empty', 'failfirst/no-proof', 'coverage/too-little', 'accessibility/color-contrast']) { assert.strictEqual(code(['--strict'], f), 1, f); assert.strictEqual(code([], f), undefined, f); }
+  assert.strictEqual(code(['--strict'], 'duplicate/copy', 'slop/todo-without-issue', 'coverage/untested', 'screens/changed', 'mutation/survived', 'failfirst/passes-on-old-code'), undefined); assert.strictEqual(blocks({ check: 'coverage', rule: 'little' }), false);
+});
+
+test('qc repeat: a test that fails now and then, and a file without tests, are both found', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'novadm-rep-')); const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { cwd: root, encoding: 'utf8' });
+  const put = (f, x) => { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), x); };
+  git('init', '-q'); put('tools/qc.js', fs.readFileSync(path.join(__dirname, '..', 'tools', 'qc.js'), 'utf8')); git('add', '.'); git('commit', '-qm', 'base'); const base = git('rev-parse', 'HEAD').trim();
+  put('test/empty.test.js', "'use strict';\n"); put('test/some.test.js', "const fs = require('fs'); let n = 0; try { n = +fs.readFileSync(__dirname + '/n'); } catch {} fs.writeFileSync(__dirname + '/n', String(n + 1)); require('node:test')('t', () => require('node:assert').ok(n !== 12));\n"); git('add', '.'); git('commit', '-qm', 'tests');
+  const r = require(path.join(root, 'tools', 'qc.js')).repeat(base, 15); assert.deepStrictEqual(r.findings.map((f) => `${f.rule} ${f.file}`), ['empty test/empty.test.js', 'unstable test/some.test.js'], 'the 13th run: ten would have missed it'); fs.rmSync(root, { recursive: true, force: true });
 });

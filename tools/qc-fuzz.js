@@ -1,8 +1,8 @@
 'use strict';
 // Random and broken input for everything in NovaDM that reads what a website, server or file says. Whatever comes in, a
 // parser may give a result or say clearly what is wrong; it may not crash on a missing value, hang, or let a file name
-// out of its folder. Report only.
-//   node tools/qc-fuzz.js [--seconds 20 (each)] [--seed 1234] [--only hls,names] [--base <ref>] [--out findings.json]
+// out of its folder. With --strict (pull requests) a finding fails the run.
+//   node tools/qc-fuzz.js [--strict] [--seconds 20 (each)] [--seed 1234] [--only hls,names] [--base <ref>] [--out findings.json]
 // A finding names its seed and input: add the input to test/ as a normal test when it is fixed.
 const fs = require('fs');
 const path = require('path');
@@ -123,7 +123,7 @@ function fuzz(name, seed, seconds) {
 }
 
 async function main() {
-  const { arg, git, annotation, changedLines } = require('./qc');
+  const { arg, git, annotation, changedLines, strict } = require('./qc');
   const seed = Number(arg('--seed', Math.floor(Math.random() * 2 ** 31)));
   const base = arg('--base');
   const changed = base && changedLines(base);
@@ -136,7 +136,8 @@ async function main() {
   const text = `### Broken input for the parsers (seed ${seed})\n\n| Parser | Inputs tried | Result |\n|---|---|---|\n${results.map((r) => `| ${r.name} | ${r.cases || ''} | ${r.broken ? `could not run: ${r.broken}` : r.why || 'fine'} |`).join('\n')}\n`;
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`); else console.log(text);
   if (arg('--out')) fs.writeFileSync(arg('--out'), JSON.stringify({ commit: git('rev-parse', 'HEAD').trim(), group: 'hostile', checks: [], findings })); // no checks: a night without luck must not close an issue
-  process.exit(results.some((r) => r.broken) ? 1 : 0);
+  strict(findings, () => true);
+  process.exit(results.some((r) => r.broken) ? 2 : undefined); // 2: the check itself is broken
 }
 
 if (!isMainThread && workerData?.shared) work(workerData);
