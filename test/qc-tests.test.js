@@ -124,3 +124,10 @@ test('mutation testing: what a test leaves in the temp folder goes with it', () 
   assert.match(out, /novadm-tt-/); assert.deepStrictEqual(fs.readdirSync(dir), []); fs.rmSync(dir, { recursive: true, force: true });
   assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'stryker.config.json'), 'utf8')).tap.nodeArgs.slice(0, 2), ['-r', './tools/test-temp.js']);
 });
+
+test('mutation testing: a broken copy that fills memory stops itself instead of the PC (2026-12-23: 119 GB, the desktop was killed)', () => {
+  const args = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'stryker.config.json'), 'utf8')).tap.nodeArgs.filter((a) => a.startsWith('--max-old-space-size='));
+  assert.equal(args.length, 1, 'every test process has a memory limit'); assert.ok(Number(args[0].split('=')[1]) <= 2048);
+  const r = require('child_process').spawnSync(process.execPath, [...args, '-e', 'const a = []; for (;;) a.push({ n: a.length });'], { timeout: 60000 });
+  assert.notEqual(r.status, 0); assert.equal(r.signal === 'SIGTERM', false, 'it ended at its limit, not at the time limit');
+});
