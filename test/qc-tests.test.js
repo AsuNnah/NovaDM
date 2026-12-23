@@ -63,6 +63,9 @@ test('qc failfirst: a test that passes on the old code is flagged, a real one is
   git('commit', '-qam', 'real test');
   assert.deepStrictEqual(failFirst(base).findings, []);
 
+  put('test/a.test.js', testOf('true')); put('tools/selftest-y.js', ''); git('add', '.'); git('commit', '-qm', 'the proof is an in-app test'); assert.deepStrictEqual(failFirst(base).findings.map((f) => f.rule), ['passes-on-old-code'], 'it is not run here, so nothing can be said against it');
+  git('rm', '-q', 'tools/selftest-y.js'); put('test/a.test.js', testOf("require('../src/a')() === 2")); git('add', '.'); git('commit', '-qm', 'back');
+
   // One real test does not vouch for a weak one next to it; a renamed test counts; an open server doesn't hang the check.
   git('mv', 'test/a.test.js', 'test/renamed.test.js');
   put('test/renamed.test.js', testOf("require('../src/a')() === 2") + "require('http').createServer().listen(0);\n");
@@ -103,7 +106,7 @@ test('coverage counts what the app ran on top of the unit tests, also for a file
 test('qc --strict: what must not be merged ends with exit code 1, the rest and a normal run do not', (t) => {
   const { strict, blocks } = require('../tools/qc'); const was = process.argv; t.after(() => { process.argv = was; process.exitCode = undefined; }); t.mock.method(console, 'log', () => {});
   const code = (args, ...f) => { process.argv = ['node', 'qc.js', ...args]; process.exitCode = undefined; strict(f.map((x) => { const [check, rule] = x.split('/'); return { check, rule }; })); const c = process.exitCode; process.exitCode = undefined; return c; };
-  for (const f of ['lint/no-eval', 'slop/placeholder', 'unused/files', 'repeat/unstable', 'repeat/empty', 'failfirst/no-proof', 'coverage/too-little', 'accessibility/color-contrast']) { assert.strictEqual(code(['--strict'], f), 1, f); assert.strictEqual(code([], f), undefined, f); }
+  for (const f of ['lint/no-eval', 'slop/placeholder', 'unused/files', 'unused/unresolved', 'unused/unlisted', 'repeat/unstable', 'repeat/empty', 'failfirst/no-proof', 'coverage/too-little', 'accessibility/color-contrast']) { assert.strictEqual(code(['--strict'], f), 1, f); assert.strictEqual(code([], f), undefined, f); }
   assert.strictEqual(code(['--strict'], 'duplicate/copy', 'slop/todo-without-issue', 'coverage/untested', 'screens/changed', 'mutation/survived', 'failfirst/passes-on-old-code'), undefined); assert.strictEqual(blocks({ check: 'coverage', rule: 'little' }), false);
 });
 

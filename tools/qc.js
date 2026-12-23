@@ -31,7 +31,7 @@ async function lint(files) {
 
 /** Findings a pull request may not be merged with. The rest (copied code, an open to-do, a changed picture) stays a warning. */
 const blocks = (f) => f.check === 'lint' || f.check === 'repeat' || f.check === 'accessibility'
-  || ['slop/placeholder', 'unused/files', 'unused/file', 'failfirst/no-test', 'failfirst/no-proof', 'coverage/too-little', 'screens/broken'].includes(`${f.check}/${f.rule}`);
+  || ['slop/placeholder', 'unused/files', 'unused/file', 'unused/unresolved', 'unused/unlisted', 'failfirst/no-test', 'failfirst/no-proof', 'coverage/too-little', 'screens/broken'].includes(`${f.check}/${f.rule}`);
 /** With --strict: exit code 1 when one of the findings blocks (exitCode, so that everything is still printed). */
 function strict(findings, bad = blocks) {
   const stop = process.argv.includes('--strict') ? findings.filter(bad) : [];
@@ -222,9 +222,8 @@ function runTest(file, cwd) {
 }
 
 function failFirst(base) {
-  const tests = changedTests(base);
+  const tests = changedTests(base); const inApp = changedTests(base, /^tools\/selftest-.*\.js$/);
   if (!tests.length) {
-    const inApp = changedTests(base, /^tools\/selftest-.*\.js$/);
     return inApp.length ? { findings: [], text: `Only in-app self-tests changed (${inApp.join(', ')}): they are not run on the old code here.` }
       : { findings: [finding('failfirst', 'no-test', 'package.json', 1, 'This fix adds or changes no test: add one that fails without the fix.')], text: 'No new or changed test.' };
   }
@@ -243,7 +242,7 @@ function failFirst(base) {
       if (r.ok) weak.push(t);
     }
     return { findings: [...weak.map((t) => finding('failfirst', 'passes-on-old-code', t, 1, 'This test also passes on the code before the fix, so it doesn\'t prove the fix. Fine if it covers something else; otherwise make it check what was broken.')),
-      ...(proof ? [] : [finding('failfirst', 'no-proof', tests[0], 1, 'No changed test fails on the code before the fix because of something it checks (an assertion). A missing file or function alone proves nothing.')])],
+      ...(proof || inApp.length ? [] /* the proof may be the in-app test, which isn't run here */ : [finding('failfirst', 'no-proof', tests[0], 1, 'No changed test fails on the code before the fix because of something it checks (an assertion). A missing file or function alone proves nothing.')])],
       text: tests.map((t) => `- \`${t}\`: ${weak.includes(t) ? 'also passes' : 'fails, as it should,'} on the code before the change`).join('\n') };
   } finally {
     git('worktree', 'remove', '--force', old);

@@ -190,6 +190,7 @@ jobs:
           restore-keys: trends-
       - run: node tools/qc-trends.js measure --old "$(git tag --list 'v[0-9]*' | sort -V | tail -1)" --history trends.json --out "$RUNNER_TEMP/speed.json"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() && hashFiles('trends.json') != '' }} # a number that is missing tonight doesn't cost the history
         with:
           path: trends.json
           key: trends-${{ github.run_id }}

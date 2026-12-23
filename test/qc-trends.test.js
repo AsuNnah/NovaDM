@@ -2,7 +2,7 @@
 // tools/qc-trends.js: only a lasting, noticeable slowdown is a finding; unstable tests are counted per system.
 const test = require('node:test');
 const assert = require('node:assert');
-const { medians, trendFindings, flakyFindings } = require('../tools/qc-trends');
+const { medians, notMeasured, trendFindings, flakyFindings } = require('../tools/qc-trends');
 
 const run = (old, ms) => ({ old, numbers: { 'capped-100m.ms': [6000, ms] } });
 
@@ -19,6 +19,7 @@ test('trends: medians leave out a number one side lacks', () => {
   const r = (ms) => ({ 'small-256k': { ms }, uiperf: {} });
   assert.deepStrictEqual(medians([r(1), r(3), r(90)], [r(4), r(5), r(6)]), { 'small-256k.ms': [3, 5] });
   assert.deepStrictEqual(medians([r(1), r(3)], [r(9), r(1), r(5), r(4)]), { 'small-256k.ms': [2, 4.5] }, 'an even number of rounds: the mean of the middle two');
+  const all = notMeasured([r(1)]); assert.ok(!all.includes('small-256k.ms') && all.length > 5); assert.ok(notMeasured([r(undefined)]).includes('small-256k.ms'), 'only the new version counts: the last release can\'t know a new benchmark');
 });
 
 test('trends: a test that needed a second try twice is unstable; one that always fails is broken, not unstable', () => {

@@ -14,8 +14,12 @@ function problems(version, dir) {
     const text = fs.readFileSync(path.join(dir, yml), 'utf8');
     const said = (key) => ((new RegExp(`^${key}: (.+)$`, 'm').exec(text) || [])[1] || '').trim();
     if (said('version') !== version) out.push(`${yml} names version "${said('version')}"`);
-    if (said('path') !== file) out.push(`${yml} names the file "${said('path')}"`);
-    if (said('sha512') !== crypto.createHash('sha512').update(fs.readFileSync(path.join(dir, file))).digest('base64')) out.push(`${file}: its SHA-512 is not the one in ${yml}`);
+    // The updater reads the list; the two lines under it are for old versions of it.
+    const all = (key) => [...text.matchAll(new RegExp(`^ +(?:- )?${key}: (.+)$`, 'gm'))].map((m) => m[1].trim()); const urls = all('url'); const hashes = all('sha512');
+    if (!urls.length || hashes.length !== urls.length) out.push(`${yml} has no list of files with their SHA-512`);
+    const other = [said('path'), ...urls].find((x) => x !== file); if (other !== undefined) out.push(`${yml} names the file "${other}"`);
+    const sum = crypto.createHash('sha512').update(fs.readFileSync(path.join(dir, file))).digest('base64');
+    if ([said('sha512'), ...hashes].some((x) => x !== sum)) out.push(`${file}: its SHA-512 is not the one in ${yml}`);
   }
   const setup = `NovaDM-Setup-${version}.exe`;
   if (!fs.existsSync(path.join(dir, `${setup}.blockmap`))) out.push('the blockmap is missing');

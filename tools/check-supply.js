@@ -8,13 +8,14 @@ const { execFileSync } = require('child_process');
 // soft hyphens, tags) and the blank Hangul letters. The joiner inside an emoji is part of the picture.
 const HIDDEN = /[\p{Cf}\u3164\u115F\u1160\uFFA0]/u;
 const EMOJI = /[\p{Extended_Pictographic}\uFE0F\p{Emoji_Modifier}]\u200D(?=\p{Extended_Pictographic})/gu;
-/** One word with Latin letters and look-alikes from another alphabet: `p\u0430ssword`. */
-const mixed = (text) => (text.match(/[\p{L}\p{M}\p{N}_$]+/gu) || []).find((w) => /\p{Script=Latin}/u.test(w) && /[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(w));
+/** One word with Latin letters and look-alikes from another alphabet: `p\u0430ssword`. The signs of units (micro, ohm) are none. */
+const mixed = (text) => (text.replace(/[\u03BC\u03A9]/g, '').match(/[\p{L}\p{M}\p{N}_$]+/gu) || []).find((w) => /\p{Script=Latin}/u.test(w) && /[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(w));
 const DECODES = /\b(atob|fromCharCode)\b|['"](base64|hex)['"]/; const RUNS = /\b(eval|Function)\s*\(/;
 const STOP = new Set(['hidden-characters', 'look-alike', 'decoded-code', 'piped-download', 'unpinned-action', 'pull-request-target', 'other-registry', 'changed-hash', 'hidden-code']);
 
 /** Findings for one added line; `before`: the added line above it. */
 function scanLine(file, line, text, before = '') {
+  if (line === 1) text = text.replace(/^\uFEFF/, ''); // the mark some editors put at the start of a file
   const out = [];
   const add = (rule, message) => out.push({ check: 'supply', rule, file, line, message, severity: 'medium' });
   const code = /\.(c?js|mjs|ts|json|ya?ml|sh|html|cmd|ps1|nsh)$/.test(file) && file !== 'package-lock.json';

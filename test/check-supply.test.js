@@ -35,6 +35,7 @@ test('check-supply: every way to hide a character, look-alike letters, code deco
   assert.deepStrictEqual([rules('README.md', 'x\u202Ey'), rules('src/a.css', '/* \u2066 */')], [['hidden-characters:5'], ['hidden-characters:5']]); assert.deepStrictEqual(rules('src/a.js', 'const p\u0430ss = 1;'), ['look-alike:5']); assert.deepStrictEqual(rules('src/a.js', 'const \u03BFk = 1;'), ['look-alike:5']);
   assert.deepStrictEqual(rules('src/a.js', "const s = Buffer.from(x, 'base64').toString();", ['new Function', '(s)();'].join('')), ['decoded-code:6']); assert.deepStrictEqual(rules('tools/a.js', "fetch('https://x.example', { body: JSON.stringify(process.en".concat('v) })')), ['sends-environment:5']);
   assert.deepStrictEqual(rules('src/a.js', "say('Selesai 👨‍👩‍👧 ❤️‍🔥 café 5 µs');", "say('Привет');", 'fetch(u, { k: process.env.PORT });', "const s = Buffer.from(x, 'base64');", 'ok();', 'eval2(s);'), [], 'emoji, other languages and one variable are fine');
+  assert.deepStrictEqual(rules('src/a.js', "say('5 \u03BCs, 10k\u03A9');"), [], 'units'); const at1 = (t) => scanDiff(`--- a/b.md\n+++ b/b.md\n@@ -0,0 +1 @@\n+${t}\n`).length; assert.deepStrictEqual([at1('\uFEFF# Title'), at1('# Ti\uFEFFtle')], [0, 1], 'the mark some editors put at the start of a file');
 });
 
 test('check-supply: the same tricks written another way; code hidden from the review (security review of 1.10.8)', () => {

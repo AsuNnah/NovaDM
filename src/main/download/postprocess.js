@@ -167,7 +167,7 @@ function extractArchive(file, { tarPath } = {}) {
       if (err) {
         try { fs.rmSync(dest, { recursive: true, force: true }); } catch {} // made for this unpacking only; what came out is half and unmarked
         if (/incorrect passphrase/i.test(errOut)) return resolve({ ok: false, folder: '', error: 'it has a password, open it with a program that asks for it' });
-        return resolve({ ok: false, folder: '', error: String(errOut || err.message).trim().split(/\r?\n/).pop() || 'Could not unpack this archive' });
+        return resolve({ ok: false, folder: '', error: String(errOut || err.message).trim().split(/\r?\n/)[0].trim() || 'Could not unpack this archive' });
       }
       resolve({ ok: true, folder: dest });
     });
