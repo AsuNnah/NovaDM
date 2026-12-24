@@ -66,4 +66,18 @@ class SiteIcons {
   flush() { this.store.flush(); }
 }
 
-module.exports = { SiteIcons, MAX_SITES, MAX_BYTES };
+/** The type a browser shows an icon as, from its first bytes; null when it is no picture. Servers often name an .ico
+ * application/octet-stream or nothing at all, and the browser shows it anyway. */
+function iconType(body) {
+  const head = body.subarray(0, 4096).toString('latin1');
+  if (head.startsWith('\x89PNG')) return 'image/png';
+  if (head.startsWith('\0\0\x01\0')) return 'image/x-icon';
+  if (head.startsWith('GIF8')) return 'image/gif';
+  if (head.startsWith('\xff\xd8\xff')) return 'image/jpeg';
+  if (head.startsWith('RIFF') && head.slice(8, 12) === 'WEBP') return 'image/webp';
+  if (head.startsWith('BM')) return 'image/bmp';
+  if (/^\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s>/]/i.test(head)) return 'image/svg+xml';
+  return null;
+}
+
+module.exports = { SiteIcons, MAX_SITES, MAX_BYTES, iconType };

@@ -6,6 +6,11 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+### Fixed: easier to use
+- **More sites show their own tab icon** instead of the globe. NovaDM now judges an icon by its bytes, as a browser does:
+  an `.ico` that the server labels `application/octet-stream` or not at all is shown, and icons up to 512 KB (was 64 KB).
+  When an icon still fails, the reason (never the address) is noted in the diagnostics.
+
 ## [1.10.8] — 2026-12-24
 
 ### Fixed: ad blocker
