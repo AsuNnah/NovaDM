@@ -8,7 +8,8 @@ const { app } = require('electron');
 const canAutoUpdate = () => app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE;
 
 /** onState({ version, phase: 'downloading' | 'ready' | 'error', percent?, error? }) */
-function createUpdater({ onState }) {
+/** beforeInstall: NovaDM's own closing steps, done before the installer starts (it closes a NovaDM still running). */
+function createUpdater({ onState, beforeInstall = async () => {} }) {
   const { autoUpdater } = require('electron-updater');
   autoUpdater.autoDownload = true;
   // Linux installs the .deb through pkexec, which asks for a password: only when the user clicks "Restart to update".
@@ -16,7 +17,7 @@ function createUpdater({ onState }) {
   autoUpdater.allowPrerelease = false;
   autoUpdater.allowDowngrade = false;
   autoUpdater.logger = null;
-  let state = null;
+  let state = null; let installing = false;
   const set = (s) => { state = s; onState(s); };
   autoUpdater.on('update-available', (i) => set({ version: i.version, phase: 'downloading', percent: 0 }));
   autoUpdater.on('download-progress', (p) => { if (state) set({ ...state, percent: Math.round(p.percent) }); });
@@ -32,7 +33,14 @@ function createUpdater({ onState }) {
     autoUpdater,
     check: () => autoUpdater.checkForUpdates().catch(() => null),
     // Silent install, then NovaDM starts again (the tabs come back if "Open the tabs from last time" is on).
-    install: () => { if (state && state.phase === 'ready') autoUpdater.quitAndInstall(true, true); },
+    install: async () => {
+      if (!state || state.phase !== 'ready' || installing) return;
+      installing = true;
+      // Sign-ins that last until the browser closes are saved only then: an installer started first cut that short.
+      await beforeInstall().catch(() => {});
+      autoUpdater.quitAndInstall(true, true);
+      app.quit(); // the installer could not start: NovaDM, already closed down, doesn't stay open half-working
+    },
     get state() { return state; },
   };
 }

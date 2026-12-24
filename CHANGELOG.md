@@ -25,6 +25,10 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
   the mouse, its buttons wait for a moment.
 - When a download is sent on to another site, that site now learns only which site you came from, not the page.
 
+### Fixed: sign-ins kept
+- **"Restart to update" no longer signs you out of sites.** The installer closed NovaDM before it had saved the sign-ins
+  that last until the browser closes (and paused downloads); now NovaDM closes first, then the installer starts.
+
 ### Fixed: easier to use
 - **Sites behind a bot check show their own tab icon again**, not the globe; the same goes for History and bookmarks. The
   check refused NovaDM's own connection, so the icon is then asked for the way the page itself does.

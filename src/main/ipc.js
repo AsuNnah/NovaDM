@@ -52,7 +52,7 @@ function forgetPrivate() {
 }
 
 function registerIpc(ctx) {
-  const { getManagers, setPanel, sendUI, sendMediaState, downloadItem, reviewBlockedPopup, getPendingPermission, clearPendingPermission, noticeSize, noticeAct, showShortcutList, inSenderCtx = (_s, fn) => fn() } = ctx;
+  const { getManagers, setPanel, sendUI, sendMediaState, downloadItem, reviewBlockedPopup, getPendingPermission, clearPendingPermission, noticeSize, noticeAct, showShortcutList, inSenderCtx = (_s, fn) => fn(), prepareQuit } = ctx;
 
   function ytdlpLookup(tab) {
     const key = ytdlpKey(tab);
@@ -514,7 +514,7 @@ function registerIpc(ctx) {
   };
   const setUpdate = (u) => { update = u; loadNotes(); pushAddons(); };
   const auto = canAutoUpdate() || (!app.isPackaged && process.env.NOVADM_TEST_AUTOUPDATE)
-    ? createUpdater({ onState: (s) => setUpdate({ ...s, auto: true, url: 'https://github.com/AsuNnah/NovaDM/releases/latest' }) })
+    ? createUpdater({ onState: (s) => setUpdate({ ...s, auto: true, url: 'https://github.com/AsuNnah/NovaDM/releases/latest' }), beforeInstall: prepareQuit })
     : null;
   // Once a day (first time 30 s after start): is there a newer NovaDM on GitHub? Off in Settings.
   // Resolves true when GitHub answered.
