@@ -6,7 +6,7 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
-## [1.10.8] — 2026-12-23
+## [1.10.8] — 2026-12-24
 
 ### Fixed: ad blocker
 - **An ad script that a filter list replaces with a harmless one now really gets it.** Until now the page got an error, which
@@ -15,6 +15,8 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 ### Fixed: downloads
 - **An archive with a password** is now said to need one at once, instead of "unpacking" for up to half an hour.
 - **Recording a live WebM stream** no longer ends early when one part is missing on the server: the gap is skipped.
+- **A video whose player hides its stream is found.** Some players name the playlist `playlist.txt` or `index.txt`
+  instead of `.m3u8`; "Videos on this page" showed "None found yet" while the video played.
 
 ### Fixed: safer
 - **The second half of a double-click no longer answers the next question.** When one question closes and another opens under
@@ -22,6 +24,8 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 - When a download is sent on to another site, that site now learns only which site you came from, not the page.
 
 ### Fixed: easier to use
+- **Sites behind a bot check show their own tab icon again**, not the globe; the same goes for History and bookmarks. The
+  check refused NovaDM's own connection, so the icon is then asked for the way the page itself does.
 - In Reader view, voice control now understands the names of the buttons A− and A+.
 
 ### Changed

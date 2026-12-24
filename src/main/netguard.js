@@ -100,7 +100,12 @@ function openerFor(ses, pageUrl, { Transport = require('./transport').Transport,
     if (!/^DIRECT/i.test(String(proxy || 'DIRECT').split(';')[0].trim())) return open(url, opts);
     let t = pinned.get(ses);
     if (!t) { t = new Transport({ session: ses, refuse: isPrivateIp }); pinned.set(ses, t); }
-    return t.directOpen(url, { headers: opts.headers, timeoutMs: opts.timeoutMs, session: ses });
+    const conn = await t.directOpen(url, { headers: opts.headers, timeoutMs: opts.timeoutMs, session: ses });
+    // A site behind a bot check (Cloudflare) answers this connection with 403/503 and a page, the browser's own with the
+    // file. The browser stack checks the address too (opts.guard), but doesn't pin it: the trade-off novadm-thumb:// makes.
+    if (conn.status !== 403 && conn.status !== 503) return conn;
+    conn.abort();
+    return open(url, opts);
   };
 }
 

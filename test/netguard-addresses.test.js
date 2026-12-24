@@ -53,3 +53,14 @@ test('a guarded request connects through the pinned connection; behind a proxy o
   assert.equal((await get(ses(new Error('x')), 'https://site.example/'))[0], 'pinned');
   assert.equal((await get(ses('PROXY p:1; DIRECT'), 'https://site.example/'))[0], 'usual'); assert.equal((await get(direct, 'http://nas.local/'))[0], 'usual');
 });
+
+test('a site behind a bot check gets the request from the browser itself: the tab icon came back as a 403 page (1.10.7)', async () => {
+  // The check answers NovaDM's own connection with 403 or 503 and a page, the browser's (with the site's cookies) with the file.
+  const aborted = []; const answer = (status) => class { directOpen(url) { return { status, url, abort: () => aborted.push(url) }; } };
+  const open = (url, o) => ({ status: 200, url, via: 'browser', guard: o.guard });
+  const guard = () => {}; // a new session each time: the pinned connection is kept per session
+  const get = (status) => openerFor({ resolveProxy: async () => 'DIRECT' }, 'https://site.example/', { Transport: answer(status), open })('https://site.example/favicon.ico', { guard });
+  for (const status of [403, 503]) { const r = await get(status); assert.equal(r.via, 'browser', `${status}`); assert.equal(r.guard, guard, 'the address is still checked'); }
+  assert.equal(aborted.length, 2, 'the refused answer is closed');
+  for (const status of [200, 404]) assert.equal((await get(status)).status, status, 'other answers stay with the pinned connection');
+});

@@ -14,6 +14,8 @@ const GENERIC_MIMES = new Set(['', 'application/octet-stream', 'binary/octet-str
 const SEGMENT_NAME = /(?:^|[/_.-])(?:seg|segment|chunk|frag|fragment|part|media)[-_]?\d+(?:[._-]|$)/i;
 const INIT_NAME = /(?:^|[/_-])init(?:[-_.][\w-]*)?\.(?:mp4|m4s|m4v|m4a)$/i;
 const STORYBOARD = /thumb|sprite|storyboard|preview|seek/i;
+// Players that hide their stream name the playlists like this (page-streams.js knows them too); hls.parse() refuses other text.
+const PLAYLIST_TXT = /^(?:master|index|playlist)[^/]*\.txt$/i;
 
 function urlParts(u) {
   try {
@@ -55,6 +57,7 @@ function classify(r, opts = {}) {
   const base = { mime, ext, name, size };
 
   if (HLS_MIMES.has(mime) || ext === 'm3u8' || (ext === 'm3u' && mime.includes('mpegurl'))) return { ...base, kind: 'hls' };
+  if (r.resourceType === 'xhr' && (mime === 'text/plain' || GENERIC_MIMES.has(mime)) && PLAYLIST_TXT.test(name)) return { ...base, kind: 'hls' };
   if (DASH_MIMES.has(mime) || ext === 'mpd') return { ...base, kind: 'dash' };
   if (SUB_MIMES.has(mime) || (SUB_EXT.has(ext) && (GENERIC_MIMES.has(mime) || mime.startsWith('text/')))) {
     if (STORYBOARD.test(name)) return null;
