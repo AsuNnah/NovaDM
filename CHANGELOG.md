@@ -11,6 +11,8 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 ### Fixed: ad blocker
 - **An ad script that a filter list replaces with a harmless one now really gets it.** Until now the page got an error, which
   some sites use to find out that ads are blocked, or stop working after.
+  This also goes for the page's own checks with `fetch()`, including HEAD requests.
+- **An exception saved in My filters** (`site#@#…`) works at the next page load; until now it waited for a restart.
 
 ### Fixed: downloads
 - **An archive with a password** is now said to need one at once, instead of "unpacking" for up to half an hour.
