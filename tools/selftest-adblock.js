@@ -30,10 +30,16 @@ module.exports = async ({ app, browser, adblock }) => {
   const result = { checks: {} };
   const c = result.checks;
   if (process.env.ADBLOCK_PHASE === '1') {
+    // A new profile downloads the lists and writes them to this same file in the background, once they are built
+    // (adblockUpdatedAt changes then). Written during or after the test's own, the second start got the real lists: on
+    // Windows 3 of 4 runs on 2026-12-23/24. Offline that write never comes, so wait at most 90 s.
+    await until(() => adblock.ready, 30000);
+    const first = adblock.settings.data.adblockUpdatedAt;
+    c.listsWritten = !!(await until(() => adblock.settings.data.adblockUpdatedAt !== first, 90000));
     const engine = ElectronBlocker.parse(RULES); engine.updateResources(NOOP, 'test');
     fs.writeFileSync(adblock.cachePath, engine.serialize());
     c.saved = true;
-    return finish(app, OUT, result, { checks: c });
+    return finish(app, OUT, result, { checks: { saved: c.saved } }); // listsWritten is only noted: offline it is false
   }
   let server;
   try {
