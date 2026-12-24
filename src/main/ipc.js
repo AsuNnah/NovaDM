@@ -434,7 +434,7 @@ function registerIpc(ctx) {
     },
     'omni.site': (a) => siteFor(a.q),
     'update.open': () => { if (update) getManagers().browser.createTab({ url: update.url }); },
-    'update.install': () => { if (auto) auto.install(); },
+    'update.install': () => auto && auto.install(), // resolves once NovaDM has closed down and the installer started
     'update.later': () => { if (update) getManagers().settings.set({ updateDismissed: update.version }); pushAddons(); },
     // "Go back" on the deceptive-site warning: the last page before it (the blocked load left its own entries).
     'phishing.back': (a) => {

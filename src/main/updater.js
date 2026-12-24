@@ -38,8 +38,7 @@ function createUpdater({ onState, beforeInstall = async () => {} }) {
       installing = true;
       // Sign-ins that last until the browser closes are saved only then: an installer started first cut that short.
       await beforeInstall().catch(() => {});
-      autoUpdater.quitAndInstall(true, true);
-      app.quit(); // the installer could not start: NovaDM, already closed down, doesn't stay open half-working
+      autoUpdater.quitAndInstall(true, true); // it quits NovaDM; an installer that can't start shows as an error
     },
     get state() { return state; },
   };

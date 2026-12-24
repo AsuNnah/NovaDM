@@ -53,7 +53,7 @@ module.exports = async ({ app, ipc, chromeView, overlayView }) => {
       menu: (await overlayView.webContents.executeJavaScript("document.getElementById('content').innerText")).split(/\n/).filter((l) => /ready|Restart/.test(l)),
       downloaded: asked.filter((u) => /\.exe$/.test(u)).length,
     };
-    ipc['update.install']();
+    await ipc['update.install'](); // NovaDM first closes down (sign-ins saved), then the installer starts
     result.update.installCalled = installs === 1;
     ipc['panel.close']();
 

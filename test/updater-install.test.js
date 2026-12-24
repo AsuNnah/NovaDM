@@ -8,7 +8,7 @@ const { EventEmitter } = require('events');
 
 test('the installer starts only after NovaDM has closed its own way: after an update, sites were signed out (1.10.7)', async () => {
   const done = []; const updater = Object.assign(new EventEmitter(), { quitAndInstall: (silent, run) => done.push(`installer ${silent} ${run}`) });
-  const fakes = { electron: { app: { isPackaged: true, quit: () => done.push('quit') } }, 'electron-updater': { autoUpdater: updater } };
+  const fakes = { electron: { app: { isPackaged: true } }, 'electron-updater': { autoUpdater: updater } };
   const load = Module._load; Module._load = function (id, ...r) { return fakes[id] || load.call(this, id, ...r); };
   try {
     delete require.cache[require.resolve('../src/main/updater')];
@@ -20,6 +20,6 @@ test('the installer starts only after NovaDM has closed its own way: after an up
     await new Promise((r) => setTimeout(r, 20));
     assert.deepStrictEqual(done, ['closing'], 'nothing is installed while NovaDM is still closing');
     release(); await clicked;
-    assert.deepStrictEqual(done.slice(0, 2), ['closing', 'installer true true']);
+    assert.deepStrictEqual(done, ['closing', 'installer true true']);
   } finally { Module._load = load; delete require.cache[require.resolve('../src/main/updater')]; }
 });
