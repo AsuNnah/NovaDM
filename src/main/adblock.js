@@ -119,7 +119,13 @@ class AdBlocker extends EventEmitter {
     if (!this.engine) return this.myStatus;
     const now = new Set(rules); const was = new Set(this.myApplied);
     const added = rules.filter((r) => !was.has(r)); const removed = this.myApplied.filter((r) => !now.has(r));
-    if (added.length || removed.length) this.engine.updateFromDiff({ added, removed });
+    if (added.length || removed.length) {
+      this.engine.updateFromDiff({ added, removed });
+      // The engine keeps the hiding style of all sites from the first page on, and a later change doesn't clear it: an
+      // exception saved now waited for a restart. test/my-filters.test.js fails if a library update renames these.
+      this.engine.cosmetics.baseStylesheet = null;
+      this.engine.cosmetics.extraGenericRules = null;
+    }
     this.myApplied = rules;
     return this.myStatus;
   }

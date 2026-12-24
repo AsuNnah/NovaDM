@@ -78,3 +78,15 @@ test('deceptive sites: a short network fault is tried again, one dead server or 
   const c = make(); await c.initPhishing();
   assert.ok(bad(c), 'on, though the cache could not be written');
 });
+
+test('an exception saved in My filters shows the part again at the next load, without a restart (1.10.7)', () => {
+  const data = { myFilters: '' };
+  const b = Object.create(AdBlocker.prototype);
+  Object.assign(b, { settings: { get: (k) => data[k] }, myApplied: [], myStatus: null, engine: ElectronBlocker.parse('##[data-asg-ins]', { loadCosmeticFilters: true }) });
+  const hidden = () => b.engine.getCosmeticsFilters({ url: 'https://site.test/w', hostname: 'site.test', domain: 'site.test', getBaseRules: true }).styles.includes('data-asg-ins');
+  assert.ok(hidden(), 'hidden by the list, and the page style is kept for the next pages');
+  data.myFilters = 'site.test#@#[data-asg-ins]'; b.applyMyFilters();
+  assert.ok(!hidden(), 'the exception works at once');
+  data.myFilters = ''; b.applyMyFilters();
+  assert.ok(hidden(), 'and removing it hides the part again');
+});

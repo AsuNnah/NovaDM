@@ -1142,6 +1142,7 @@ app.whenReady().then(async () => {
     reviewBlockedPopup,
     getPendingPermission: () => pendingPermission,
     clearPendingPermission: () => { pendingPermission = null; },
+    prepareQuit,
   });
   Object.assign(ipcHandlers, browsing.handlers);
 
@@ -1268,14 +1269,17 @@ app.on('window-all-closed', () => { settings && settings.flush(); app.quit(); })
 // Running downloads are paused properly on quit (caches written, data synced, progress saved), so they
 // resume from where they stopped. Quitting waits for that, at most a few seconds.
 let quitReady = false;
+// Downloads pause cleanly while "clear when NovaDM closes" runs (Settings → Privacy). Also before an update installs.
+function prepareQuit() {
+  quitReady = true;
+  return Promise.allSettled([downloads.shutdown(4000), browsing ? browsing.onQuit() : null])
+    .finally(() => { if (aria2) aria2.stop(); if (api) api.stop(); });
+}
 app.on('before-quit', (e) => {
   settings && settings.flush();
   if (quitReady || !downloads) { downloads && downloads.persist(); return; }
   e.preventDefault();
-  quitReady = true;
-  // Downloads pause cleanly while "clear when NovaDM closes" runs (Settings → Privacy).
-  Promise.allSettled([downloads.shutdown(4000), browsing ? browsing.onQuit() : null])
-    .finally(() => { if (aria2) aria2.stop(); if (api) api.stop(); app.quit(); });
+  prepareQuit().finally(() => app.quit());
 });
 
 module.exports = { get win() { return win; } };

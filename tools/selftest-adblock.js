@@ -13,24 +13,33 @@ const OUT = path.join(os.tmpdir(), 'novadm-selftest-adblock.json');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 10000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const v = await fn(); if (v) return v; await sleep(100); } return null; };
 const N = 10;
-const RULES = '/ad-img-\n/ad-frame$subdocument\n/ad-ws$websocket\n/ad-swap.js$script,redirect=noop.js\n127.0.0.1##.promo';
+// /ad-rr-: blocked by a list, and given a stand-in by a redirect-rule line as owners write them for a site that checks.
+const RULES = '/ad-img-\n/ad-frame$subdocument\n/ad-ws$websocket\n/ad-swap.js$script,redirect=noop.js\n127.0.0.1##.promo\n/ad-rr-$xhr\n*$script,xhr,redirect-rule=noop.js,domain=127.0.0.1';
 const NOOP = JSON.stringify({ redirects: [{ name: 'noop.js', aliases: [], body: 'window.swapped = 1;', contentType: 'application/javascript' }], scriptlets: [] });
 const images = Array.from({ length: N }, (_, i) => `<img src="/ad-img-${i}.gif"><img src="/ok-img-${i}.gif">`).join('');
 const PAGES = {
   '/images': `<!doctype html><title>images</title>${images}`,
   '/other': `<!doctype html><title>other</title><p class="promo">promo</p><p class="text">text</p><script src="/ad-swap.js"></script>
     <iframe src="/ad-frame"></iframe><iframe src="/ok-frame"></iframe>
-    <script>for (const p of ['ad', 'ok']) new WebSocket('ws://' + location.host + '/' + p + '-ws');</script>`,
+    <script>for (const p of ['ad', 'ok']) new WebSocket('ws://' + location.host + '/' + p + '-ws');
+    // A site's detector asks again with fetch(): no-cors, and HEAD. A refused one tells it ads are blocked.
+    window.fetched = Promise.all([fetch('/ad-rr-1.js', { mode: 'no-cors' }), fetch('/ad-rr-2.js', { method: 'HEAD' })]).then(() => true, () => false);</script>`,
 };
 
 module.exports = async ({ app, browser, adblock }) => {
   const result = { checks: {} };
   const c = result.checks;
   if (process.env.ADBLOCK_PHASE === '1') {
+    // A new profile downloads the lists and writes them to this same file in the background, once they are built
+    // (adblockUpdatedAt changes then). Written during or after the test's own, the second start got the real lists: on
+    // Windows 3 of 4 runs on 2026-12-23/24. Offline that write never comes, so wait at most 90 s.
+    await until(() => adblock.ready, 30000);
+    const first = adblock.settings.data.adblockUpdatedAt;
+    c.listsWritten = !!(await until(() => adblock.settings.data.adblockUpdatedAt !== first, 90000));
     const engine = ElectronBlocker.parse(RULES); engine.updateResources(NOOP, 'test');
     fs.writeFileSync(adblock.cachePath, engine.serialize());
     c.saved = true;
-    return finish(app, OUT, result, { checks: c });
+    return finish(app, OUT, result, { checks: { saved: c.saved } }); // listsWritten is only noted: offline it is false
   }
   let server;
   try {
@@ -62,6 +71,7 @@ module.exports = async ({ app, browser, adblock }) => {
     c.replaced = !got.includes('/ad-swap.js') && await js('window.swapped === 1');
     c.hidden = !!(await until(() => js("getComputedStyle(document.querySelector('.promo')).display === 'none'"), 5000));
     c.textShown = await js("getComputedStyle(document.querySelector('.text')).display !== 'none'");
+    c.fetchAnswered = await js('window.fetched') && !got.some((u) => u.startsWith('/ad-rr-'));
 
     adblock.setSiteEnabled(base, false);
     seen('guardOffForSite', await visit('/images'), N);

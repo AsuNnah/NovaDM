@@ -57,3 +57,11 @@ test('dedupe and mirror keys', () => {
   assert.equal(dedupeKey('https://a.com/v.mp4?range=0-100&id=7'), 'https://a.com/v.mp4?id=7');
   assert.equal(mirrorKey('https://cdn1.example-cdn.com/u/x/master.m3u8?s=1'), mirrorKey('https://cdn2.example-cdn.com/u/x/master.m3u8?s=1'));
 });
+
+test('a playlist disguised as text is a stream: the player names it playlist.txt or index.txt (1.10.7: "None found yet")', () => {
+  const txt = (name, type = 'text/plain') => classify(r(`https://cdn.example/v/720p/${name}?sig=1`, { 'content-type': type }));
+  for (const name of ['playlist.txt', 'index.txt', 'master_1.txt']) assert.equal(txt(name)?.kind, 'hls', name);
+  assert.equal(txt('index.txt', 'application/octet-stream')?.kind, 'hls');
+  for (const name of ['robots.txt', 'notes.txt', 'readme.txt']) assert.equal(txt(name), null, name);
+  assert.equal(classify(r('https://cdn.example/v/playlist.txt', { 'content-type': 'text/plain' }, { resourceType: 'mainFrame' })), null, 'a text file opened as a page is a page');
+});

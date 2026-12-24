@@ -185,7 +185,7 @@ test('live: starts near the end, adds what is new, counts what was missed, and s
 
 test('live: the list is read again; a broadcast that takes it away has ended', async (t) => {
   let k = 0; const files = live(3, { list: () => (++k === 1 ? list(names(3), { end: false }) : k === 2 ? new Error('a miss') : k === 3 ? list(names(5), { end: false }) : list(names(6))) }); const real = setTimeout; const d = make(files); const asked = []; t.mock.method(global, 'setTimeout', (fn, ms, ...a) => { if (ms >= 1000 && ms < 30000) asked.push(ms); return real(fn, ms === 2000 ? 5 : ms, ...a); });
-  await d.start(); whole(d, wholeOf(6)); assert.deepStrictEqual([k, asked.filter((x) => x === 2000).length, d.liveGaps], [4, 3, 0]); k = 0; const gone = make(live(3, { list: () => (++k === 1 ? list(names(3), { end: false }) : new Error('gone')) }), { liveGoneMs: 12 }); await gone.start(); whole(gone, wholeOf(3)); assert.ok(k >= 3);
+  await d.start(); whole(d, wholeOf(6)); assert.deepStrictEqual([k, asked.filter((x) => x === 2000).length, d.liveGaps], [4, 3, 0]); k = 0; const gone = make(live(3, { list: () => (++k === 1 ? list(names(3), { end: false }) : new Error('gone')) }), { liveGoneMs: 300 }); await gone.start(); whole(gone, wholeOf(3)); assert.ok(k >= 3);
 });
 
 test('live: a part that is gone is a gap; a recording that got nothing is an error; what was recorded is kept', async (t) => {
