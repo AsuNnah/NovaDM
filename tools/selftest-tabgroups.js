@@ -80,7 +80,7 @@ module.exports = async ({ app, browser, chromeView, settings }) => {
       const el = (id) => document.querySelector('.tab[data-id="' + id + '"]');
       const src = el(${C}); const dst = el(${D}); const r = dst.getBoundingClientRect();
       const dt = new DataTransfer();
-      src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+      src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt, clientX: src.getBoundingClientRect().left + 5, clientY: r.top + 5 }));
       dst.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.right - 3, clientY: r.top + 5 }));
       dst.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: r.right - 3, clientY: r.top + 5 }));
       src.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));

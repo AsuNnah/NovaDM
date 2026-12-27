@@ -6,9 +6,9 @@ const js = require('@eslint/js');
 const globals = require('globals');
 const slop = require('./tools/eslint-slop');
 
-// The UI pages load ui.js, format.js and dl-actions.js as classic scripts: their top-level names are globals there.
+// The UI pages load ui.js, format.js, dl-actions.js and tabslide.js as classic scripts: their top-level names are globals there.
 const shared = {};
-for (const f of ['ui.js', 'format.js', 'dl-actions.js']) {
+for (const f of ['ui.js', 'format.js', 'dl-actions.js', 'tabslide.js']) {
   const src = fs.readFileSync(path.join(__dirname, 'src/ui', f), 'utf8');
   for (const m of src.matchAll(/^(?:async\s+)?(?:function\*?|const|let|var|class)\s+([\w$]+)/gm)) shared[m[1]] = 'writable';
 }

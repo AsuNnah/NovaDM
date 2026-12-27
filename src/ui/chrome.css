@@ -25,12 +25,14 @@ button { border: 0; background: none; padding: 0; }
 .gname, .gedit { font-size: 12px; line-height: 16px; background: var(--gc); color: var(--gt); border-radius: 4px; padding: 2px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tgroup.untitled .gname { width: 16px; height: 16px; padding: 0; margin: 0 4px; } .tgroup.collapsed { box-shadow: none; margin-right: 8px; } .tgroup.collapsed .gname::after { content: ' …'; }
 .gedit { width: 130px; border: 0; outline: 0; font-family: inherit; } .gedit::placeholder { color: var(--gt); opacity: .8; }
-.dragging { opacity: .45; } .drop-before { box-shadow: inset 2px 0 0 var(--accent) !important; } .drop-after { box-shadow: inset -2px 0 0 var(--accent) !important; } .drop-into { outline: 2px solid var(--accent); outline-offset: -2px; }
-.sb { -webkit-app-region: no-drag; width: 28px; height: 28px; margin: 0 2px; align-self: center; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 4px; color: var(--muted); } .sb:hover { background: var(--tint); }
+/* A drag (tabslide.js): the dragged tab is on top, the others slide aside. */
+.sliding .tab, .sliding .tgroup { transition: transform 140ms ease-out; } .sliding .dragging { transition: none; position: relative; z-index: 2; } .sliding .dragging:not(.active) { background: var(--raised); } .dragging.away { opacity: .45; }
+.sb { -webkit-app-region: no-drag; width: 28px; height: 28px; margin: 0 2px 2px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 4px; color: var(--muted); } .sb:hover { background: var(--tint); }
 
 /* window buttons */
 #winctl { display: flex; align-self: stretch; -webkit-app-region: no-drag; color: var(--muted); }
-.wc { width: 46px; display: flex; align-items: center; justify-content: center; } #w-max { width: 40px; } .wc:hover { background: var(--tint); } .wc.close:hover { background: var(--stop); color: var(--surface); }
+/* The icons stand level with the tabs' (24 px down); the buttons still reach the window's edge. */
+.wc { width: 46px; padding-top: 8px; display: flex; align-items: center; justify-content: center; } #w-max { width: 40px; } .wc:hover { background: var(--tint); } .wc.close:hover { background: var(--stop); color: var(--surface); }
 
 /* toolbar */
 #toolbar { height: 46px; display: flex; align-items: center; gap: 12px; padding: 0 8px 0 12px; background: var(--surface); white-space: nowrap; }

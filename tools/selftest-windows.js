@@ -68,7 +68,8 @@ module.exports = async ({ app, browser, ipc }) => {
     // C dropped on the second window's strip (a drag from another window carries the tab id).
     await stripOf(w2).executeJavaScript(`(() => {
       const dt = new DataTransfer(); dt.setData('application/x-novadm-tab', '${C}');
-      document.getElementById('tabs').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      const s = document.getElementById('tabs');
+      s.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: s.getBoundingClientRect().right + 90, clientY: 20 }));
     })()`);
     await until(() => browser.kindOf(browser.tabs.get(C)) === w2);
     result.dropIn = { cWindow: browser.kindOf(browser.tabs.get(C)), secondNow: browser.groups[w2].order.map((id) => browser.tabs.get(id).title) };

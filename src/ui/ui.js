@@ -63,6 +63,8 @@ function pickList(options, value, fn, width) {
   if (fn) s.onchange = () => fn(s.value);
   return s;
 }
+// The keys of an open dropdown list are its own: Escape closes the list, not the panel around it.
+window.addEventListener('keydown', (e) => { if (e.target.closest && e.target.closest('select:open')) e.stopImmediatePropagation(); }, true);
 /** Up, Down, Home and End move between the things in `host` that match `selector`. */
 function arrowKeys(host, selector) {
   host.addEventListener('keydown', (e) => {

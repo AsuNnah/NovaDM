@@ -6,7 +6,7 @@ let current = {};
 
 const TOGGLES = ['secureDnsStrict', 'adblock', 'hideCookieBanners', 'categoryFolders', 'convertTsToMp4', 'pageTitleNames', 'autoResume', 'notifyOnComplete', 'clipboardWatch', 'startWithWindows', 'preventSleep', 'markOfTheWeb', 'torrentAskFiles', 'openTorrentFiles', 'torrentTrackerList', 'apiEnabled', 'magnetHandler', 'extractArchives', 'deleteAfterExtract', 'showBookmarksBar', 'restoreTabs', 'blockThirdPartyCookies', 'httpsUpgrade', 'debounceLinks', 'stripTrackingParams', 'deAmp', 'clearHistoryOnExit', 'clearCookiesOnExit', 'clearCacheOnExit', 'breachCheck', 'phishingCheck', 'updateCheck', 'ytdlpAuto', 'memorySaver'];
 const TEXTS = ['clipboardExtensions', 'proxyServer', 'proxyBypass', 'proxyPac', 'proxyUser', 'afterArgs', 'webhookUrl'];
-const NUMBERS = { connections: [1, 32], maxActive: [1, 10], minMediaKB: [0, 1e6], torrentSeedMinutes: [0, 100000], apiPort: [1024, 65535] };
+const NUMBERS = { connections: [1, 32], maxActive: [1, 10], minMediaKB: [0, 1e6], torrentSeedMinutes: [0, 100000], apiPort: [1024, 65535], retries: [0, 100], retryDelaySec: [1, 300], timeoutSec: [5, 600], minSplitKB: [64, 102400], torrentPort: [0, 65535] };
 const SELECTS = ['secureDns', 'popupMode', 'searchEngine', 'downloadTransport', 'proxyMode', 'proxyType', 'closeToTray', 'scanDownloads', 'theme', 'accent', 'uiScale', 'discardTabsAfter', 'fingerprinting', 'securityLevel'];
 
 const LIMITS = ['speedLimitKBps', 'torrentUploadKBps'];
@@ -93,6 +93,7 @@ function render() {
   $('sumFiles').textContent = current.maxActive; $('sumConns').textContent = current.connections; $('sumAll').textContent = current.maxActive * current.connections;
   for (const k of LIMITS) if (!$(k).contains(document.activeElement)) $(k).replaceChildren(limitPick(current[k] || 0, (v, final) => final && save({ [k]: v }), 190));
   if (document.activeElement !== $('torrentSeedRatio')) $('torrentSeedRatio').value = current.torrentSeedRatio ?? 1;
+  if (document.activeElement !== $('homepage')) $('homepage').value = current.homepage === 'novadm://newtab' ? '' : current.homepage;
   $('askEach').checked = !current.skipEditor;
   const pm = current.proxyMode;
   $('proxyManualRow').hidden = pm !== 'manual';
@@ -154,11 +155,12 @@ async function init() {
       let v = Math.round(Number($(k).value));
       if (!Number.isFinite(v)) v = current[k];
       v = Math.min(max, Math.max(min, v));
-      save({ [k]: v });
+      save({ [k]: v }).then(() => { $(k).value = current[k]; }); // a refused value shows as the one in use
     });
   }
   $('secureDnsCustom').addEventListener('change', () => save({ secureDnsCustom: $('secureDnsCustom').value.trim(), ...($('secureDnsCustom').value.trim() ? { secureDns: 'custom' } : {}) }));
   for (const k of TEXTS) $(k).addEventListener('change', () => save({ [k]: $(k).value.trim() }));
+  $('homepage').addEventListener('change', () => { const v = $('homepage').value.trim(); save({ homepage: !v ? 'novadm://newtab' : /^[a-z][a-z\d+.-]*:\/\//i.test(v) ? v : `https://${v}` }).then(() => { $('homepage').value = current.homepage === 'novadm://newtab' ? '' : current.homepage; }); });
   $('askEach').addEventListener('change', () => save({ skipEditor: !$('askEach').checked }));
   $('proxyPass').addEventListener('change', async () => {
     const r = await bridge.setProxyPassword($('proxyPass').value);
@@ -446,7 +448,7 @@ async function initAbout() {
   $('aboutInstall').onclick = () => bridge.call('update.install');
   $('aboutKeys').onclick = () => bridge.call('about.keys');
   $('aboutReport').onclick = () => bridge.call('about.report');
-  $('aboutLicence').onclick = () => bridge.navigate('https://github.com/AsuNnah/NovaDM/blob/main/LICENSE');
+  for (const [id, file] of [['aboutLicence', 'LICENSE'], ['aboutPrivacy', 'PRIVACY.md'], ['aboutNotices', 'THIRD-PARTY-NOTICES.txt']]) $(id).onclick = () => bridge.navigate(`https://github.com/AsuNnah/NovaDM/blob/main/${file}`);
   $('aboutSource').onclick = () => bridge.navigate('https://github.com/AsuNnah/NovaDM');
   $('aboutReleases').onclick = () => bridge.navigate('https://github.com/AsuNnah/NovaDM/releases');
 }

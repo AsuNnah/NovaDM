@@ -144,6 +144,14 @@ function defaults() {
   };
 }
 
+// Values that would break downloads, torrents or the Home button are refused (they also come from an imported backup).
+const RANGES = { retries: [0, 100], retryDelaySec: [1, 300], timeoutSec: [5, 600], minSplitKB: [64, 102400], torrentPort: [0, 65535] };
+function allowed(k, v) {
+  if (k === 'homepage') return v === 'novadm://newtab' || (typeof v === 'string' && /^https?:\/\//i.test(v) && URL.canParse(v));
+  const r = RANGES[k];
+  return !r || (Number.isInteger(v) && v >= r[0] && v <= r[1] && !(k === 'torrentPort' && v > 0 && v < 1024));
+}
+
 class Settings extends EventEmitter {
   constructor() {
     super();
@@ -185,7 +193,7 @@ class Settings extends EventEmitter {
       if (!list.some((p) => p.id === patch.proxyProfile)) { const { proxyProfile, ...rest } = patch; patch = rest; }
     }
     for (const [k, v] of Object.entries(patch || {})) {
-      if (!(k in defaults())) continue;
+      if (!(k in defaults()) || !allowed(k, v)) continue;
       if (k === 'myFilters' && require('./adblock').myFiltersTooBig(v)) continue; // too big: the saved rules stay
       if (JSON.stringify(this.data[k]) === JSON.stringify(v)) continue;
       this.data[k] = v;

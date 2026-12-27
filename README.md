@@ -140,12 +140,15 @@ from their official releases only when you ask for them.
 
 ## Privacy
 
+The full text is the [privacy policy](PRIVACY.md).
+
 NovaDM has no telemetry, no accounts and no ads of its own. Everything it stores (settings,
 downloads list, history, bookmarks, cookies) stays in `%APPDATA%\NovaDM` on your PC.
 
 On its own it only connects to download the ad-block lists (every 4 days) and the phishing lists
 (daily), to ask GitHub once a day for a newer NovaDM and download it (installed version; can be turned off), and to the
-Secure DNS provider you choose; add-ons and the torrent tracker list are downloaded only when you
+Secure DNS provider you choose; extensions you install are updated from Google's Chrome Web Store, and on Linux the
+spell checker gets its dictionary from Google; add-ons and the torrent tracker list are downloaded only when you
 use them. When a new NovaDM is found, its release notes come from GitHub too; "Check for updates"
 in Settings → About also asks GitHub for the newest yt-dlp, FFmpeg, aria2 and Electron, and asks
 OSV.dev and the US National Vulnerability Database about known security problems in those versions
@@ -230,8 +233,8 @@ NovaDM is free software: you can redistribute it and/or modify it under the term
 [GNU General Public License](LICENSE), version 3 or (at your option) any later version. It comes
 with no warranty.
 
-Libraries keep their own licenses: electron-chrome-extensions (GPL-3.0, the reason NovaDM is
-GPL), Ghostery adblocker (MPL-2.0), mux.js and Mozilla Readability (Apache-2.0), undici,
-electron-chrome-web-store and tldts (MIT). The font used where Segoe UI isn't there (Linux) is a renamed Latin
+Libraries keep their own licenses, all in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt): Ghostery adblocker
+(MPL-2.0), mux.js and Mozilla Readability (Apache-2.0), electron-chrome-extensions, electron-chrome-web-store, undici and
+tldts (MIT), and others. The font used where Segoe UI isn't there (Linux) is a renamed Latin
 subset of Microsoft's Selawik, under the SIL Open Font License (`src/ui/fonts/LICENSE-selawik.txt`). Electron and Chromium's licenses ship with the app
 (`LICENSES.chromium.html`). The add-ons are separate programs under their own licenses.
