@@ -66,6 +66,17 @@ class SiteIcons {
   flush() { this.store.flush(); }
 }
 
+/** An SVG file's text after its XML line, comments and DOCTYPE: skipped step by step (a regex for it can be very slow). */
+function afterProlog(text) {
+  let rest = text.trimStart();
+  for (let i = 0; i < 50; i++) {
+    const end = rest.startsWith('<!--') ? rest.indexOf('-->') + 3 : /^<\?xml|^<!DOCTYPE svg/i.test(rest) ? rest.indexOf('>') + 1 : 0;
+    if (end <= 2) return rest; // nothing to skip, or no end to it
+    rest = rest.slice(end).trimStart();
+  }
+  return rest;
+}
+
 /** The type a browser shows an icon as, from its first bytes; null when it is no picture. Servers often name an .ico
  * application/octet-stream or nothing at all, and the browser shows it anyway. */
 function iconType(body) {
@@ -77,7 +88,7 @@ function iconType(body) {
   if (head.startsWith('RIFF') && head.slice(8, 12) === 'WEBP') return 'image/webp';
   if (head.startsWith('BM')) return 'image/bmp';
   if (head.slice(4, 12) === 'ftypavif') return 'image/avif';
-  if (/^\s*(?:<\?xml[^>]*>\s*)?(?:(?:<!--[\s\S]*?-->|<!DOCTYPE svg[^>]*>)\s*)*<svg[\s>/]/i.test(head)) return 'image/svg+xml';
+  if (/^<svg[\s>/]/i.test(afterProlog(head))) return 'image/svg+xml';
   return null;
 }
 

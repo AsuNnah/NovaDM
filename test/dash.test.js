@@ -122,4 +122,6 @@ test('a short manifest asking for very many parts is read quickly, with the same
     ['a$$$Number$.m4s', 'v0', 'https://a.example/v/a$1.m4s'],
     ['$RepresentationID$/$Number$.m4s', '', 'https://a.example/1.m4s'], // a stream without an id (1.11.0 review)
   ]) assert.equal(dash.segmentsFor(reps(mpd(media, id))[0]).segments[0].url, want, media);
+  const noMedia = dash.parse('<MPD type="static" mediaPresentationDuration="PT4S"><Period><AdaptationSet><SegmentTemplate duration="2"/><Representation bandwidth="1"/></AdaptationSet></Period></MPD>', 'https://a.example/v/m.mpd');
+  assert.doesNotThrow(() => dash.segmentsFor(noMedia.periods[0].sets[0].representations[0]), 'a template without media (fuzz seed 305)');
 });

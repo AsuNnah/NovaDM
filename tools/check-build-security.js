@@ -116,7 +116,11 @@ async function cookieOnDisk(exe, args) {
   fs.cpSync(path.dirname(EXE), copy, { recursive: true });
   const asar = path.join(copy, 'resources', 'app.asar');
   const b = fs.readFileSync(asar);
-  const i = Math.floor(b.length * 0.6);
+  // A byte of the entry file, which every start reads: Electron checks a file's hash only when that file is read, so a
+  // byte at a fixed place (it was 60 %) can land in a file read later and the check proves nothing (PR #305).
+  const asarLib = require('@electron/asar');
+  const entry = asarLib.statFile(asar, JSON.parse(asarLib.extractFile(asar, 'package.json').toString()).main);
+  const i = 8 + asarLib.getRawHeader(asar).headerSize + Number(entry.offset) + Math.floor(entry.size / 2);
   b[i] ^= 0x20;
   fs.writeFileSync(asar, b);
   r = await start(path.join(copy, 'NovaDM.exe'), [], {}, 6000);

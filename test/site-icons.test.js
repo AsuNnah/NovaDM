@@ -69,3 +69,12 @@ test('icons a browser shows: an SVG with a byte-order mark or a DOCTYPE, and AVI
   assert.equal(iconType(b('\0\0\0\x1cftypavif\0\0\0\0')), 'image/avif');
   assert.equal(iconType(b('<!DOCTYPE html><html><svg></svg>')), null, 'a page with an svg inside is still a page');
 });
+
+test('the SVG check stays quick on hostile text (CodeQL: inefficient regular expression)', () => {
+  const { iconType } = require('../src/main/site-icons');
+  const t0 = Date.now();
+  for (const evil of ['<!--' + ' '.repeat(4000), '<!DOCTYPE svg' + ' '.repeat(4000), '<?xml' + '<!-- -->'.repeat(500), ' \t'.repeat(2000) + '<svg']) iconType(Buffer.from(evil, 'latin1'));
+  assert.ok(Date.now() - t0 < 200, `${Date.now() - t0} ms`);
+  assert.equal(iconType(Buffer.from('<!-- a --><!-- b -->\n<svg/>')), 'image/svg+xml');
+  assert.equal(iconType(Buffer.from('<!-- never closed <svg/>')), null);
+});
