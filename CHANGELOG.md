@@ -6,6 +6,21 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+### New
+- **Picture-in-picture.** A video keeps playing in a small window that stays on top while you use other tabs or
+  programs. Use the button in **Videos on this page** or **Picture-in-picture** in a video's right-click menu; ask
+  again to close it. It also finds a video inside an embedded player. Sites that turn it off say so.
+- **Hide cookie banners** (Settings, Privacy; off by default). Hides the "we use cookies" banners with EasyList's
+  cookie-banner list, updated with the ad lists. A hidden banner is not a "yes": the site gets no consent. With Guard
+  off for a site, its banner shows again.
+- **"Save a report" when a video isn't found** (Videos on this page, "Something missing?"). It saves what the page
+  loaded (the type, size and kind of each response, each address cut to its site name; no page text, cookies or file
+  names) to send instead of the link.
+
+### Changed
+- **After switching Guard for a site,** the Guard panel says that one more reload may be needed: some sites remember
+  their ad-block verdict for a while.
+
 ### Fixed: easier to use
 - **More sites show their own tab icon** instead of the globe. NovaDM now judges an icon by its bytes, as a browser does:
   an `.ico` that the server labels `application/octet-stream` or not at all is shown, and icons up to 512 KB (was 64 KB).

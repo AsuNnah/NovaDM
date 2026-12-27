@@ -7,6 +7,7 @@ const dash = require('./dash');
 const { headersFor } = require('../net');
 const { classify, dedupeKey, mirrorKey } = require('./classify');
 const { sanitizeFilename, siteOf, hostOf, uid } = require('../util');
+const pathOf = (u) => { try { return new URL(u).pathname; } catch { return ''; } };
 
 const MAX_ITEMS = 200;
 const PLAYING_WINDOW_MS = 20000;
@@ -49,15 +50,30 @@ class MediaRegistry extends EventEmitter {
       t = {
         pageUrl: '', pageTitle: '', thumbnail: '', eme: '', page: 0, // page: raised at each new page
         items: new Map(), byKey: new Map(), children: new Map(), segDirs: new Map(), pending: new Set(), copies: [], copiesTried: new Set(),
+        seen: [], // what the page loaded, for the "No video found" report: no addresses, only their site
       };
       this.tabs.set(tabId, t);
     }
     return t;
   }
 
+  /** The "No video found" report: what the tab loaded, each address cut to its site name; nothing else of the page. */
+  report(tabId, { version = '' } = {}) {
+    const t = this.tab(tabId);
+    const col = (v, w) => String(v ?? '?').slice(0, w).padEnd(w);
+    return [
+      `NovaDM ${version} "No video found" report, ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`,
+      `Page: ${siteOf(t.pageUrl) || '?'}  Videos listed: ${t.items.size}  Encrypted (DRM): ${t.eme ? 'yes' : 'no'}`,
+      'What the page loaded, oldest first (at most 500). Addresses are cut to the site name; no page text, cookies or file names.',
+      '',
+      `${col('type', 12)} ${col('status', 6)} ${col('content type', 32)} ${col('KB', 8)} ${col('ext', 5)} ${col('site', 30)} found as`,
+      ...t.seen.map((r) => `${col(r.type, 12)} ${col(r.status, 6)} ${col(r.mime || '-', 32)} ${col(r.kb, 8)} ${col(r.ext || '-', 5)} ${col(r.site || '-', 30)} ${r.found || '-'}`),
+    ].join('\n') + '\n';
+  }
+
   resetTab(tabId, pageUrl = '') {
     const t = this.tab(tabId);
-    t.items.clear(); t.byKey.clear(); t.children.clear(); t.segDirs.clear(); t.pending.clear(); t.copies = []; t.copiesTried.clear();
+    t.items.clear(); t.byKey.clear(); t.children.clear(); t.segDirs.clear(); t.pending.clear(); t.copies = []; t.copiesTried.clear(); t.seen = [];
     t.pageUrl = pageUrl; t.pageTitle = ''; t.thumbnail = ''; t.eme = ''; t.page++;
     this.notify(tabId);
   }
@@ -144,8 +160,13 @@ class MediaRegistry extends EventEmitter {
     const headers = this.reqHeaders.get(details.id) || {};
     this.reqHeaders.delete(details.id);
     const c = classify(details, { minMediaKB: this.getSetting('minMediaKB') });
-    if (!c) return null;
     const t = this.tab(tabId);
+    const h = details.headers || {};
+    t.seen.push({ type: details.resourceType || '', status: details.statusCode || 0, mime: String(h['content-type'] || '').split(';')[0].trim().slice(0, 60),
+      kb: h['content-length'] ? Math.round(Number(h['content-length']) / 1024) : null, ext: (/\.([a-z0-9]{1,5})$/i.exec(pathOf(details.url)) || [])[1] || '',
+      site: siteOf(details.url), found: c ? c.kind : '' });
+    if (t.seen.length > 500) t.seen.shift();
+    if (!c) return null;
     const now = Date.now();
 
     if (c.kind === 'segment') {

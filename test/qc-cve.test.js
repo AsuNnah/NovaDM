@@ -56,3 +56,12 @@ test('cve watch: ranges are compared here for GitHub Actions; outside text can n
   const { body } = issueText({ version: '1', notes: [], findings: [f] }, '', '2027-01-01');
   assert.strictEqual(issueText({ version: '1', notes: [], findings: [f] }, body, '2027-01-05').fresh.length, 0);
 });
+
+test('the workflow token goes to api.github.com only, never to NVD or OSV (1.11.0)', () => {
+  const { headersFor } = require('../tools/qc-cve');
+  const env = { GH_TOKEN: 't0ken' };
+  assert.equal(headersFor('https://api.github.com/repos/a/b/releases/latest', env).authorization, 'Bearer t0ken');
+  assert.equal(headersFor('https://api.github.com/x', { GITHUB_TOKEN: 'g' }).authorization, 'Bearer g');
+  for (const u of ['https://services.nvd.nist.gov/rest/json/cves/2.0', 'https://api.osv.dev/v1/querybatch', 'https://api.github.com.evil.example/']) assert.equal(headersFor(u, env).authorization, undefined, u);
+  assert.equal(headersFor('https://api.github.com/x', {}).authorization, undefined, 'no token: asked as before');
+});

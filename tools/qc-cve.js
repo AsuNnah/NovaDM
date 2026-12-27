@@ -16,9 +16,15 @@ const DAYS = { CRITICAL: 7, HIGH: 30, MODERATE: 90, MEDIUM: 90 }; // to fix it i
 const RANK = { CRITICAL: 4, HIGH: 3, MODERATE: 2, MEDIUM: 2, LOW: 1 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** api.github.com answers 403 to too many questions without a token (seen twice on 2026-12-23): the workflow's, when given. */
+function headersFor(url, env = process.env) {
+  const token = env.GH_TOKEN || env.GITHUB_TOKEN;
+  return { 'content-type': 'application/json', ...(token && new URL(url).host === 'api.github.com' ? { authorization: `Bearer ${token}` } : {}) };
+}
+
 async function fetchJson(url, opts = {}) {
   for (let i = 0; ; i++) {
-    const r = await fetch(url, { ...opts, headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(60000) }).catch((e) => ({ ok: false, status: e.message }));
+    const r = await fetch(url, { ...opts, headers: headersFor(url), signal: AbortSignal.timeout(60000) }).catch((e) => ({ ok: false, status: e.message }));
     if (r.ok) return r.json();
     if (i === 3) throw new Error(`${new URL(url).host} answered ${r.status}`);
     await sleep(8000 * (i + 1)); // NVD allows 5 questions in 30 seconds
@@ -212,4 +218,4 @@ async function main() {
 
 if (require.main === module) main().catch((e) => { console.error(e.stack || e); process.exit(1); }); // a check that couldn't run must not look clean
 
-module.exports = { packagesOf, actionsOf, affects, fixedIn, ignored, issueText, nothingToDo, chromiumState, nodeProblems };
+module.exports = { headersFor, packagesOf, actionsOf, affects, fixedIn, ignored, issueText, nothingToDo, chromiumState, nodeProblems };

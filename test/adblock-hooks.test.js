@@ -131,3 +131,20 @@ test('My filters: what isn\'t a rule is reported, twenty at most', () => {
   const b = make({ myFilters: Array.from({ length: 23 }, (_, i) => `bad${i}##`).join('\n') + '\n||a.example^' }); const s = b.applyMyFilters(); assert.deepStrictEqual([s.rules, s.bad.length, s.more], [1, 20, 3]); assert.deepStrictEqual(s.bad[0], { line: 1, text: 'bad0##' });
   b.engine = ElectronBlocker.parse('||list.example^'); b.applyMyFilters(); assert.equal(blocks(b, 'a.example'), true); b.values.myFilters = '||b.example^'; assert.deepStrictEqual(b.applyMyFilters(), { rules: 1, bad: [], more: 0 }); assert.deepStrictEqual(['a.example', 'b.example', 'list.example'].map((h) => blocks(b, h)), [false, true, true]);
 });
+
+test('"Hide cookie banners" adds EasyList\'s cookie list to the engine; the switch builds it again, off takes it out (1.11.0)', async (t) => {
+  const asked = lists(t, (u) => (u.endsWith('/easylist-cookie.txt') ? '##.cookie-banner\n' : '||ads.example^\n||ad2.example^\n||ad3.example^\n||ad4.example^\n'));
+  // (real lists: off is ~15 % fewer rules, under the 30 % that refuseShrunk stops; four rules to one keeps that here)
+  const values = { adblock: true, adblockWhitelist: [] }; const listeners = [];
+  const b = new AdBlocker({ get: (k) => values[k], on: (ev, f) => listeners.push(f), data: {}, store: { save: () => {} } });
+  const flip = async (on) => { values.hideCookieBanners = on; listeners.forEach((f) => f({ hideCookieBanners: on })); await new Promise((r) => b.once('updated', r)); };
+  const hides = () => b.engine.getCosmeticsFilters({ url: 'https://news.example/', hostname: 'news.example', domain: 'news.example', classes: ['cookie-banner'] }).styles.includes('.cookie-banner');
+  b.engine = await b.build(); b.ready = true;
+  assert.ok(!asked.some((u) => u.endsWith('/easylist-cookie.txt')), 'off by default: not even downloaded');
+  assert.ok(!hides());
+  await flip(true);
+  assert.ok(asked.some((u) => u.endsWith('/easylist-cookie.txt')));
+  assert.ok(hides(), 'the banner is hidden');
+  await flip(false);
+  assert.ok(!hides(), 'switched off, the banner shows again');
+});

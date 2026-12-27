@@ -23,6 +23,9 @@ test('check-private --build finds a user folder inside the packed app, and passe
   const dirty = run(await make('dirty', 'const p = "C:\\\\Users\\\\alicew\\\\AppData";'));
   assert.strictEqual(dirty.status, 1);
   assert.match(dirty.stdout, /app\.asar[\\/]lib[\\/]a\.js: C:\\\\Users\\\\alicew/);
+  const linux = run(await make('linux', `const p = "/${'home'}/alicew/.config"; const q = "/home/runner/work"; const r = "~/home/x";`)); // split: this file is checked too
+  assert.strictEqual(linux.status, 1, 'a Linux home folder is personal too (1.11.0)');
+  assert.match(linux.stdout, /\/home\/alicew/); assert.doesNotMatch(linux.stdout, /runner/);
   const clean = run(await make('clean', 'module.exports = 1;'));
   assert.strictEqual(clean.status, 0, clean.stdout);
   fs.rmSync(dir, { recursive: true, force: true });

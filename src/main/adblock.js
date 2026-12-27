@@ -28,7 +28,9 @@ function fetchOnce() {
     return got.get(url).then((r) => r.clone());
   };
 }
-const { ElectronBlocker, fromElectronDetails, adsAndTrackingLists, fetchWithRetry, parseFilter } = require('@ghostery/adblocker-electron');
+const { ElectronBlocker, fromElectronDetails, adsAndTrackingLists, fullLists, fetchWithRetry, parseFilter } = require('@ghostery/adblocker-electron');
+// "Hide cookie banners" (1.11.0): EasyList's cookie list, from the same place as the others. A hidden banner gives no consent.
+const COOKIE_LISTS = fullLists.filter((u) => u.endsWith('/easylist-cookie.txt'));
 // Scriptlet arguments go into backtick strings, and the engine (2.20.3) escapes regex characters but not the backtick:
 // a list rule could end the string and run its own code in pages. Same as the engine's getScript, with the backtick,
 // and the replacement given as a function: as a string, replace() reads $' in it as the rest of the script.
@@ -94,6 +96,8 @@ class AdBlocker extends EventEmitter {
     super();
     this.settings = settings;
     this.engine = null;
+    // The switch builds the engine again, as a list update does; the next page load uses it.
+    if (settings.on) settings.on('change', (c) => { if ('hideCookieBanners' in c && this.ready) this.refresh(); });
     this.ready = false;
     this.counts = new Map(); // webContentsId -> blocked count
     const dir = app.getPath('userData');
@@ -178,14 +182,16 @@ class AdBlocker extends EventEmitter {
 
   allowPhishing(url) { this.phishAllowed.add(siteOf(url)); }
 
+  presetLists() { return this.settings.get('hideCookieBanners') ? [...adsAndTrackingLists, ...COOKIE_LISTS] : adsAndTrackingLists; }
+
   // Download all lists and build a fresh engine. Falls back to the preset if an extra list fails.
   async build(get = fetchOnce()) {
     let engine;
     try {
-      engine = await ElectronBlocker.fromLists(get, [...adsAndTrackingLists, ...EXTRA_LISTS]);
+      engine = await ElectronBlocker.fromLists(get, [...this.presetLists(), ...EXTRA_LISTS]);
     } catch (err) {
       console.error('adblock: extra lists failed, using preset only', err.message);
-      engine = await ElectronBlocker.fromLists(get, adsAndTrackingLists);
+      engine = await ElectronBlocker.fromLists(get, this.presetLists());
     }
     refuseShrunk(engine, this.engine, this.settings.data.adblockUpdatedAt, this.myApplied.length);
     // A full disk must not cost the blocking itself: the lists are then loaded again at the next start.

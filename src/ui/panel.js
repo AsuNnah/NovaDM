@@ -9,6 +9,8 @@ const hostOf = (u) => { try { return new URL(u).host; } catch { return u || ''; 
 const shortUrl = (u) => String(u || '').replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
 let current = null; // the panel, dialog or question that is open
 let mediaData = { items: [], count: 0, eme: '' };
+let guardSwitchedOn = ''; // the site whose Guard switch was just changed: some sites remember their ad-block verdict a while
+let pipNote = ''; // why picture-in-picture didn't open, shown for a few seconds
 let dlData = { list: [], summary: {} };
 let shieldsData = {};
 let addonsData = { missing: [] };
@@ -360,10 +362,11 @@ function renderShields() {
   if (!s.global) row('Blocking is off everywhere', 'It’s turned off in Settings, Privacy.', named(button('Settings', '', '', openPrivacy), 'off'));
   const sw = (title, help, on, call) => {
     const l = make('label', 'toggle', `<input type="checkbox" class="sw" role="switch"${on ? ' checked' : ''}>`);
-    named(l.firstChild, call).setAttribute('aria-label', title); l.firstChild.onchange = () => api.call(call);
+    named(l.firstChild, call).setAttribute('aria-label', title); l.firstChild.onchange = () => { if (call === 'shields.toggleSite') guardSwitchedOn = s.site; api.call(call); };
     row(title, help, l).classList.add('srow');
   };
   sw('Guard on this site', s.ready ? 'Blocks ads and trackers here.' : 'Blocks ads and trackers here. The lists are still loading.', s.siteEnabled, 'shields.toggleSite');
+  if (guardSwitchedOn && guardSwitchedOn === s.site) content.append(named(make('div', 'note', 'The page was reloaded. If the site still complains, reload once more.'), 'reloadAgain'));
   if (s.protection) sw('Guard Extended', 'Hides details that identify your PC. Turn off if a site breaks.', s.protection.siteOn, 'shields.toggleHardening');
   if (s.popups) sw('Block pop-ups', 'Always, without asking.', s.popups === 'blocked', 'shields.togglePopupBlock');
   if (s.forget !== null && s.forget !== undefined) sw('Forget this site when NovaDM closes', 'You’ll be signed out.', s.forget, 'shields.toggleForget');
@@ -406,17 +409,31 @@ function renderMedia() {
   content.innerHTML = '';
   const items = mediaData.items || [];
   const head = titleRow('Videos on this page');
+  const pip = named(button('', 'bare', 'pip', togglePip), 'pip');
+  pip.title = 'Picture-in-picture: the video in a small window on top'; pip.setAttribute('aria-label', 'Picture-in-picture');
+  head.append(pip);
   if (items.length) head.append(named(button('Download all', '', 'download', () => api.call('media.downloadAll')), 'all'), named(button('Clear', 'bare', '', () => api.call('media.clear')), 'clear'));
   const list = make('div', 'scroller');
   content.append(head, list);
+  if (pipNote) list.append(make('div', 'note', pipNote));
   if (mediaData.eme) list.append(make('div', 'note', 'This site protects its videos. If it also offers one without protection, that one is listed.'));
   // Found by yt-dlp in the background (YouTube), unless "Find with yt-dlp" was pressed.
   const yt = ytdlpView || (mediaData.ytdlpAuto ? ytdlpResult(mediaData.ytdlpAuto) : null);
   if (yt) list.append(yt);
   items.forEach((it, i) => list.append(videoRow(it, i === 0)));
   if (!items.length && !yt) list.append(make('div', 'empty', 'None found yet. Play the video and it will appear.'));
-  if (mediaData.ytdlp) { const foot = make('div', 'pf', '<span>Something missing?</span>'); foot.append(named(button('Find with yt-dlp', '', 'search', findWithYtdlp), 'ytdlp')); content.append(foot); }
+  const foot = make('div', 'pf', '<span>Something missing?</span>');
+  if (mediaData.ytdlp) foot.append(named(button('Find with yt-dlp', '', 'search', findWithYtdlp), 'ytdlp'));
+  const rep = named(button('Save a report', 'bare', '', () => api.call('media.report')), 'report');
+  rep.title = 'Saves what this page loaded (types and sizes, addresses cut to the site name), to send instead of the link';
+  foot.append(rep); content.append(foot);
   arrowKeys(list, '.vid > .btn');
+}
+async function togglePip() {
+  const r = await api.call('media.pip');
+  pipNote = r === 'refused' ? 'This site doesn’t allow its video in a separate window.' : r === 'none' ? 'Start the video first, then try again.' : '';
+  if (current === 'media') render();
+  if (pipNote) setTimeout(() => { pipNote = ''; if (current === 'media') render(); }, 6000);
 }
 async function findWithYtdlp() {
   ytdlpView = make('div', 'note tt', '<span class="spin"></span>Asking yt-dlp about this page…');

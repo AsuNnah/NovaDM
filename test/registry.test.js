@@ -111,3 +111,21 @@ test('DRM session key marks the item protected', async () => {
   await tick();
   assert.equal(reg.list(tab).items[0].encryption, 'drm');
 });
+
+test('"No video found" report: what the page loaded, each address cut to its site; never a path, query or file name (1.11.0)', () => {
+  const reg = new MediaRegistry({ getSetting: () => 0, fetchText: () => new Promise(() => {}) });
+  reg.resetTab(1, 'https://www.videos.example/watch/secret-title?id=42');
+  const got = (url, resourceType, mime, size) => reg.onResponse(1, { id: url, url, method: 'GET', statusCode: 200, resourceType, headers: { 'content-type': mime, ...(size ? { 'content-length': String(size) } : {}) } });
+  got('https://cdn.player.example/v/private-name/playlist.txt?token=abc', 'xhr', 'text/plain; charset=utf-8', 2048);
+  got('https://www.videos.example/clip-of-me.mp4', 'media', 'video/mp4', 5 * 1024 * 1024);
+  got('https://ads.other.example/pixel', 'image', 'image/gif');
+  const text = reg.report(1, { version: '9.9.9' });
+  assert.match(text, /NovaDM 9\.9\.9 "No video found" report/);
+  assert.match(text, /Page: videos\.example {2}Videos listed: 1/); // the playlist waits for its read (fetchText never answers here)
+  assert.match(text, /^xhr +200 +text\/plain +2 +txt +player\.example +hls$/m); // a disguised playlist (1.10.8)
+  assert.match(text, /^media +200 +video\/mp4 +5120 +mp4 +videos\.example +video$/m);
+  assert.match(text, /^image +200 +image\/gif +\? +- +other\.example +-$/m);
+  for (const secret of ['secret-title', 'id=42', 'private-name', 'token', 'abc', 'clip-of-me', 'cdn.', 'www.', '/v/', 'pixel']) assert.ok(!text.includes(secret), secret);
+  reg.resetTab(1, 'https://next.example/');
+  assert.ok(!reg.report(1).includes('player.example'), 'a new page starts a new list');
+});

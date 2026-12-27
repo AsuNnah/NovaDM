@@ -83,3 +83,18 @@ test('context menu: spelling corrections, and links open next to the page', () =
   const sel = ctx({ selectionText: 'Tom & Jerry' }).find((i) => /^Search for/.test(i.label || ''));
   assert.ok(sel.label.includes('Tom && Jerry'));
 });
+
+test('context menu: a video, also one without a web address (a stream), offers picture-in-picture (1.11.0)', async () => {
+  const asked = [];
+  const frame = { executeJavaScript: (code, gesture) => { asked.push(gesture); return Promise.resolve('open'); } };
+  frame.framesInSubtree = [frame];
+  const tab = { id: 7, url: 'https://a.example/', wc: { mainFrame: frame, navigationHistory: { canGoBack: () => false, canGoForward: () => false } }, incognito: false };
+  const ctx = (params) => buildContextMenuTemplate({ tab, params, browser: {}, downloads: {}, settings: { get: () => undefined }, extensions: null });
+  for (const srcURL of ['https://a.example/v.mp4', 'blob:https://a.example/1']) {
+    const item = ctx({ mediaType: 'video', srcURL, editFlags: {} }).find((i) => i.label === 'Picture-in-picture');
+    assert.ok(item, srcURL);
+    await item.click();
+  }
+  assert.deepStrictEqual(asked, [true, true], 'asked as a click, which the page needs');
+  assert.ok(!ctx({ mediaType: 'audio', srcURL: 'https://a.example/a.mp3', editFlags: {} }).some((i) => i.label === 'Picture-in-picture'));
+});

@@ -151,6 +151,8 @@ jobs:
         run: node tools/qc-fuzz.js --strict --seconds 60 --seed ${{ github.event.pull_request.number }} # the same input at every try; the nights use new ones
       - name: Known security problems in what it would release
         if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }} # api.github.com refuses many questions without one
         run: node tools/qc-cve.js --ref HEAD
       - name: The ad blocker with today's lists
         if: ${{ !cancelled() }}

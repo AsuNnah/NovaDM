@@ -76,6 +76,7 @@ function defaults() {
     breachCheck: true,
     updateCheck: true, // ask GitHub once a day whether a newer NovaDM is out (updates.js)
     updateDismissed: '', // the version whose notice was put off with "Later"
+    hideCookieBanners: false, // EasyList's cookie list in the ad blocker (adblock.js); off: a page can break without its banner
     phishingCheck: true, // block pages on the phishing / badware lists (adblock.js), with "Continue anyway" // warn when a password a page sends is in a known data breach (breach.js)
     clearHistoryOnExit: false,
     httpsUpgrade: true, // open http:// links over HTTPS when the site supports it
