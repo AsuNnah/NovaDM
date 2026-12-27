@@ -6,6 +6,8 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.11.0] — 2026-12-27
+
 ### New
 - **Picture-in-picture.** A video keeps playing in a small window that stays on top while you use other tabs or
   programs. Use the button in **Videos on this page** or **Picture-in-picture** in a video's right-click menu; ask
