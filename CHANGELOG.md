@@ -20,6 +20,8 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
   names) to send instead of the link.
 
 ### Changed
+- **Buttons show that they were pressed.** They shrink a little while held, and **Download** in **Videos on this page**
+  says **Added** for two seconds once the download is taken (a second click does nothing meanwhile).
 - **After switching Guard for a site,** the Guard panel says that one more reload may be needed: some sites remember
   their ad-block verdict for a while.
 

@@ -119,7 +119,7 @@ async function cookieOnDisk(exe, args) {
   // A byte of the entry file, which every start reads: Electron checks a file's hash only when that file is read, so a
   // byte at a fixed place (it was 60 %) can land in a file read later and the check proves nothing (PR #305).
   const asarLib = require('@electron/asar');
-  const entry = asarLib.statFile(asar, JSON.parse(asarLib.extractFile(asar, 'package.json').toString()).main);
+  const entry = asarLib.statFile(asar, path.normalize(JSON.parse(asarLib.extractFile(asar, 'package.json').toString()).main)); // the library splits at the system's separator
   const i = 8 + asarLib.getRawHeader(asar).headerSize + Number(entry.offset) + Math.floor(entry.size / 2);
   b[i] ^= 0x20;
   fs.writeFileSync(asar, b);

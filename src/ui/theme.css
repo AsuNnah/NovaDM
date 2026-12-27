@@ -98,6 +98,11 @@ input[type=checkbox]:not(.sw):indeterminate::before { content: ''; width: 8px; h
 
 ::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-thumb { background: var(--trackbg); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; } ::-webkit-scrollbar-track { background: transparent; }
 /* A short fade as something opens, and none with "reduce motion" */
+/* A press shows: buttons shrink a little while held, so a click is felt (1.11.0). */
+.btn, .icb { transition: transform 90ms ease-out; } .btn:active:not(:disabled):not(.done), .icb:active { transform: scale(.94); }
+/* Done: the button says what happened ("Added") for a moment, in the accent colour; a second click does nothing. */
+.btn.done { color: var(--accent); border-color: var(--accent); background: var(--raised); cursor: default; animation: nv-pop 260ms ease-out; } .btn.done .mk { color: var(--accent); }
+@keyframes nv-pop { 40% { transform: scale(1.06); } }
 @keyframes nv-in { from { opacity: 0; translate: 0 -4px; } } @keyframes nv-spin { to { rotate: 360deg; } }
 .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--trackbg); border-top-color: var(--accent); border-radius: 50%; animation: nv-spin .7s linear infinite; flex: none; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; } }

@@ -405,6 +405,25 @@ const minutes = (s) => { s = Math.round(s); const h = Math.floor(s / 3600); cons
 const picture = (v) => (v && v.resolution && v.resolution.width ? `${v.resolution.width} × ${v.resolution.height}` : v && v.label && v.label !== 'Default' ? v.label : '');
 const bytes = (o) => (o.size > 0 ? fmtSize(o.size) : o.sizeEstimate > 0 ? `about ${fmtSize(o.sizeEstimate)}` : '');
 let ytdlpView = null; // what yt-dlp found, once it was asked
+// A download button says "Added" for a moment after the click, also when the panel draws itself again meanwhile (1.11.0).
+const added = new Map(); // button key -> until when
+function addButton(key, label, cls, ic, done, act) {
+  if ((added.get(key) || 0) > Date.now()) {
+    const b = button(`${mark('done')}${done}`, 'done');
+    b.setAttribute('aria-disabled', 'true'); b.title = 'Added to Downloads';
+    return b;
+  }
+  const again = () => addButton(key, label, cls, ic, done, act);
+  const b = button(label, cls, ic, async () => {
+    const r = await api.call(...act());
+    if (!r || !r.ok) return;
+    added.set(key, Date.now() + 2000);
+    const shown = again(); b.replaceWith(shown); // in place: the yt-dlp choices are not drawn again
+    setTimeout(() => { added.delete(key); if (shown.isConnected) shown.replaceWith(again()); }, 2050);
+  });
+  return b;
+}
+const downloadButton = (it, first, url) => addButton(it.id, it.live ? 'Record' : 'Download', first ? 'pri' : '', '', it.live ? 'Recording' : 'Added', () => ['media.download', { id: it.id, variantUrl: url }]);
 function renderMedia() {
   content.innerHTML = '';
   const items = mediaData.items || [];
@@ -412,7 +431,7 @@ function renderMedia() {
   const pip = named(button('', 'bare', 'pip', togglePip), 'pip');
   pip.title = 'Picture-in-picture: the video in a small window on top'; pip.setAttribute('aria-label', 'Picture-in-picture');
   head.append(pip);
-  if (items.length) head.append(named(button('Download all', '', 'download', () => api.call('media.downloadAll')), 'all'), named(button('Clear', 'bare', '', () => api.call('media.clear')), 'clear'));
+  if (items.length) head.append(named(addButton('all', 'Download all', '', 'download', 'All added', () => ['media.downloadAll']), 'all'), named(button('Clear', 'bare', '', () => api.call('media.clear')), 'clear'));
   const list = make('div', 'scroller');
   content.append(head, list);
   if (pipNote) list.append(make('div', 'note', pipNote));
@@ -447,7 +466,7 @@ function ytdlpResult(r) {
   if (!r.choices.length) { view.querySelector('small').textContent = 'yt-dlp found nothing NovaDM can download.'; return view; }
   const sel = pickList(r.choices.map((label, i) => [i, label]), 0, null, 190); sel.setAttribute('aria-label', 'Quality');
   view.children[1].append(sel);
-  view.append(button('Download', 'pri', '', () => api.call('media.ytdlpDownload', { index: Number(sel.value) })), make('i'));
+  view.append(addButton('ytdlp', 'Download', 'pri', '', 'Added', () => ['media.ytdlpDownload', { index: Number(sel.value) }]), make('i'));
   return view;
 }
 const picks = new Map(); // video id -> the quality chosen, kept while the list is drawn again
@@ -465,7 +484,7 @@ function videoRow(it, first) {
     sel.setAttribute('aria-label', 'Quality'); row.children[1].append(sel);
   }
   const drop = () => api.call('media.remove', { id: it.id });
-  row.append(locked ? make('i') : named(button(it.live ? 'Record' : 'Download', first ? 'pri' : '', '', () => api.call('media.download', { id: it.id, variantUrl: url })), it.id), iconButton('Remove from this list', 'close', 12, drop));
+  row.append(locked ? make('i') : named(downloadButton(it, first, url), it.id), iconButton('Remove from this list', 'close', 12, drop));
   row.onkeydown = (e) => { if (e.key === 'Delete') drop(); };
   return row;
 }

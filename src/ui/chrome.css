@@ -48,7 +48,7 @@ button { border: 0; background: none; padding: 0; }
 #route-pill { overflow: hidden; text-overflow: ellipsis; } #route-pill.on { color: var(--accent); } #popup-pill { color: var(--wait); } #dns-mark { display: flex; }
 .site-chip { flex: none; padding: 2px 8px; border-radius: 4px; font-size: 12px; line-height: 16px; background: var(--accent); color: var(--on); }
 .tab-hint { flex: none; color: var(--muted); font-size: 12px; } .tab-hint kbd { font: inherit; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; }
-.tool { height: 30px; min-width: 30px; border-radius: 4px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 6px; margin-right: -8px; flex: none; } .tool:hover, .tool.open { background: var(--tint); }
+.tool { height: 30px; min-width: 30px; border-radius: 4px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 6px; margin-right: -8px; flex: none; } .tool:hover, .tool.open { background: var(--tint); } .tool { transition: transform 90ms ease-out; } .tool:active { transform: scale(.92); }
 .tool em, .upd { font-size: 12px; line-height: 16px; padding: 0 6px; border-radius: 8px; background: var(--accent); color: var(--on); } .upd { height: 24px; padding: 0 10px; border-radius: 4px; margin-left: 4px; } .upd:hover { background: color-mix(in srgb, var(--accent) 90%, var(--raised)); }
 
 /* Chrome extension buttons (electron-chrome-extensions web component). Only background-color: the icon itself is the
