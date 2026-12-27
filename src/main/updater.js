@@ -17,6 +17,9 @@ function createUpdater({ onState, beforeInstall = async () => {} }) {
   autoUpdater.allowPrerelease = false;
   autoUpdater.allowDowngrade = false;
   autoUpdater.logger = null;
+  // electron-updater sends a random id of this installation with every check (for staged releases, which NovaDM has not).
+  const headers = autoUpdater.computeFinalHeaders;
+  autoUpdater.computeFinalHeaders = function (h) { const { 'x-user-staging-id': _id, ...rest } = headers.call(this, h); return rest; };
   let state = null; let installing = false;
   const set = (s) => { state = s; onState(s); };
   autoUpdater.on('update-available', (i) => set({ version: i.version, phase: 'downloading', percent: 0 }));

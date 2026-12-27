@@ -899,6 +899,7 @@ class Browser extends EventEmitter {
     this.order.splice(this.order.indexOf(id), 1);
     this.order.splice(Math.max(0, Math.min(Number(index) || 0, this.order.length)), 0, id);
     if (!tab.pinned) tab.groupId = gid != null && this.tabGroups.has(gid) ? gid : null;
+    if (tab.groupId != null) this.tabGroups.get(tab.groupId).collapsed = false; // dropped on a folded group: it opens, or the tab would vanish
     this.groupsChanged();
   }
 

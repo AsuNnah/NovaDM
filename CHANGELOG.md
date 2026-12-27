@@ -21,6 +21,8 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
   its list under it.
 - **Dropdown lists have room beside the words, round corners** and a short opening movement, everywhere in NovaDM. Their
   words line up with the chosen one.
+- **The check for a new version no longer sends a random number that stays the same for an installation.** The update
+  library added it by itself; NovaDM never used it.
 
 ## [1.11.0] — 2026-12-27
 

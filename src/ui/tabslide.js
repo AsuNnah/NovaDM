@@ -22,8 +22,9 @@ function slideTarget(units, drag) {
   let groupId = null;
   if (!drag.group && !drag.pinned && before && before.gid != null) {
     const inside = units[at] && units[at].gid === before.gid;
-    // At a group's end: in it while the tab leans on it; a tab that is in it already must be pulled away a little.
-    const lean = drag.left < before.left + before.width + (drag.gid === before.gid ? drag.width / 4 : 0);
+    // At a group's end: in it while the tab lies well over it, so a click that slips joins nothing; a tab that is in it
+    // already must be pulled away as clearly.
+    const lean = drag.left < before.left + before.width + (drag.gid === before.gid ? drag.width : -before.width) / 4;
     if (inside || lean) groupId = before.gid;
   }
   return { at, index, groupId };
@@ -34,11 +35,12 @@ function tabSlide(o) {
   const { host } = o;
   const nothing = document.createElement('canvas'); nothing.width = nothing.height = 1; // no picture at the pointer: the tab itself moves
   let drag = null; // { kind: 'tab'|'group', id, remote, els, units, width, grab, x, target, dropped }
+  let own = false; // a drag of this strip's own is running, even when its tab has closed meanwhile
   let from = null; // where things stood just before the strip was drawn again after a drop
 
   const left = (el) => el.getBoundingClientRect().left - host.getBoundingClientRect().left + host.scrollLeft;
   const shown = (el) => el.offsetWidth > 0;
-  const span = (els) => { const last = els[els.length - 1]; return left(last) + last.offsetWidth + (parseFloat(getComputedStyle(last).marginRight) || 0) - left(els[0]); };
+  const span = (els) => { const last = els[els.length - 1]; return left(last) + last.getBoundingClientRect().width + (parseFloat(getComputedStyle(last).marginRight) || 0) - left(els[0]); };
 
   const orderNow = () => o.tabs().map((t) => `${t.id}${t.pinned ? 'p' : ''}${t.group ? t.group.id + !!t.group.collapsed : ''}`).join();
 
@@ -129,6 +131,7 @@ function tabSlide(o) {
   const typeOf = (e) => { const types = e.dataTransfer ? [...e.dataTransfer.types] : []; return types.includes(TAB_TYPE) ? TAB_TYPE : types.includes(GROUP_TYPE) ? GROUP_TYPE : ''; };
   document.addEventListener('dragover', (e) => {
     if (!drag) {
+      if (own) return;
       const type = typeOf(e); // from another window's strip: only over this strip
       if (!type || !e.target.closest || !e.target.closest('#tabstrip')) return;
       begin(type === TAB_TYPE ? 'tab' : 'group', null, e.clientX, true);
@@ -145,7 +148,7 @@ function tabSlide(o) {
   });
   document.addEventListener('drop', (e) => {
     const type = typeOf(e);
-    if (!drag && type && e.target.closest('#tabstrip')) begin(type === TAB_TYPE ? 'tab' : 'group', null, e.clientX, true);
+    if (!drag && !own && type && e.target.closest('#tabstrip')) begin(type === TAB_TYPE ? 'tab' : 'group', null, e.clientX, true);
     if (!drag || drag.dropped) return;
     e.preventDefault();
     move(e.clientX);
@@ -162,6 +165,7 @@ function tabSlide(o) {
     if (kind === 'group') o.call(remote ? 'tabs.moveGroupHere' : 'tabs.moveGroup', { id, index: target.index });
     else o.call(remote ? 'tabs.moveHere' : 'tabs.move', { id: remote ? Number(id) : id, index: target.index, groupId: target.groupId });
   });
+  document.addEventListener('pointermove', () => { own = false; }, true); // no pointer events come during a drag; a closed tab sends no dragend
   host.addEventListener('scroll', () => { if (drag && !drag.dropped && drag.target) move(drag.x); });
 
   return {
@@ -170,12 +174,14 @@ function tabSlide(o) {
       e.dataTransfer.effectAllowed = 'move';
       e.dataTransfer.setData(kind === 'tab' ? TAB_TYPE : GROUP_TYPE, String(id));
       if (e.dataTransfer.setDragImage) e.dataTransfer.setDragImage(nothing, 0, 0);
+      own = true;
       begin(kind, id, e.clientX || el.getBoundingClientRect().left, false);
       if (drag) for (const x of drag.els) x.classList.add('dragging');
     },
     /** The drag is over. -> true when it was let go outside this window's toolbar, with nothing there to take it. */
     end(e) {
       const outside = !!e.dataTransfer && e.dataTransfer.dropEffect === 'none' && (e.clientX < 0 || e.clientY < 0 || e.clientX > innerWidth || e.clientY > innerHeight);
+      own = false;
       if (drag && !drag.dropped) clear();
       return outside;
     },

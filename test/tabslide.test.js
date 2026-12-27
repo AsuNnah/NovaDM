@@ -23,8 +23,8 @@ test('groups: inside it joins, at the end it joins only while it leans on it', (
   const units = strip([[1]], [[], 40, { ...g, chip: true }], [[2], 100, g], [[3], 100, g], [[4]]);
   assert.deepEqual(slideTarget(units, tab(240)), { at: 3, index: 2, groupId: 'g1' }); // between 2 and 3
   assert.deepEqual(slideTarget(units, tab(100)), { at: 1, index: 1, groupId: null }); // before the chip
-  assert.deepEqual(slideTarget(units, tab(330)), { at: 4, index: 3, groupId: 'g1' }); // at its end, leaning on it
-  assert.deepEqual(slideTarget(units, tab(345)), { at: 4, index: 3, groupId: null }); // at its end, not leaning
+  assert.deepEqual(slideTarget(units, tab(310)), { at: 4, index: 3, groupId: 'g1' }); // at its end, well over it
+  assert.deepEqual(slideTarget(units, tab(339)), { at: 4, index: 3, groupId: null }); // a click that slipped by 1 px joins nothing
   assert.equal(slideTarget(units, tab(345, { gid: 'g1' })).groupId, 'g1', 'a member stays until pulled a quarter away');
   assert.equal(slideTarget(units, tab(370, { gid: 'g1' })).groupId, null);
 });

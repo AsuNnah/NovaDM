@@ -1,6 +1,6 @@
 'use strict';
 // Chrome extensions: install from the Chrome Web Store and run them in the browsing session.
-// electron-chrome-extensions provides chrome.tabs / action / contextMenus etc. (GPL-3.0),
+// electron-chrome-extensions provides chrome.tabs / action / contextMenus etc. (MIT),
 // electron-chrome-web-store makes "Add to Chrome" work on chromewebstore.google.com (MIT).
 // Both must be required before the app is ready (they register the crx:// scheme).
 const path = require('path');

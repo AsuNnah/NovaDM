@@ -62,9 +62,20 @@ module.exports = async ({ app, browser, chromeView, getWindow }) => {
     await ui(`fire(document.getElementById('tabs'), 'dragleave', 0); true`); await sleep(300);
     c.gapCloses = near(await ui(`X(${C})`), x0[1]) && await clean();
 
+    // Dropped on a folded group: the group opens, so the tab in use stays in sight.
+    const g = browser.addToGroup(B); browser.updateGroup(g, { title: 'Work', collapsed: true }); browser.selectTab(D); await sleep(400);
+    await ui(`(() => { dt = new DataTransfer(); const r = document.querySelector('.tgroup').getBoundingClientRect(); const x = r.left + r.width * 0.6; fire(T(${D}), 'dragstart', X(${D}) + 20); fire(T(${A}), 'dragover', x + 20); fire(T(${A}), 'drop', x + 20); fire(T(${D}), 'dragend', 0); })()`);
+    await sleep(500);
+    c.foldedGroupOpens = browser.tabs.get(D).groupId === g && await ui(`T(${D}).offsetWidth > 0`);
+    browser.removeFromGroup(B); browser.removeFromGroup(D); browser.selectTab(C); await sleep(300);
+
+    // The bookmarks bar still marks where a bookmark lands.
+    c.bookmarkMarks = await ui("(() => { const b = document.getElementById('bm-other'); b.classList.add('drop-into'); const s = getComputedStyle(b).outlineStyle; b.classList.remove('drop-into'); return s === 'solid'; })()");
+
     // The dragged tab closes meanwhile.
     await ui(`dt = new DataTransfer(); fire(T(${C}), 'dragstart', X(${C}) + 20); fire(T(${B}), 'dragover', 40); true`);
     browser.closeTab(C); await sleep(500);
+    await ui(`fire(T(${B}), 'dragover', 60); true`); await sleep(100);
     c.closedWhileDragged = await clean();
     c.noErrors = errors.length === 0; result.errors = errors;
   } catch (e) { result.fatal = String((e && e.stack) || e); }

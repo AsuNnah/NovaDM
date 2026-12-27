@@ -18,9 +18,14 @@ test('retries, waits, part size, torrent port and home page: good values are kep
   s.set(good);
   for (const [k, v] of Object.entries(good)) assert.equal(s.get(k), v, k);
   for (const [k, list] of Object.entries({ retries: [-1, 101, '5', 1.5, null], retryDelaySec: [0, 301], timeoutSec: [4, 601, NaN], minSplitKB: [0, 63, 102401], torrentPort: [80, 1023, 65536, -1],
-    homepage: ['', 'javascript:alert(1)', 'file:///etc/passwd', 'https://', 'novadm://settings', 5] })) {
+    homepage: ['javascript:alert(1)', 'file:///etc/passwd', 'https://', 'novadm://settings', 5] })) {
     for (const v of list) { s.set({ [k]: v }); assert.equal(s.get(k), good[k], `${k} = ${v}`); }
   }
+  for (const [typed, kept] of [['example.org', 'https://example.org'], ['192.168.1.1', 'http://192.168.1.1'], ['localhost:3000/x', 'http://localhost:3000/x'], ['', 'novadm://newtab']]) { s.set({ homepage: typed }); assert.equal(s.get('homepage'), kept, typed); }
+  // Saved by an older version, from an imported backup: not used.
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ retries: -1, timeoutSec: 45, homepage: 'file:///etc/passwd' }));
+  require.cache[id] = m;
+  try { const old = new (require('../src/main/settings').Settings)(); assert.deepEqual([old.get('retries'), old.get('timeoutSec'), old.get('homepage')], [10, 45, 'novadm://newtab']); } finally { if (saved) require.cache[id] = saved; else delete require.cache[id]; }
   s.set({ torrentPort: 0, homepage: 'novadm://newtab' });
   assert.equal(s.get('torrentPort'), 0); assert.equal(s.get('homepage'), 'novadm://newtab');
 });

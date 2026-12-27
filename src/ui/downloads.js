@@ -274,7 +274,7 @@ $('bNone').onclick = () => { ticked.clear(); draw(); };
 // ---- data ----
 async function loadQueues() {
   try { queueInfo = await api.call('downloads.queues'); } catch {}
-  if (document.activeElement !== $('afterAllDone')) $('afterAllDone').value = queueInfo.afterAllDone || 'nothing';
+  if (!$('afterAllDone').contains(document.activeElement)) $('afterAllDone').value = queueInfo.afterAllDone || 'nothing';
 }
 async function loadSpace() {
   const r = await api.call('downloads.freeSpace', {});

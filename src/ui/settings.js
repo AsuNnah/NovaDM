@@ -160,7 +160,7 @@ async function init() {
   }
   $('secureDnsCustom').addEventListener('change', () => save({ secureDnsCustom: $('secureDnsCustom').value.trim(), ...($('secureDnsCustom').value.trim() ? { secureDns: 'custom' } : {}) }));
   for (const k of TEXTS) $(k).addEventListener('change', () => save({ [k]: $(k).value.trim() }));
-  $('homepage').addEventListener('change', () => { const v = $('homepage').value.trim(); save({ homepage: !v ? 'novadm://newtab' : /^[a-z][a-z\d+.-]*:\/\//i.test(v) ? v : `https://${v}` }).then(() => { $('homepage').value = current.homepage === 'novadm://newtab' ? '' : current.homepage; }); });
+  $('homepage').addEventListener('change', () => save({ homepage: $('homepage').value.trim() }).then(() => { $('homepage').value = current.homepage === 'novadm://newtab' ? '' : current.homepage; }));
   $('askEach').addEventListener('change', () => save({ skipEditor: !$('askEach').checked }));
   $('proxyPass').addEventListener('change', async () => {
     const r = await bridge.setProxyPassword($('proxyPass').value);

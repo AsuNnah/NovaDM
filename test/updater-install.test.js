@@ -23,3 +23,12 @@ test('the installer starts only after NovaDM has closed its own way: after an up
     assert.deepStrictEqual(done, ['closing', 'installer true true']);
   } finally { Module._load = load; delete require.cache[require.resolve('../src/main/updater')]; }
 });
+
+test('the update check sends no identifier: electron-updater adds a random id of its own (1.11.1 review)', () => {
+  const { AppUpdater } = require('electron-updater/out/AppUpdater');
+  const fake = { on() {}, requestHeaders: null, computeFinalHeaders: AppUpdater.prototype.computeFinalHeaders };
+  const id = require.resolve('electron-updater'); const saved = require.cache[id];
+  const m = new (require('module'))(id); m.exports = { autoUpdater: fake }; m.loaded = true; require.cache[id] = m;
+  try { require('../src/main/updater').createUpdater({ onState() {} }); } finally { if (saved) require.cache[id] = saved; else delete require.cache[id]; }
+  assert.deepStrictEqual(fake.computeFinalHeaders({ 'x-user-staging-id': 'abc', accept: '*/*' }), { accept: '*/*' });
+});

@@ -67,6 +67,7 @@ module.exports = async ({ app, browser, settings, chromeView, overlayView }) => 
     await p.executeJavaScript("window.sel = document.querySelectorAll('select')[1]; sel.focus(); sel.showPicker()", true); await sleep(300);
     const state = () => p.executeJavaScript("({ list: document.querySelector('select:open') != null, panel: !pop.hidden, at: document.activeElement.tagName === 'OPTION' ? document.activeElement.index : -1 })");
     const key = async (keyCode) => { p.sendInputEvent({ type: 'keyDown', keyCode }); p.sendInputEvent({ type: 'keyUp', keyCode }); await sleep(300); return state(); };
+    c.openListIsNotRedrawn = await p.executeJavaScript("(() => { const was = current; current = 'media'; const b = busy(); current = was; return b; })()");
     const k = result.panel = [await state(), await key('Up'), await key('Escape')];
     c.arrowsInAPanel = k[0].list && k[1].list && k[1].at === k[0].at - 1;
     c.escapeClosesOnlyTheList = !k[2].list && k[2].panel;

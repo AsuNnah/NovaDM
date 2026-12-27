@@ -147,7 +147,7 @@ downloads list, history, bookmarks, cookies) stays in `%APPDATA%\NovaDM` on your
 
 On its own it only connects to download the ad-block lists (every 4 days) and the phishing lists
 (daily), to ask GitHub once a day for a newer NovaDM and download it (installed version; can be turned off), and to the
-Secure DNS provider you choose; extensions you install are updated from Google's Chrome Web Store, and on Linux the
+Secure DNS provider you choose (Cloudflare at first; a second one in reserve, then your network's DNS, unless *Strict only* is on); extensions you install are updated from Google's Chrome Web Store, and on Linux the
 spell checker gets its dictionary from Google; add-ons and the torrent tracker list are downloaded only when you
 use them. When a new NovaDM is found, its release notes come from GitHub too; "Check for updates"
 in Settings → About also asks GitHub for the newest yt-dlp, FFmpeg, aria2 and Electron, and asks
