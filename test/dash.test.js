@@ -104,3 +104,21 @@ test('periods follow each other and live manifests are recognised', () => {
   assert.equal(dash.parse('<MPD type="dynamic" minimumUpdatePeriod="PT2S"><Period/></MPD>', 'https://h/m.mpd').live, true);
   assert.throws(() => dash.parse('<html></html>', 'https://h/x'));
 });
+
+test('a short manifest asking for very many parts is read quickly, with the same addresses (#302)', () => {
+  const mpd = (media, id = 'v0') => `<MPD type="static" mediaPresentationDuration="PT1M"><Period><AdaptationSet mimeType="video/mp4"><SegmentTemplate media="${media}" duration="1" timescale="100000"/>${
+    [id, 'v1', 'v2'].map((r, i) => `<Representation id="${r}" bandwidth="${i + 1}"/>`).join('')}</AdaptationSet></Period></MPD>`;
+  const reps = (x) => dash.parse(x, 'https://a.example/v/m.mpd').periods[0].sets[0].representations;
+  const t0 = Date.now();
+  const n = reps(mpd('s-$Number%05d$.m4s')).reduce((sum, r) => sum + dash.segmentsFor(r).segments.length, 0);
+  assert.ok(Date.now() - t0 < 1000, `${n} parts took ${Date.now() - t0} ms; the hostile-input check allows 1000`);
+  // Resolved once or per part, the addresses are the ones a browser would make.
+  for (const [media, id, want] of [
+    ['s-$Number%05d$.m4s', 'v0', 'https://a.example/v/s-00001.m4s'],
+    ['../$RepresentationID$/$Number$.m4s?t=$Time$#x', 'v0', 'https://a.example/v0/1.m4s?t=0#x'],
+    ['$RepresentationID$/$Number$.m4s', '..', 'https://a.example/1.m4s'],
+    ['$RepresentationID$-$Number$.m4s', 'a/b', 'https://a.example/v/a/b-1.m4s'],
+    ['https://cdn$Number$.example/p.m4s', 'v0', 'https://cdn1.example/p.m4s'],
+    ['a$$$Number$.m4s', 'v0', 'https://a.example/v/a$1.m4s'],
+  ]) assert.equal(dash.segmentsFor(reps(mpd(media, id))[0]).segments[0].url, want, media);
+});

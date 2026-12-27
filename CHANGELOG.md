@@ -10,6 +10,11 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 - **More sites show their own tab icon** instead of the globe. NovaDM now judges an icon by its bytes, as a browser does:
   an `.ico` that the server labels `application/octet-stream` or not at all is shown, and icons up to 512 KB (was 64 KB).
   When an icon still fails, the reason (never the address) is noted in the diagnostics.
+- **Closing a tab group while its name box is open no longer causes an error in the tab strip.**
+
+### Fixed: downloads
+- **A video manifest that asks for hundreds of thousands of parts no longer holds NovaDM up for over a second.** Each
+  part's address is now worked out faster, and a stream is limited to 100,000 parts (55 hours of 2-second parts).
 
 ## [1.10.8] — 2026-12-24
 

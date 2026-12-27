@@ -69,7 +69,7 @@ function fillTemplate(tpl, vars) {
   });
 }
 
-const MAX_SEGMENTS = 200000; // more than 100 hours of 2-second parts: a manifest can ask for billions
+const MAX_SEGMENTS = 100000; // 55 hours of 2-second parts: a manifest can ask for billions, and each costs time (#302)
 
 function parseRange(s) {
   const m = /^(\d+)-(\d+)$/.exec(String(s || '').trim());
@@ -169,6 +169,11 @@ function segmentsFor(rep, { now = Date.now() } = {}) {
     const vars = { RepresentationID: rep.id, Bandwidth: rep.bandwidth };
     const init = a.initialization ? { url: resolveUrl(fillTemplate(a.initialization, vars), base), range: null } : null;
     const segments = [];
+    // The address resolved once, its $Number$/$Time$ filled per part: 600,000 parts took over a second (#302). Only when
+    // that gives the same address: a stream name of plain letters, and every $…$ placeholder kept as written.
+    const tokens = (u) => String(u).match(/\$[^$/?#]*\$/g)?.join() ?? '';
+    const once = resolveUrl(a.media, base);
+    const url = /^[\w-][\w.-]*$/.test(rep.id || 'x') && tokens(once) === tokens(a.media) ? (v) => fillTemplate(once, v) : (v) => resolveUrl(fillTemplate(a.media, v), base);
     const timeline = kid(tpl, 'SegmentTimeline');
     if (timeline) {
       let t = 0;
@@ -188,7 +193,7 @@ function segmentsFor(rep, { now = Date.now() } = {}) {
           else r = d > 0 && Number.isFinite(nextT) ? Math.ceil((nextT - t) / d) - 1 : 0;
         }
         for (let k = 0; k <= r && d > 0 && segments.length < MAX_SEGMENTS; k++) {
-          segments.push({ url: resolveUrl(fillTemplate(a.media, { ...vars, Number: n, Time: t }), base), range: null, time: (t - pto) / timescale, duration: d / timescale });
+          segments.push({ url: url({ ...vars, Number: n, Time: t }), range: null, time: (t - pto) / timescale, duration: d / timescale });
           t += d; n++;
         }
       });
@@ -202,13 +207,13 @@ function segmentsFor(rep, { now = Date.now() } = {}) {
       const last = Math.floor(elapsed / segDur + 1e-9) - 1;
       const keep = live.timeShiftBufferDepth ? Math.floor(live.timeShiftBufferDepth / segDur) : 60;
       for (let k = Math.max(0, last - keep + 1); k <= last; k++) {
-        segments.push({ url: resolveUrl(fillTemplate(a.media, { ...vars, Number: startNumber + k, Time: pto + k * d }), base), range: null, time: (k * d) / timescale, duration: segDur });
+        segments.push({ url: url({ ...vars, Number: startNumber + k, Time: pto + k * d }), range: null, time: (k * d) / timescale, duration: segDur });
       }
     } else if (a.duration) {
       const d = Number(a.duration);
       const count = Math.max(1, Math.ceil((rep._periodDuration * timescale) / d - 1e-9));
       for (let k = 0; k < count && k < MAX_SEGMENTS; k++) {
-        segments.push({ url: resolveUrl(fillTemplate(a.media, { ...vars, Number: startNumber + k, Time: k * d }), base), range: null, time: (k * d) / timescale, duration: d / timescale });
+        segments.push({ url: url({ ...vars, Number: startNumber + k, Time: k * d }), range: null, time: (k * d) / timescale, duration: d / timescale });
       }
     }
     return { init, segments, index: null, whole: false, timescale };

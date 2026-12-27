@@ -131,7 +131,7 @@ async function main() {
   const seconds = Number(arg('--seconds', 20));
   const results = await Promise.all(names.map((n) => fuzz(n, seed, seconds)));
   const findings = results.filter((r) => r.why).map((r) => ({ check: 'fuzz', rule: r.name, file: `src/main/${TARGETS[r.name][0]}`, line: 1, severity: 'medium',
-    message: `Again: node tools/qc-fuzz.js --only ${r.name} --seed ${r.seed} --seconds ${seconds}. ${r.why.slice(0, 200)}. Input (${r.input.length} characters): ${JSON.stringify(r.input.slice(0, 150))}` }));
+    message: `Again: node tools/qc-fuzz.js --only ${r.name} --seed ${r.seed} --seconds ${seconds}. ${r.why.slice(0, 200)}. Input (${r.input.length} characters): ${JSON.stringify(r.input.slice(0, 2000))}${r.input.length > 2000 ? " (cut)" : ""}` }));
   for (const f of findings) console.log(annotation(f));
   const text = `### Broken input for the parsers (seed ${seed})\n\n| Parser | Inputs tried | Result |\n|---|---|---|\n${results.map((r) => `| ${r.name} | ${r.cases || ''} | ${r.broken ? `could not run: ${r.broken}` : r.why || 'fine'} |`).join('\n')}\n`;
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`); else console.log(text);
