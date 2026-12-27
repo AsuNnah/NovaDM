@@ -17,8 +17,10 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 ### Changed
 - **A dragged tab follows the mouse and the other tabs slide aside,** instead of a line that showed where it would go. The
   same for a whole group, and for a tab that comes from another window. Escape puts it back.
-- **The icons in the tab bar stand on one line,** and the arrow with all tabs stays beside minimize.
-- **Dropdown lists have room beside the words, round corners** and a short opening movement, everywhere in NovaDM.
+- **The icons in the tab bar stand on one line,** and the arrow that lists and searches all tabs is at the far left, with
+  its list under it.
+- **Dropdown lists have room beside the words, round corners** and a short opening movement, everywhere in NovaDM. Their
+  words line up with the chosen one.
 
 ## [1.11.0] — 2026-12-27
 

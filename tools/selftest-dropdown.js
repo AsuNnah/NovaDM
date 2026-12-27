@@ -22,7 +22,7 @@ module.exports = async ({ app, browser, settings, chromeView, overlayView }) => 
     const look = (wc, id) => wc.executeJavaScript(`(() => {
       const s = document.getElementById('${id}'); const p = getComputedStyle(s, '::picker(select)');
       const os = [...s.options].map((o) => { const r = o.getBoundingClientRect(); const t = document.createRange(); t.selectNodeContents(o); const w = t.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, before: w.left - r.left, after: r.right - w.right }; });
-      return { radius: parseFloat(p.borderTopLeftRadius), moves: p.animationName, open: s.matches(':open'), before: Math.min(...os.map((o) => o.before)), after: Math.min(...os.map((o) => o.after)),
+      return { radius: parseFloat(p.borderTopLeftRadius), moves: p.animationName, open: s.matches(':open'), line: os[0].l + os[0].before - s.getBoundingClientRect().left - parseFloat(getComputedStyle(s).paddingLeft) - s.clientLeft, before: Math.min(...os.map((o) => o.before)), after: Math.min(...os.map((o) => o.after)),
         inside: os.every((o) => o.l >= 0 && o.r <= innerWidth) && os[0].t >= 0 && os[os.length - 1].b <= innerHeight, second: { x: os[1].l + 30, y: (os[1].t + os[1].b) / 2 } };
     })()`);
 
@@ -32,6 +32,7 @@ module.exports = async ({ app, browser, settings, chromeView, overlayView }) => 
     await shot(dl, 'downloads.png');
     c.roomAtTheSides = d.open && d.before >= 10 && d.after >= 10;
     c.roundCorners = d.radius >= 6;
+    c.wordsLineUp = Math.abs(d.line) <= 1;
     c.insideTheWindow = d.inside;
     for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) dl.sendInputEvent({ type, x: Math.round(d.second.x), y: Math.round(d.second.y), button: 'left', clickCount: 1 });
     await sleep(500);
@@ -42,7 +43,7 @@ module.exports = async ({ app, browser, settings, chromeView, overlayView }) => 
     const section = (n) => st.executeJavaScript(`document.querySelector('[data-section="${n}"]').click(); new Promise((r) => setTimeout(r, 300))`);
     await section('downloads'); await show(st, 'maxActive');
     const s = await look(st, 'maxActive'); result.settings = s; await shot(st, 'settings.png');
-    c.settingsLikeDownloads = s.radius === d.radius && s.moves === d.moves && s.before === d.before && s.inside;
+    c.settingsLikeDownloads = s.radius === d.radius && s.moves === d.moves && s.before === d.before && s.inside && Math.abs(s.line) <= 1;
     const was = settings.get('maxActive');
     for (const keyCode of ['Down', 'Return']) { st.sendInputEvent({ type: 'keyDown', keyCode }); if (keyCode === 'Return') st.sendInputEvent({ type: 'char', keyCode: '\r' }); st.sendInputEvent({ type: 'keyUp', keyCode }); await sleep(200); }
     await sleep(300);

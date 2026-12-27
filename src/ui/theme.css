@@ -56,7 +56,9 @@ input[type=number]::-webkit-inner-spin-button { display: none; } input[type=sear
 select.inp { appearance: base-select; padding-right: 22px; text-overflow: ellipsis; background: var(--raised) url(img/down-light.svg) right 10px center / 12px no-repeat; }
 /* The open list is drawn by the page (base-select), as the system's own can't have room at its sides or round corners. */
 select.inp::picker-icon, select.inp option::checkmark { display: none; }
-select.inp::picker(select) { appearance: base-select; margin: 4px 0; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); color: var(--ink); box-shadow: var(--shadow); } select.inp:open::picker(select) { animation: nv-in .12s ease-out; }
+/* Its words stand under the chosen one: 17 px of border and room on the left, less what the closed box has. */
+select.inp { --lead: 11px; } .foot select.inp { --lead: 0px; }
+select.inp::picker(select) { appearance: base-select; margin: 4px 0 4px calc(var(--lead) - 17px); min-width: calc(anchor-size(width) + 2 * (17px - var(--lead))); padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); color: var(--ink); box-shadow: var(--shadow); } select.inp:open::picker(select) { animation: nv-in .12s ease-out; }
 select.inp option { transition: background-color 90ms; min-height: 28px; padding: 4px 12px; border-radius: 4px; font: inherit; font-size: 13px; } select.inp option:checked { background: var(--sel); } select.inp option:hover, select.inp option:focus-visible { background: var(--tint); outline: 0; }
 @media (prefers-color-scheme: dark) { select.inp { background-image: url(img/down-dark.svg); } }
 input[type=checkbox]:not(.sw), input[type=radio] { appearance: none; width: 16px; height: 16px; margin: 0; flex: none; display: inline-grid; place-items: center; border: 1px solid var(--muted); border-radius: 4px; background: var(--raised); }

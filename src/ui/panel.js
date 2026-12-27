@@ -20,7 +20,7 @@ let queues = [];
 const PLACE = {
   media: { width: 470, dx: 4 }, grabber: { width: 560, dx: 15 }, downloads: { width: 460, dx: -6 }, shields: { width: 400, dx: -27 }, menu: { width: 372, dx: 0, cls: 'scroll' }, history: { width: 440, dx: 0 },
   zoom: { width: 236, dx: 4 },
-  tabsearch: { width: 530, center: true, cls: 'search' }, dialog: { width: 540, center: true, top: 12, cls: 'dlg' }, question: { width: 364, center: true, top: 8, cls: 'toast' },
+  tabsearch: { width: 440, left: 8, cls: 'search' }, dialog: { width: 540, center: true, top: 12, cls: 'dlg' }, question: { width: 364, center: true, top: 8, cls: 'toast' },
 };
 const EDGE = 7; // closest a panel gets to the window's side
 let placed = null; // { name, fromRight }
@@ -57,7 +57,7 @@ function alignPanel() {
   if (!placed) return;
   const p = PLACE[placed.name];
   const w = Math.min(p.width, innerWidth - 2 * EDGE);
-  const left = p.center ? Math.round((innerWidth - w) / 2) : innerWidth - placed.fromRight - w + p.dx;
+  const left = p.left != null ? p.left : p.center ? Math.round((innerWidth - w) / 2) : innerWidth - placed.fromRight - w + p.dx;
   Object.assign(pop.style, { width: `${w}px`, left: `${Math.max(EDGE, Math.min(innerWidth - w - EDGE, left))}px`, top: `${p.top || 0}px` });
 }
 window.addEventListener('resize', alignPanel);
