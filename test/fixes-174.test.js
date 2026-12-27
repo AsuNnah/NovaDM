@@ -83,3 +83,31 @@ test('context menu: spelling corrections, and links open next to the page', () =
   const sel = ctx({ selectionText: 'Tom & Jerry' }).find((i) => /^Search for/.test(i.label || ''));
   assert.ok(sel.label.includes('Tom && Jerry'));
 });
+
+test('context menu: a video, also one without a web address (a stream), offers picture-in-picture (1.11.0)', async () => {
+  const asked = [];
+  const frame = { executeJavaScript: (code, gesture) => { asked.push(gesture); return Promise.resolve(gesture ? 'open' : 'video'); } };
+  frame.framesInSubtree = [frame];
+  const tab = { id: 7, url: 'https://a.example/', wc: { mainFrame: frame, navigationHistory: { canGoBack: () => false, canGoForward: () => false } }, incognito: false };
+  const ctx = (params) => buildContextMenuTemplate({ tab, params, browser: {}, downloads: {}, settings: { get: () => undefined }, extensions: null });
+  for (const srcURL of ['https://a.example/v.mp4', 'blob:https://a.example/1']) {
+    const item = ctx({ mediaType: 'video', srcURL, editFlags: {} }).find((i) => i.label === 'Picture-in-picture');
+    assert.ok(item, srcURL);
+    await item.click();
+  }
+  assert.deepStrictEqual(asked.filter(Boolean), [true, true], 'asked as a click, which the page needs');
+  assert.ok(!ctx({ mediaType: 'audio', srcURL: 'https://a.example/a.mp3', editFlags: {} }).some((i) => i.label === 'Picture-in-picture'));
+});
+
+test('picture-in-picture clicks only in a frame that has a video; from the menu, the frame right-clicked (1.11.0 review)', async () => {
+  const { togglePictureInPicture } = require('../src/main/pip');
+  const frame = (name, hasVideo, log) => ({ name, executeJavaScript: (code, gesture) => { log.push([name, !!gesture]); return Promise.resolve(gesture ? 'open' : hasVideo ? 'video' : ''); } });
+  const log = [];
+  const main = frame('page', false, log); const ad1 = frame('ad1', false, log); const ad2 = frame('ad2', false, log); const player = frame('player', true, log);
+  main.framesInSubtree = [main, ad1, ad2, player];
+  assert.equal(await togglePictureInPicture({ mainFrame: main }), 'open');
+  assert.deepStrictEqual(log.filter(([, g]) => g), [['player', true]], 'no click for frames without a video');
+  log.length = 0;
+  assert.equal(await togglePictureInPicture({ mainFrame: main }, ad2), 'open');
+  assert.deepStrictEqual(log.filter(([, g]) => g), [['ad2', true]], 'the frame that was right-clicked');
+});

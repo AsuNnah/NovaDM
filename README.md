@@ -65,6 +65,7 @@ the SHA-256 of its files so you can check your download.
 **Privacy and safety**
 - Ad and tracker blocker (EasyList, EasyPrivacy, uBlock Origin lists, OISD), off per site, plus your own rules
   (My filters)
+- Hide cookie banners (off by default): EasyList's cookie-banner list; a hidden banner gives the site no consent
 - Pop-up guard: asks before a site opens a pop-up; ad pop-ups are blocked; a site can be set to always
   block (or always allow) its pop-ups
 - Third-party cookies blocked; tracking redirects skipped; tracking codes removed from addresses;
@@ -98,6 +99,8 @@ the SHA-256 of its files so you can check your download.
 - Finds videos and audio as pages play them: HLS (`.m3u8`), DASH (`.mpd`), MP4/WebM, subtitles
 - Saves streams as one MP4, joining separate picture and sound without FFmpeg
 - Records live streams (HLS and DASH)
+- Picture-in-picture: a video keeps playing in a small window on top of other tabs and programs
+- "Save a report" when a video isn't found: what the page loaded, addresses cut to the site name, to send instead of the link
 - Grabs all images of a page
 - DRM-protected streams are labelled and not downloaded
 

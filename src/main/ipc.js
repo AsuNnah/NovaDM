@@ -21,6 +21,7 @@ const { canAutoUpdate, createUpdater } = require('./updater');
 const net = require('./net');
 const privateSites = require('./private-sites');
 const { addonHandlers } = require('./addons-ipc');
+const { togglePictureInPicture } = require('./pip');
 
 const GRAB_CATEGORY = { image: 'images', video: 'video', audio: 'music', document: 'documents', archive: 'archives', program: 'programs' };
 
@@ -148,6 +149,16 @@ function registerIpc(ctx) {
       const c = ytdlpChoices && ytdlpChoices.list[a.index];
       if (!c) return { ok: false };
       return getManagers().addFlow.request({ ...c.spec, tabId: ytdlpChoices.tabId, incognito: ytdlpChoices.incognito }, { origin: 'media' });
+    },
+    'media.pip': () => { const tab = getManagers().browser.activeTab(); return tab ? togglePictureInPicture(tab.wc) : 'none'; },
+    'media.report': async () => {
+      const { browser, media, win } = getManagers();
+      const text = media.report(browser.activeId, { version: app.getVersion() });
+      const r = await dialog.showSaveDialog(win, { title: 'Save a report', defaultPath: path.join(app.getPath('downloads'), 'NovaDM-video-report.txt'), filters: [{ name: 'Text', extensions: ['txt'] }] });
+      if (r.canceled || !r.filePath) return { ok: false };
+      try { fs.writeFileSync(r.filePath, text, 'utf8'); } catch (e) { return { ok: false, error: e.message }; }
+      if (/\.txt$/i.test(r.filePath)) shell.openPath(r.filePath); else shell.showItemInFolder(r.filePath); // opened to read before sending; never run as another kind of file
+      return { ok: true };
     },
     'media.clear': () => { const b = getManagers().browser; getManagers().media.clear(b.activeId); sendMediaState(); },
     'media.remove': (a) => { const b = getManagers().browser; getManagers().media.remove(b.activeId, a.id); sendMediaState(); },

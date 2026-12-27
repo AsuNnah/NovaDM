@@ -5,6 +5,7 @@ const { copyText } = require('./clipboard-watch');
 const { menuText } = require('./util');
 const { specFromUrl } = require('./add-flow');
 
+const { togglePictureInPicture } = require('./pip');
 function isHttp(u) { return /^https?:\/\//i.test(u || ''); }
 
 /**
@@ -47,8 +48,9 @@ function buildContextMenuTemplate({ tab, params, browser, downloads, settings, e
     );
   }
 
+  if (params.mediaType === 'video') { sep(); items.push({ label: 'Picture-in-picture', click: () => togglePictureInPicture(wc, params.frame || null) }); }
   if ((params.mediaType === 'video' || params.mediaType === 'audio') && isHttp(params.srcURL)) {
-    sep();
+    if (params.mediaType !== 'video') sep();
     const what = params.mediaType === 'video' ? 'video' : 'audio';
     items.push(
       { label: `Download ${what}`, click: () => download(params.srcURL, what) },

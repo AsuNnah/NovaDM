@@ -11,13 +11,14 @@ const { execFileSync } = require('child_process');
 
 const root = path.join(__dirname, '..');
 const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
-const PLACEHOLDER_USERS = /^(x|you|user|username|name|jdoe|public|default|runneradmin)$/i; // jdoe: test fixtures
+const PLACEHOLDER_USERS = /^(x|you|user|username|name|jdoe|public|default|runneradmin|runner|someone|me|u|[a-z]+-example)$/i; // jdoe, someone, me, u, *-example: test fixtures; runner: GitHub's Linux machines
 // support@github.com: Dependabot's sign-off on its update commits (a GitHub service address).
 const OK_EMAIL = /noreply|@example\.(com|org|net)$|@anthropic\.com$|^support@github\.com$/i;
 
 function findings(text, emails = true) {
   const out = [];
   for (const m of text.matchAll(/[A-Za-z]:[\\/]{1,2}Users[\\/]{1,2}([A-Za-z0-9._-]+)/g)) if (!PLACEHOLDER_USERS.test(m[1])) out.push(m[0]);
+  for (const m of text.matchAll(/(?<![\w.~-])\/home\/([A-Za-z0-9._-]+)/g)) if (!PLACEHOLDER_USERS.test(m[1])) out.push(m[0]); // Linux (1.11.0)
   if (emails) for (const m of text.matchAll(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g)) if (!OK_EMAIL.test(m[0])) out.push(m[0]);
   for (const re of own) for (const m of text.matchAll(re)) out.push(m[0]);
   return out;

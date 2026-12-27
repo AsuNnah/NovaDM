@@ -173,7 +173,7 @@ function editGroup(gid) {
     renderTabs();
   };
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') finish(true); if (e.key === 'Escape') finish(false); e.stopPropagation(); });
-  input.addEventListener('blur', () => finish(true));
+  input.addEventListener('blur', () => setTimeout(() => finish(true), 0)); // later: a blur fired while the strip removes the chip must not redraw the strip inside that remove()
   input.focus();
   input.select();
 }

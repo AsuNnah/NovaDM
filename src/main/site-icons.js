@@ -66,4 +66,30 @@ class SiteIcons {
   flush() { this.store.flush(); }
 }
 
-module.exports = { SiteIcons, MAX_SITES, MAX_BYTES };
+/** An SVG file's text after its XML line, comments and DOCTYPE: skipped step by step (a regex for it can be very slow). */
+function afterProlog(text) {
+  let rest = text.trimStart();
+  for (let i = 0; i < 50; i++) {
+    const end = rest.startsWith('<!--') ? rest.indexOf('-->') + 3 : /^<\?xml|^<!DOCTYPE svg/i.test(rest) ? rest.indexOf('>') + 1 : 0;
+    if (end <= 2) return rest; // nothing to skip, or no end to it
+    rest = rest.slice(end).trimStart();
+  }
+  return rest;
+}
+
+/** The type a browser shows an icon as, from its first bytes; null when it is no picture. Servers often name an .ico
+ * application/octet-stream or nothing at all, and the browser shows it anyway. */
+function iconType(body) {
+  const head = body.subarray(0, 4096).toString('latin1').replace(/^\xef\xbb\xbf/, ''); // a UTF-8 byte-order mark
+  if (head.startsWith('\x89PNG')) return 'image/png';
+  if (head.startsWith('\0\0\x01\0')) return 'image/x-icon';
+  if (head.startsWith('GIF8')) return 'image/gif';
+  if (head.startsWith('\xff\xd8\xff')) return 'image/jpeg';
+  if (head.startsWith('RIFF') && head.slice(8, 12) === 'WEBP') return 'image/webp';
+  if (head.startsWith('BM')) return 'image/bmp';
+  if (head.slice(4, 12) === 'ftypavif') return 'image/avif';
+  if (/^<svg[\s>/]/i.test(afterProlog(head))) return 'image/svg+xml';
+  return null;
+}
+
+module.exports = { SiteIcons, MAX_SITES, MAX_BYTES, iconType };

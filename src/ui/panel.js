@@ -9,6 +9,8 @@ const hostOf = (u) => { try { return new URL(u).host; } catch { return u || ''; 
 const shortUrl = (u) => String(u || '').replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
 let current = null; // the panel, dialog or question that is open
 let mediaData = { items: [], count: 0, eme: '' };
+let guardSwitchedOn = ''; // the site whose Guard switch was just changed: some sites remember their ad-block verdict a while
+let pipNote = ''; // why picture-in-picture didn't open, shown for a few seconds
 let dlData = { list: [], summary: {} };
 let shieldsData = {};
 let addonsData = { missing: [] };
@@ -360,10 +362,11 @@ function renderShields() {
   if (!s.global) row('Blocking is off everywhere', 'It’s turned off in Settings, Privacy.', named(button('Settings', '', '', openPrivacy), 'off'));
   const sw = (title, help, on, call) => {
     const l = make('label', 'toggle', `<input type="checkbox" class="sw" role="switch"${on ? ' checked' : ''}>`);
-    named(l.firstChild, call).setAttribute('aria-label', title); l.firstChild.onchange = () => api.call(call);
+    named(l.firstChild, call).setAttribute('aria-label', title); l.firstChild.onchange = () => { if (call === 'shields.toggleSite') guardSwitchedOn = s.site; api.call(call); };
     row(title, help, l).classList.add('srow');
   };
   sw('Guard on this site', s.ready ? 'Blocks ads and trackers here.' : 'Blocks ads and trackers here. The lists are still loading.', s.siteEnabled, 'shields.toggleSite');
+  if (guardSwitchedOn && guardSwitchedOn === s.site) content.append(named(make('div', 'note', 'The page was reloaded. If the site still complains, reload once more.'), 'reloadAgain'));
   if (s.protection) sw('Guard Extended', 'Hides details that identify your PC. Turn off if a site breaks.', s.protection.siteOn, 'shields.toggleHardening');
   if (s.popups) sw('Block pop-ups', 'Always, without asking.', s.popups === 'blocked', 'shields.togglePopupBlock');
   if (s.forget !== null && s.forget !== undefined) sw('Forget this site when NovaDM closes', 'You’ll be signed out.', s.forget, 'shields.toggleForget');
@@ -402,21 +405,54 @@ const minutes = (s) => { s = Math.round(s); const h = Math.floor(s / 3600); cons
 const picture = (v) => (v && v.resolution && v.resolution.width ? `${v.resolution.width} × ${v.resolution.height}` : v && v.label && v.label !== 'Default' ? v.label : '');
 const bytes = (o) => (o.size > 0 ? fmtSize(o.size) : o.sizeEstimate > 0 ? `about ${fmtSize(o.sizeEstimate)}` : '');
 let ytdlpView = null; // what yt-dlp found, once it was asked
+// A download button says "Added" for a moment after the click, also when the panel draws itself again meanwhile (1.11.0).
+const added = new Map(); // button key -> until when
+function addButton(key, label, cls, ic, done, act) {
+  if ((added.get(key) || 0) > Date.now()) {
+    const b = button(`${mark('done')}${done}`, 'done');
+    b.setAttribute('aria-disabled', 'true'); b.title = 'Added to Downloads';
+    return b;
+  }
+  const again = () => addButton(key, label, cls, ic, done, act);
+  const b = button(label, cls, ic, async () => {
+    const r = await api.call(...act());
+    if (!r || !r.ok) return;
+    added.set(key, Date.now() + 2000);
+    const shown = again(); b.replaceWith(shown); // in place: the yt-dlp choices are not drawn again
+    setTimeout(() => { added.delete(key); if (shown.isConnected) shown.replaceWith(again()); }, 2050);
+  });
+  return b;
+}
+const downloadButton = (it, first, url) => addButton(it.id, it.live ? 'Record' : 'Download', first ? 'pri' : '', '', it.live ? 'Recording' : 'Added', () => ['media.download', { id: it.id, variantUrl: url }]);
 function renderMedia() {
   content.innerHTML = '';
   const items = mediaData.items || [];
   const head = titleRow('Videos on this page');
-  if (items.length) head.append(named(button('Download all', '', 'download', () => api.call('media.downloadAll')), 'all'), named(button('Clear', 'bare', '', () => api.call('media.clear')), 'clear'));
+  const pip = named(button('', 'bare', 'pip', togglePip), 'pip');
+  pip.title = 'Picture-in-picture: the video in a small window on top'; pip.setAttribute('aria-label', 'Picture-in-picture');
+  head.append(pip);
+  if (items.length) head.append(named(addButton('all', 'Download all', '', 'download', 'All added', () => ['media.downloadAll']), 'all'), named(button('Clear', 'bare', '', () => api.call('media.clear')), 'clear'));
   const list = make('div', 'scroller');
   content.append(head, list);
+  if (pipNote) list.append(make('div', 'note', pipNote));
   if (mediaData.eme) list.append(make('div', 'note', 'This site protects its videos. If it also offers one without protection, that one is listed.'));
   // Found by yt-dlp in the background (YouTube), unless "Find with yt-dlp" was pressed.
   const yt = ytdlpView || (mediaData.ytdlpAuto ? ytdlpResult(mediaData.ytdlpAuto) : null);
   if (yt) list.append(yt);
   items.forEach((it, i) => list.append(videoRow(it, i === 0)));
   if (!items.length && !yt) list.append(make('div', 'empty', 'None found yet. Play the video and it will appear.'));
-  if (mediaData.ytdlp) { const foot = make('div', 'pf', '<span>Something missing?</span>'); foot.append(named(button('Find with yt-dlp', '', 'search', findWithYtdlp), 'ytdlp')); content.append(foot); }
+  const foot = make('div', 'pf', '<span>Something missing?</span>');
+  if (mediaData.ytdlp) foot.append(named(button('Find with yt-dlp', '', 'search', findWithYtdlp), 'ytdlp'));
+  const rep = named(button('Save a report', 'bare', '', () => api.call('media.report')), 'report');
+  rep.title = 'Saves what this page loaded (types and sizes, addresses cut to the site name), to send instead of the link';
+  foot.append(rep); content.append(foot);
   arrowKeys(list, '.vid > .btn');
+}
+async function togglePip() {
+  const r = await api.call('media.pip');
+  pipNote = r === 'refused' ? 'This site doesn’t allow its video in a separate window.' : r === 'none' ? 'Start the video first, then try again.' : '';
+  if (current === 'media') render();
+  if (pipNote) setTimeout(() => { pipNote = ''; if (current === 'media') render(); }, 6000);
 }
 async function findWithYtdlp() {
   ytdlpView = make('div', 'note tt', '<span class="spin"></span>Asking yt-dlp about this page…');
@@ -430,7 +466,7 @@ function ytdlpResult(r) {
   if (!r.choices.length) { view.querySelector('small').textContent = 'yt-dlp found nothing NovaDM can download.'; return view; }
   const sel = pickList(r.choices.map((label, i) => [i, label]), 0, null, 190); sel.setAttribute('aria-label', 'Quality');
   view.children[1].append(sel);
-  view.append(button('Download', 'pri', '', () => api.call('media.ytdlpDownload', { index: Number(sel.value) })), make('i'));
+  view.append(addButton('ytdlp', 'Download', 'pri', '', 'Added', () => ['media.ytdlpDownload', { index: Number(sel.value) }]), make('i'));
   return view;
 }
 const picks = new Map(); // video id -> the quality chosen, kept while the list is drawn again
@@ -448,7 +484,7 @@ function videoRow(it, first) {
     sel.setAttribute('aria-label', 'Quality'); row.children[1].append(sel);
   }
   const drop = () => api.call('media.remove', { id: it.id });
-  row.append(locked ? make('i') : named(button(it.live ? 'Record' : 'Download', first ? 'pri' : '', '', () => api.call('media.download', { id: it.id, variantUrl: url })), it.id), iconButton('Remove from this list', 'close', 12, drop));
+  row.append(locked ? make('i') : named(downloadButton(it, first, url), it.id), iconButton('Remove from this list', 'close', 12, drop));
   row.onkeydown = (e) => { if (e.key === 'Delete') drop(); };
   return row;
 }

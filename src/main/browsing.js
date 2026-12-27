@@ -9,7 +9,7 @@ const { app, WebContentsView, Menu, dialog, nativeImage, safeStorage } = require
 const diagnostics = require('./diagnostics');
 const { underPressure, appMemoryBytes, cleanLeftovers } = require('./housekeeping');
 const { History, Bookmarks, TabSession, collapseVisits } = require('./library');
-const { SiteIcons } = require('./site-icons');
+const { SiteIcons, iconType } = require('./site-icons');
 const bookmarkImport = require('./bookmarks-import');
 const { menuText, siteOf } = require('./util');
 const { guardFor, sessionLookup, openerFor } = require('./netguard');
@@ -189,15 +189,16 @@ function setupBrowsing({ settings, browser, net, userDataDir, sendUI, setPanel, 
     const session = incognito ? browser.incognitoSession : browser.normalSession;
     const guard = guardFor(pageUrl, { lookup: sessionLookup(session) });
     await guard(favicon);
-    const r = await net.fetchBuffer(favicon, { session, maxBytes: 64 * 1024, timeoutMs: 8000, guard, opener: openerFor(session, pageUrl) });
-    return { type: String(r.headers['content-type'] || '').split(';')[0].trim(), body: r.body };
+    // Up to 512 KB: some sites' icon is a large PNG.
+    const r = await net.fetchBuffer(favicon, { session, maxBytes: 512 * 1024, timeoutMs: 8000, guard, opener: openerFor(session, pageUrl) });
+    return { type: iconType(r.body) || '', body: r.body }; // by its bytes, as a browser shows it: not by the type the server names
   }
   // The site's icon, kept with the bookmark (fetched once).
   async function addIcon(b, favicon, incognito) {
     if (!b || !/^https?:\/\//i.test(favicon || '')) return;
     try {
       const { type, body } = await fetchIcon(b.url, favicon, incognito);
-      if (!/^image\/(png|x-icon|vnd\.microsoft\.icon|svg\+xml|gif|jpeg|webp)$/.test(type) || !body.length) return;
+      if (!/^image\/(png|x-icon|vnd\.microsoft\.icon|svg\+xml|gif|jpeg|webp|avif)$/.test(type) || !body.length || body.length > 64 * 1024) return; // kept in the bookmarks file: 64 KB
       b.icon = `data:${type};base64,${body.toString('base64')}`;
       bookmarks.changed();
     } catch {}
@@ -218,8 +219,8 @@ function setupBrowsing({ settings, browser, net, userDataDir, sendUI, setPanel, 
       if (inline) icon = src.length > 90000 ? null : { type: inline[1], body: inline[2] ? Buffer.from(inline[3], 'base64') : Buffer.from(decodeURIComponent(inline[3])) };
       else if (known) icon = { type: known[1], body: Buffer.from(known[2], 'base64') };
       else if (/^https?:/i.test(src)) icon = await fetchIcon(tab.url, src, tab.incognito);
-      if (icon && (!/^image\//.test(icon.type) || !icon.body.length)) icon = null;
-    } catch { icon = null; }
+      if (icon && (!/^image\//.test(icon.type) || !icon.body.length)) { diagnostics.add('note', ['tab icon: not a picture']); icon = null; }
+    } catch (err) { diagnostics.add('note', [`tab icon not loaded: ${String(err && err.message || err).replace(/[\w-]+(\.[\w-]+)+(:\d+)?/g, '…').slice(0, 80)}`]); icon = null; } // the reason, never the address
     if (tab.favicon !== src) return; // the page changed it meanwhile
     tab.icon = icon && { ...icon, src, n: ++iconSeq };
     browser.refreshTabState(tab);

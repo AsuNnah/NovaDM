@@ -1085,6 +1085,7 @@ for (const m of ['makeView', 'revive', 'discard', 'selectTab', 'closeTab', 'refr
   const f = Browser.prototype[m];
   Browser.prototype[m] = function (x, ...rest) {
     const tab = typeof x === 'object' && x ? x : this.tabs.get(x);
+    if (tab && !this.groups[this.kindOf(tab)]) return undefined; // its window has closed (a late icon or title, say)
     return tab ? this.inGroup(this.kindOf(tab), () => f.call(this, x, ...rest)) : f.call(this, x, ...rest);
   };
 }

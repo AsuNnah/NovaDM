@@ -52,7 +52,7 @@ test('parts by a timeline: repeats, jumps, and a repeat up to the next entry or 
   assert.deepStrictEqual(r, { init: { url: at('i-500.mp4'), range: null }, index: null, whole: false, timescale: 10, segments: [['v-3-100', 0, 2], ['v-4-120', 2, 2], ['v-5-140', 4, 0.5], ['v-6-200', 10, 3]].map(([f, time, duration]) => ({ url: at(f + '.m4s'), range: null, time, duration })) });
   const count = (...x) => t(...x).segments.length;
   assert.equal(count('<S t="0" d="20" r="-1"/><S t="50" d="10"/>'), 4); assert.equal(count('<S d="30" r="-1"/>'), 4, 'to the end of the period'); assert.equal(count('<S t="50" d="30" r="-1"/>', 'presentationTimeOffset="50"'), 4); assert.equal(count('<S d="0" r="5"/><S r="-1"/>'), 0); assert.equal(count('<S d="30" r="-1"/>', '', { attrs: 'x="1"' }), 1, 'no end known');
-  assert.equal(count('<S d="1" r="900000000"/>'), 200000, 'a manifest can\'t ask for billions');
+  assert.equal(count('<S d="1" r="900000000"/>'), 100000, 'a manifest can\'t ask for billions');
   const now = Date.UTC(2026, 0, 1, 0, 1); const live = (s, a, p = '') => count(s, a, { attrs: 'type="dynamic" availabilityStartTime="2026-01-01T00:00:00Z"', p, now });
   assert.equal(live('<S t="0" d="25" r="-1"/>'), 24, 'live: only parts that are complete'); assert.equal(live('<S t="0" d="25" r="-1"/>', '', 'start="PT30S"'), 12); assert.equal(live('<S t="5" d="25" r="-1"/>', 'presentationTimeOffset="5"'), 24); assert.equal(live('<S t="0" d="7" r="-1"/>'), 85); assert.equal(live('<S t="0" d="25" r="-1"/><S t="100" d="1"/>'), 5);
 });
@@ -60,7 +60,7 @@ test('parts by a timeline: repeats, jumps, and a repeat up to the next entry or 
 test('parts by number: a whole video, and live by the clock', () => {
   const parts = (a, o) => dash.segmentsFor(rep(`<SegmentTemplate media="$Number$.$Time$" ${a}/>`, o), o);
   const r = parts('duration="4" startNumber="0"'); assert.deepStrictEqual(r.segments, [0, 1, 2].map((k) => ({ url: at(`${k}.${k * 4}`), range: null, time: k * 4, duration: 4 }))); assert.equal(r.init, null);
-  assert.deepStrictEqual(parts('timescale="2" duration="10"').segments, [0, 1].map((k) => ({ url: at(`${k + 1}.${k * 10}`), range: null, time: k * 5, duration: 5 }))); assert.equal(parts('duration="4"', { attrs: 'x="1"' }).segments.length, 1); assert.deepStrictEqual(parts('').segments, []); assert.equal(parts('timescale="1000000" duration="1"').segments.length, 200000);
+  assert.deepStrictEqual(parts('timescale="2" duration="10"').segments, [0, 1].map((k) => ({ url: at(`${k + 1}.${k * 10}`), range: null, time: k * 5, duration: 5 }))); assert.equal(parts('duration="4"', { attrs: 'x="1"' }).segments.length, 1); assert.deepStrictEqual(parts('').segments, []); assert.equal(parts('timescale="1000000" duration="1"').segments.length, 100000);
   const start = Date.UTC(2026, 0, 1); const live = (sec, a, more = '', p = '') => parts(a, { attrs: `type="dynamic" availabilityStartTime="2026-01-01T00:00:00Z" ${more}`, p, now: start + sec * 1000 }).segments;
   assert.deepStrictEqual(live(21, 'timescale="2" duration="10" presentationTimeOffset="6"'), [0, 1, 2, 3].map((k) => ({ url: at(`${k + 1}.${6 + k * 10}`), range: null, time: k * 5, duration: 5 })));
   const nums = (l) => [l.length, l[0] && l[0].time, l.length && l[l.length - 1].time];

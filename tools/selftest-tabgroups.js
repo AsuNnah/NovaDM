@@ -106,7 +106,23 @@ module.exports = async ({ app, browser, chromeView, settings }) => {
 
     // A second group, closed as a whole; the first stays, folded, for the restart.
     const g2 = browser.addToGroup(A);
+    // Closed while its name box is open (1.10.9, nightly #303): the box's blur ran inside the strip's own remove().
+    const stripErrors = [];
+    const onConsole = (e) => { if (e.level === 'error' && /Uncaught/.test(e.message)) stripErrors.push(e.message); };
+    chrome.on('console-message', onConsole);
+    chrome.focus(); // the box only loses focus (blur) when the strip has it, as when someone types
+    browser.emit('group-edit', g2, 'normal');
+    result.namingFocused = !!(await until(() => chrome.executeJavaScript("document.hasFocus() && !!document.activeElement && document.activeElement.matches('input.gedit')")));
+    // Chromium doesn't always send that blur on removal (the nightly hit it by random clicks), so here remove() sends it.
+    await chrome.executeJavaScript(`window.realRemove = Element.prototype.remove; Element.prototype.remove = function () {
+      const p = this.parentNode; const a = document.activeElement; // as Chromium: the parent first, then the blur
+      if (!p || !a || a === this || !this.contains(a)) return window.realRemove.call(this);
+      a.dispatchEvent(new FocusEvent('blur')); p.removeChild(this); }; true`);
     browser.closeGroup(g2);
+    await sleep(300);
+    await chrome.executeJavaScript('Element.prototype.remove = window.realRemove; true');
+    chrome.off('console-message', onConsole);
+    result.closeWhileNaming = stripErrors;
     result.closeGroup = !browser.groups.normal.tabGroups.has(g2) && !order().includes(A);
     result.order = order().map((id) => t(id).title + (t(id).pinned ? '(p)' : '') + (t(id).groupId ? '*' : '')).join(' ');
     browser.selectTab(order().find((id) => !t(id).groupId && !t(id).pinned) || E);
@@ -134,6 +150,7 @@ module.exports = async ({ app, browser, chromeView, settings }) => {
       mute: !!result.mute,
       closeToRight: result.afterCloseRight.endsWith('C'),
       closeGroup: result.closeGroup,
+      closeWhileNaming: result.namingFocused && Array.isArray(result.closeWhileNaming) && result.closeWhileNaming.length === 0,
     };
     result.ok = Object.values(result.checks).every(Boolean);
     server.close();
