@@ -21,7 +21,7 @@ const ICONS = {
   page: ['text/html', Buffer.from('<!doctype html><title>Just a moment</title>')],
 };
 
-module.exports = async ({ app, browser }) => {
+module.exports = async ({ app, browser, ipc }) => {
   const result = { checks: {}, icons: {} };
   const c = result.checks;
   let server;
@@ -41,6 +41,15 @@ module.exports = async ({ app, browser }) => {
       const icon = await until(() => browser.tabs.get(id).icon, name === 'page' ? 3000 : 10000);
       result.icons[name] = icon ? icon.type : null;
     }
+    // A bookmark keeps its icon in the bookmarks file: at most 64 KB there (the tab may show up to 512 KB).
+    const bookmarkIcon = async (name) => {
+      const t = [...browser.tabs.values()].find((x) => x.url.endsWith(`/p/${name}`));
+      browser.selectTab(t.id); ipc['bookmarks.toggleActive']();
+      await sleep(1500);
+      const b = JSON.stringify(ipc['bookmarks.state']()); const at = b.indexOf(`/p/${name}`);
+      return at >= 0 && /data:image/.test(b.slice(at, at + 400 * 1024).split('/p/')[1] || '') ? 'icon' : 'none';
+    };
+    result.bookmark = { png: await bookmarkIcon('png'), big: await bookmarkIcon('big') };
     const i = result.icons;
     c.normal = i.png === 'image/png';
     c.icoWithOtherType = i['ico-octet'] === 'image/x-icon';
@@ -48,6 +57,7 @@ module.exports = async ({ app, browser }) => {
     c.svg = i.svg === 'image/svg+xml';
     c.large = i.big === 'image/png';
     c.pageIsNoIcon = i.page === null;
+    c.bookmarkIconCapped = result.bookmark.png === 'icon' && result.bookmark.big === 'none';
   } catch (e) { result.fatal = String(e && e.stack || e); }
   finish(app, OUT, result, { checks: c, server });
 };

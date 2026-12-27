@@ -157,7 +157,7 @@ function registerIpc(ctx) {
       const r = await dialog.showSaveDialog(win, { title: 'Save a report', defaultPath: path.join(app.getPath('downloads'), 'NovaDM-video-report.txt'), filters: [{ name: 'Text', extensions: ['txt'] }] });
       if (r.canceled || !r.filePath) return { ok: false };
       try { fs.writeFileSync(r.filePath, text, 'utf8'); } catch (e) { return { ok: false, error: e.message }; }
-      shell.openPath(r.filePath); // opened so it can be read before it is sent
+      if (/\.txt$/i.test(r.filePath)) shell.openPath(r.filePath); else shell.showItemInFolder(r.filePath); // opened to read before sending; never run as another kind of file
       return { ok: true };
     },
     'media.clear': () => { const b = getManagers().browser; getManagers().media.clear(b.activeId); sendMediaState(); },

@@ -13,16 +13,20 @@ const IN_PAGE = `(async () => {
   try { await vids[0].requestPictureInPicture(); return 'open'; } catch { return 'refused'; }
 })()`;
 
-/** -> 'open' | 'closed' | 'refused' (the site turned it off) | 'none' (no video with a picture yet). */
-async function togglePictureInPicture(wc) {
+// Asked first, without a click: no click for a frame without a video (an ad frame could use it for a pop-up).
+const PROBE = `document.pictureInPictureElement ? 'pip' : [...document.querySelectorAll('video')].some((v) => v.readyState > 0 && v.videoWidth > 0) ? 'video' : ''`;
+
+/** -> 'open' | 'closed' | 'refused' (the site turned it off) | 'none' (no video with a picture yet). frame: the one
+ * right-clicked, if any. Already open somewhere: it closes. */
+async function togglePictureInPicture(wc, frame = null) {
   const main = wc.mainFrame;
-  let answer = 'none';
-  for (const frame of [main, ...main.framesInSubtree.filter((f) => f !== main)]) {
-    const r = await frame.executeJavaScript(IN_PAGE, true).catch(() => 'none');
-    if (r === 'closed' || r === 'open') return r;
-    if (r === 'refused') answer = r;
-  }
-  return answer;
+  const frames = [main, ...main.framesInSubtree.filter((f) => f !== main)];
+  const seen = await Promise.all(frames.map((f) => f.executeJavaScript(PROBE).catch(() => '')));
+  const open = frames[seen.indexOf('pip')];
+  const target = open || frame || frames[seen.indexOf('video')];
+  if (!target) return 'none';
+  const r = await target.executeJavaScript(IN_PAGE, true).catch(() => 'none');
+  return ['open', 'closed', 'refused'].includes(r) ? r : 'none';
 }
 
 module.exports = { togglePictureInPicture };

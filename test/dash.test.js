@@ -120,5 +120,6 @@ test('a short manifest asking for very many parts is read quickly, with the same
     ['$RepresentationID$-$Number$.m4s', 'a/b', 'https://a.example/v/a/b-1.m4s'],
     ['https://cdn$Number$.example/p.m4s', 'v0', 'https://cdn1.example/p.m4s'],
     ['a$$$Number$.m4s', 'v0', 'https://a.example/v/a$1.m4s'],
+    ['$RepresentationID$/$Number$.m4s', '', 'https://a.example/1.m4s'], // a stream without an id (1.11.0 review)
   ]) assert.equal(dash.segmentsFor(reps(mpd(media, id))[0]).segments[0].url, want, media);
 });

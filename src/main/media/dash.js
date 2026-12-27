@@ -173,7 +173,7 @@ function segmentsFor(rep, { now = Date.now() } = {}) {
     // that gives the same address: a stream name of plain letters, and every $…$ placeholder kept as written.
     const tokens = (u) => String(u).match(/\$[^$/?#]*\$/g)?.join() ?? '';
     const once = resolveUrl(a.media, base);
-    const url = /^[\w-][\w.-]*$/.test(rep.id || 'x') && tokens(once) === tokens(a.media) ? (v) => fillTemplate(once, v) : (v) => resolveUrl(fillTemplate(a.media, v), base);
+    const url = (rep.id ? /^[\w-][\w.-]*$/.test(rep.id) : !a.media.includes('$RepresentationID')) && tokens(once) === tokens(a.media) ? (v) => fillTemplate(once, v) : (v) => resolveUrl(fillTemplate(a.media, v), base);
     const timeline = kid(tpl, 'SegmentTimeline');
     if (timeline) {
       let t = 0;

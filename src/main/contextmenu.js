@@ -48,7 +48,7 @@ function buildContextMenuTemplate({ tab, params, browser, downloads, settings, e
     );
   }
 
-  if (params.mediaType === 'video') { sep(); items.push({ label: 'Picture-in-picture', click: () => togglePictureInPicture(wc) }); }
+  if (params.mediaType === 'video') { sep(); items.push({ label: 'Picture-in-picture', click: () => togglePictureInPicture(wc, params.frame || null) }); }
   if ((params.mediaType === 'video' || params.mediaType === 'audio') && isHttp(params.srcURL)) {
     if (params.mediaType !== 'video') sep();
     const what = params.mediaType === 'video' ? 'video' : 'audio';

@@ -60,3 +60,12 @@ test('an icon is judged by its bytes, as a browser does: an .ico sent as octet-s
   assert.equal(iconType(b('<svg viewBox="0 0 1 1"></svg>'), 'image/svg+xml'), 'image/svg+xml');
   for (const page of ['<!doctype html><title>Just a moment</title>', '{"error":1}', '']) assert.equal(iconType(b(page), 'image/png'), null, `"${page}" named an image is still no image`);
 });
+
+test('icons a browser shows: an SVG with a byte-order mark or a DOCTYPE, and AVIF (1.11.0 review)', () => {
+  const { iconType } = require('../src/main/site-icons');
+  const b = (x) => Buffer.from(x, 'latin1');
+  assert.equal(iconType(b('<?xml version="1.0"?><!-- Generator: Adobe Illustrator --><!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "x.dtd"><svg/>')), 'image/svg+xml');
+  assert.equal(iconType(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), b('<svg xmlns="http://www.w3.org/2000/svg"/>')])), 'image/svg+xml');
+  assert.equal(iconType(b('\0\0\0\x1cftypavif\0\0\0\0')), 'image/avif');
+  assert.equal(iconType(b('<!DOCTYPE html><html><svg></svg>')), null, 'a page with an svg inside is still a page');
+});

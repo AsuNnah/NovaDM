@@ -194,8 +194,6 @@ class AdBlocker extends EventEmitter {
       engine = await ElectronBlocker.fromLists(get, this.presetLists());
     }
     refuseShrunk(engine, this.engine, this.settings.data.adblockUpdatedAt, this.myApplied.length);
-    // A full disk must not cost the blocking itself: the lists are then loaded again at the next start.
-    await fs.promises.writeFile(this.cachePath, engine.serialize()).catch((err) => console.error('adblock: cache not saved', err.message));
     return engine;
   }
 
@@ -237,8 +235,14 @@ class AdBlocker extends EventEmitter {
   }
 
   async refresh(get) {
+    const mine = this.builds = (this.builds || 0) + 1;
     try {
-      this.engine = await this.build(get);
+      const engine = await this.build(get);
+      if (mine !== this.builds) return; // a newer build (the cookie switch changed again) decides; nor is this one saved
+      // A full disk must not cost the blocking itself: the lists are then loaded again at the next start.
+      await fs.promises.writeFile(this.cachePath, engine.serialize()).catch((err) => console.error('adblock: cache not saved', err.message));
+      if (mine !== this.builds) return;
+      this.engine = engine;
       this.applyMyFilters(true);
       this.settings.data.adblockUpdatedAt = Date.now();
       this.settings.store.save();

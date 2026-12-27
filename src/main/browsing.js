@@ -198,7 +198,7 @@ function setupBrowsing({ settings, browser, net, userDataDir, sendUI, setPanel, 
     if (!b || !/^https?:\/\//i.test(favicon || '')) return;
     try {
       const { type, body } = await fetchIcon(b.url, favicon, incognito);
-      if (!/^image\/(png|x-icon|vnd\.microsoft\.icon|svg\+xml|gif|jpeg|webp)$/.test(type) || !body.length) return;
+      if (!/^image\/(png|x-icon|vnd\.microsoft\.icon|svg\+xml|gif|jpeg|webp|avif)$/.test(type) || !body.length || body.length > 64 * 1024) return; // kept in the bookmarks file: 64 KB
       b.icon = `data:${type};base64,${body.toString('base64')}`;
       bookmarks.changed();
     } catch {}

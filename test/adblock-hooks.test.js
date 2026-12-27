@@ -148,3 +148,24 @@ test('"Hide cookie banners" adds EasyList\'s cookie list to the engine; the swit
   await flip(false);
   assert.ok(!hides(), 'switched off, the banner shows again');
 });
+
+test('"Hide cookie banners" switched on and off quickly: the last choice wins, even if its build finishes first (1.11.0 review)', async (t) => {
+  let slow = null; // the cookie list's download, held until the off build is done
+  t.mock.method(net, 'fetchBuffer', async (u) => {
+    if (u.endsWith('/easylist-cookie.txt')) await new Promise((r) => { slow = r; });
+    return { status: 200, body: Buffer.from(/resources\.json/.test(u) ? '{"redirects":[],"scriptlets":[]}' : u.endsWith('/easylist-cookie.txt') ? '##.cookie-banner\n' : '||ads.example^\n||ad2.example^\n||ad3.example^\n||ad4.example^\n') };
+  });
+  const values = { adblock: true, adblockWhitelist: [] }; const listeners = [];
+  const b = new AdBlocker({ get: (k) => values[k], on: (ev, f) => listeners.push(f), data: {}, store: { save: () => {} } });
+  const hides = () => b.engine.getCosmeticsFilters({ url: 'https://news.example/', hostname: 'news.example', domain: 'news.example', classes: ['cookie-banner'] }).styles.includes('.cookie-banner');
+  b.engine = await b.build(); b.ready = true;
+  const flip = (on) => { values.hideCookieBanners = on; listeners.forEach((f) => f({ hideCookieBanners: on })); };
+  flip(true);
+  await new Promise((r) => setTimeout(r, 50));
+  flip(false);
+  await new Promise((r) => b.once('updated', r)); // the off build
+  slow(); await new Promise((r) => setTimeout(r, 300)); // the on build finishes last
+  assert.ok(!hides(), 'switched off last: no banner hiding');
+  const saved = ElectronBlocker.deserialize(fs.readFileSync(b.cachePath));
+  assert.ok(!saved.getCosmeticsFilters({ url: 'https://news.example/', hostname: 'news.example', domain: 'news.example', classes: ['cookie-banner'] }).styles.includes('.cookie-banner'), 'nor is the older build saved for the next start');
+});
