@@ -32,7 +32,8 @@ test('AU-27: the toolbar Downloads panel waits while you type or click in it, an
   const js = src('ui/panel.js');
   const on = /api\.on\('downloads', \(d\) => \{([^\n]*)\}\);/.exec(js);
   assert.ok(on && /busy\(\)/.test(on[1]), 'an update while busy is held');
-  assert.match(js, /function busy\(\)[^\n]*activeElement[^\n]*pressed/, 'busy: typing in the panel or a mouse button held down');
+  assert.match(js, /const focused = [^\n]*document\.activeElement/);
+  assert.match(js, /function busy\(\)[^\n]*focused\(\)[^\n]*pressed/, 'busy: typing in the panel or a mouse button held down');
   assert.match(js, /sort\(\(a, b\) => rank\[dlState\(a\)\] - rank\[dlState\(b\)\]\)\.slice\(0, 30\)/, 'at most 30 rows, running ones first');
   assert.match(js, /pointercancel/, 'a press that never ends doesn\'t hold the list');
 });

@@ -3,6 +3,7 @@ const path = require('path');
 const { EventEmitter } = require('events');
 const { app } = require('electron');
 const { JsonStore } = require('./store');
+const { isLocalHost } = require('./shields');
 
 const SEARCH_ENGINES = {
   google: { name: 'Google', url: 'https://www.google.com/search?q=%s' },
@@ -144,11 +145,27 @@ function defaults() {
   };
 }
 
+// Values that would break downloads, torrents or the Home button are refused (they also come from an imported backup).
+/** What was typed as the home page, as an address: nothing is the new tab page; like in the address bar, http for this network. */
+function homeUrl(v) {
+  if (typeof v !== 'string' || v.includes('://')) return v;
+  if (!v.trim()) return 'novadm://newtab';
+  const u = `http://${v.trim()}`;
+  return URL.canParse(u) && isLocalHost(new URL(u).hostname) ? u : `https://${v.trim()}`;
+}
+const RANGES = { retries: [0, 100], retryDelaySec: [1, 300], timeoutSec: [5, 600], minSplitKB: [64, 102400], torrentPort: [0, 65535] };
+function allowed(k, v) {
+  if (k === 'homepage') return v === 'novadm://newtab' || (typeof v === 'string' && /^https?:\/\//i.test(v) && URL.canParse(v));
+  const r = RANGES[k];
+  return !r || (Number.isInteger(v) && v >= r[0] && v <= r[1] && !(k === 'torrentPort' && v > 0 && v < 1024));
+}
+
 class Settings extends EventEmitter {
   constructor() {
     super();
     this.store = new JsonStore(path.join(app.getPath('userData'), 'settings.json'), {});
     this.data = { ...defaults(), ...this.store.data };
+    for (const k of ['homepage', ...Object.keys(RANGES)]) if (!allowed(k, this.data[k])) this.data[k] = defaults()[k]; // saved before 1.11.1, without limits
     // Profiles from "Swoop" (before 0.2.0) kept the old default folder name: follow the rename.
     if (this.data.downloadDir === path.join(app.getPath('downloads'), 'Swoop')) this.data.downloadDir = defaults().downloadDir;
     if (this.data.accent === '#5b7cfa') this.data.accent = 'auto'; // the default colour before 1.10.0
@@ -184,8 +201,9 @@ class Settings extends EventEmitter {
       const list = 'proxyProfiles' in patch ? patch.proxyProfiles : this.data.proxyProfiles || [];
       if (!list.some((p) => p.id === patch.proxyProfile)) { const { proxyProfile, ...rest } = patch; patch = rest; }
     }
+    if (patch && 'homepage' in patch) patch = { ...patch, homepage: homeUrl(patch.homepage) };
     for (const [k, v] of Object.entries(patch || {})) {
-      if (!(k in defaults())) continue;
+      if (!(k in defaults()) || !allowed(k, v)) continue;
       if (k === 'myFilters' && require('./adblock').myFiltersTooBig(v)) continue; // too big: the saved rules stay
       if (JSON.stringify(this.data[k]) === JSON.stringify(v)) continue;
       this.data[k] = v;

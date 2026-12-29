@@ -1,7 +1,7 @@
 {
   "name": "novadm",
   "productName": "NovaDM",
-  "version": "1.11.0",
+  "version": "1.11.1",
   "description": "Browser + download manager for Windows with ad blocker, pop-up guard and media grabber",
   "author": "NovaDM",
   "license": "GPL-3.0-or-later",
@@ -152,6 +152,14 @@
       {
         "from": "LICENSE",
         "to": "LICENSE.NovaDM.txt"
+      },
+      {
+        "from": "THIRD-PARTY-NOTICES.txt",
+        "to": "THIRD-PARTY-NOTICES.txt"
+      },
+      {
+        "from": "PRIVACY.md",
+        "to": "PRIVACY.md"
       }
     ],
     "protocols": [

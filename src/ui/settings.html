@@ -60,6 +60,7 @@
     <h3>When NovaDM starts</h3>
     <div class="card">
       <div class="set"><b>Open the tabs from last time</b><span class="help"><span>Only the tab you were on loads right away. Sites keep you signed in.</span> <button class="lnk more" aria-expanded="false">More</button><span class="long" hidden>The other tabs load when you click them. Private windows are never kept.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="restoreTabs" aria-label="Open the tabs from last time"></label></span></div>
+      <div class="set"><b>Home page</b><span class="help"><span>Opens with Alt+Home. Leave it empty for NovaDM’s new tab page.</span></span><span class="ctl"><input class="inp" id="homepage" style="width:260px" placeholder="New tab page" aria-label="Home page" spellcheck="false"></span></div>
     </div>
     <h3>Memory</h3>
     <div class="card">
@@ -156,6 +157,13 @@
       <div class="set"><b>Speed limit</b><span class="help"><span>For all downloads together, in KB/s.</span></span><span class="ctl"><span id="speedLimitKBps"></span></span></div>
       <div class="set"><b>Connection method</b><span class="help"><span>Automatic uses NovaDM’s own connections where the browser would allow only 6 per server.</span></span><span class="ctl"><select class="inp" id="downloadTransport" style="width:190px" aria-label="Connection method"><option value="auto">Automatic (recommended)</option><option value="browser">Browser only, 6 at most</option><option value="direct">Always NovaDM’s own</option></select></span></div>
     </div>
+    <h3>When a connection fails</h3>
+    <div class="card">
+      <div class="set"><b>Tries</b><span class="help"><span>How often a part is tried again before the download stops with an error.</span></span><span class="ctl"><input class="inp n" type="number" id="retries" min="0" max="100" step="1" style="width:90px" aria-label="Tries"></span></div>
+      <div class="set"><b>Wait between tries</b><span class="help"><span>The wait grows with each try.</span></span><span class="ctl"><input class="inp n" type="number" id="retryDelaySec" min="1" max="300" step="1" style="width:90px" aria-label="Wait between tries"><span class=q>seconds</span></span></div>
+      <div class="set"><b>Give up on a silent server after</b><span class="help"><span>Then the part is tried again.</span></span><span class="ctl"><input class="inp n" type="number" id="timeoutSec" min="5" max="600" step="1" style="width:90px" aria-label="Give up on a silent server after"><span class=q>seconds</span></span></div>
+      <div class="set"><b>Smallest part</b><span class="help"><span>A file is not split into parts smaller than this.</span></span><span class="ctl"><input class="inp n" type="number" id="minSplitKB" min="64" max="102400" step="64" style="width:90px" aria-label="Smallest part"><span class=q>KB</span></span></div>
+    </div>
     <h3>Saving</h3>
     <div class="card">
       <div class="set"><b>Save to</b><span class="help cut" id="downloadDir"></span><span class="ctl"><button class="btn" id="chooseDir">Change</button></span></div>
@@ -207,6 +215,7 @@
       <div class="set"><b>Choose the files before downloading</b><span class="help"><span>For torrents with several files.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="torrentAskFiles" aria-label="Choose the files before downloading"></label></span></div>
       <div class="set"><b>Open .torrent links with NovaDM</b><span class="help"><span>A click on one starts the download instead of saving the small file.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="openTorrentFiles" aria-label="Open .torrent links with NovaDM"></label></span></div>
       <div class="set"><b>Add public trackers</b><span class="help"><span>A list from github.com/ngosang/trackerslist, refreshed twice a day, helps find other computers.</span></span><span class="ctl"><label class="toggle"><input type="checkbox" class="sw" role="switch" id="torrentTrackerList" aria-label="Add public trackers"></label></span></div>
+      <div class="set"><b>Port</b><span class="help"><span>For other computers to reach you, 1024 to 65535. 0 lets aria2 choose. Used from the next time torrents start.</span></span><span class="ctl"><input class="inp n" type="number" id="torrentPort" min="0" max="65535" step="1" style="width:90px" aria-label="Port"></span></div>
     </div>
     <h3>Giving back (seeding)</h3>
     <div class="card">
@@ -302,6 +311,8 @@
     <h3>Open source</h3>
     <div class="card">
       <div class="set"><b>Licence</b><span class="help"><span>GPL 3.0 or later. Free to use, study, share and change.</span></span><span class="ctl"><button class="btn" id="aboutLicence">Read</button></span></div>
+      <div class="set"><b>Privacy policy</b><span class="help"><span>What NovaDM keeps on this PC, and what it connects to.</span></span><span class="ctl"><button class="btn" id="aboutPrivacy">Read</button></span></div>
+      <div class="set"><b>Software of others</b><span class="help"><span>The packages in NovaDM and their licences.</span></span><span class="ctl"><button class="btn" id="aboutNotices">Read</button></span></div>
       <div class="set"><b>Source code</b><span class="help"><span>github.com/AsuNnah/NovaDM</span></span><span class="ctl"><button class="btn" id="aboutSource">Open</button></span></div>
     </div>
   </section>

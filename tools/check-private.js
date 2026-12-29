@@ -37,7 +37,8 @@ const problems = [];
 for (const f of git('ls-files').split('\n').filter((name) => name && name !== 'package-lock.json')) {
   const buf = fs.readFileSync(path.join(root, f));
   if (buf.includes(0)) continue; // binary
-  for (const hit of findings(buf.toString('utf8'))) problems.push(`${f}: ${hit}`);
+  // The licence texts of others name their authors (tools/make-notices.js): there only user folders and own patterns count.
+  for (const hit of findings(buf.toString('utf8'), f !== 'THIRD-PARTY-NOTICES.txt')) problems.push(`${f}: ${hit}`);
 }
 const history = git('log', '--all', '--format=%ae%n%ce%n%s%n%b') + git('for-each-ref', 'refs/tags', '--format=%(taggeremail)%0a%(contents)');
 for (const line of new Set(history.split('\n'))) {

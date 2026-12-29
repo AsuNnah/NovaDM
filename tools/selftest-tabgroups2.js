@@ -54,8 +54,9 @@ module.exports = async ({ app, browser, chromeView }) => {
       const host = document.getElementById('tabs');
       const dt = new DataTransfer();
       chip.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
-      host.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
-      host.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      const x = host.getBoundingClientRect().right;
+      host.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: 20 }));
+      host.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x, clientY: 20 }));
       chip.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
     })()`);
     await sleep(300);

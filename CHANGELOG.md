@@ -6,6 +6,24 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.11.1] — 2026-12-27
+
+### New
+- **Settings for six things that had none:** the home page (Tabs), and for downloads the number of tries, the wait between
+  them, when to give up on a silent server and the smallest part (Downloads), and the torrent port (Torrents).
+- **A [privacy policy](PRIVACY.md) and a list of [the software of others](THIRD-PARTY-NOTICES.txt) in NovaDM,** with their
+  licences. Both are in Settings, About.
+
+### Changed
+- **A dragged tab follows the mouse and the other tabs slide aside,** instead of a line that showed where it would go. The
+  same for a whole group, and for a tab that comes from another window. Escape puts it back.
+- **The icons in the tab bar stand on one line,** and the arrow that lists and searches all tabs is at the far left, with
+  its list under it.
+- **Dropdown lists have room beside the words, round corners** and a short opening movement, everywhere in NovaDM. Their
+  words line up with the chosen one.
+- **The check for a new version no longer sends a random number that stays the same for an installation.** The update
+  library added it by itself; NovaDM never used it.
+
 ## [1.11.0] — 2026-12-27
 
 ### New

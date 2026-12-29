@@ -20,7 +20,7 @@ let queues = [];
 const PLACE = {
   media: { width: 470, dx: 4 }, grabber: { width: 560, dx: 15 }, downloads: { width: 460, dx: -6 }, shields: { width: 400, dx: -27 }, menu: { width: 372, dx: 0, cls: 'scroll' }, history: { width: 440, dx: 0 },
   zoom: { width: 236, dx: 4 },
-  tabsearch: { width: 530, center: true, cls: 'search' }, dialog: { width: 540, center: true, top: 12, cls: 'dlg' }, question: { width: 364, center: true, top: 8, cls: 'toast' },
+  tabsearch: { width: 440, left: 8, cls: 'search' }, dialog: { width: 540, center: true, top: 12, cls: 'dlg' }, question: { width: 364, center: true, top: 8, cls: 'toast' },
 };
 const EDGE = 7; // closest a panel gets to the window's side
 let placed = null; // { name, fromRight }
@@ -57,7 +57,7 @@ function alignPanel() {
   if (!placed) return;
   const p = PLACE[placed.name];
   const w = Math.min(p.width, innerWidth - 2 * EDGE);
-  const left = p.center ? Math.round((innerWidth - w) / 2) : innerWidth - placed.fromRight - w + p.dx;
+  const left = p.left != null ? p.left : p.center ? Math.round((innerWidth - w) / 2) : innerWidth - placed.fromRight - w + p.dx;
   Object.assign(pop.style, { width: `${w}px`, left: `${Math.max(EDGE, Math.min(innerWidth - w - EDGE, left))}px`, top: `${p.top || 0}px` });
 }
 window.addEventListener('resize', alignPanel);
@@ -79,11 +79,13 @@ window.addEventListener('keydown', (e) => {
 });
 
 const VIEWS = { grabber: renderGrab, media: renderMedia, downloads: renderDownloads, shields: renderShields, menu: renderMenu, tabsearch: renderTabSearch, history: renderHistory, shortcuts: renderShortcuts, zoom: renderZoom };
+/** What has the focus; for an open dropdown list the dropdown, not the line in its list. */
+const focused = () => { const a = document.activeElement; return (a && a.closest('select')) || a; };
 /** Draws the open panel again, and puts the focus and the scroll position back where they were. */
 function render() {
   const draw = VIEWS[current];
   if (!draw) return;
-  const a = document.activeElement; const key = a && content.contains(a) && a.dataset.k;
+  const a = focused(); const key = a && content.contains(a) && a.dataset.k;
   const scroll = (content.querySelector('.scroller') || content).scrollTop;
   draw();
   (content.querySelector('.scroller') || content).scrollTop = scroll;
@@ -111,7 +113,7 @@ api.on('media', (d) => { mediaData = d; if (d.ytdlpAuto) ytdlpView = null; if (c
 // The list comes several times a second while downloads run: redrawing it under the user's hands wiped a link being
 // typed and lost clicks. While busy the update waits; it is drawn when the user lets go (AU-27).
 let pressed = false; let held = false;
-function busy() { const a = document.activeElement; return (!!a && a.tagName === 'INPUT' && !!a.value && content.contains(a)) || (!!a && a.tagName === 'SELECT' && current === 'media') || pressed || !!openedMenu; }
+function busy() { const a = focused(); return (!!a && a.tagName === 'INPUT' && !!a.value && content.contains(a)) || (!!a && a.tagName === 'SELECT' && current === 'media') || pressed || !!openedMenu; }
 function drawHeld() { if (held && !busy()) { held = false; if (/^(downloads|media)$/.test(current)) render(); } }
 document.addEventListener('pointerdown', () => { pressed = true; }, true);
 document.addEventListener('pointerup', () => { pressed = false; setTimeout(drawHeld, 0); }, true); // after the click ran

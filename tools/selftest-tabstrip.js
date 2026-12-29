@@ -28,6 +28,19 @@ module.exports = async ({ app, browser, chromeView, overlayView, getWindow }) =>
 
     c.fewTabsFit = await state().then((s) => !s.over && s.button);
 
+    // 1.11.1: every icon of the strip on one line, in its middle, and the arrow button at the far left with its list under it.
+    const icons = () => ui(`(() => {
+      const mid = (q) => { const r = document.querySelector(q + ' svg').getBoundingClientRect(); return (r.top + r.bottom) / 2; };
+      return { mids: ['.tab.active .cls', '#newtab', '#tablist', '#w-min', '#w-max', '#w-close'].map(mid), arrow: document.getElementById('tablist').getBoundingClientRect().right, first: document.querySelector('.tab').getBoundingClientRect().left, middle: document.getElementById('tabstrip').offsetHeight / 2 };
+    })()`);
+    const i1 = await icons();
+    const extra = browser.createTab({ url: 'novadm://newtab', win: 'normal', background: true }); await sleep(500);
+    const i2 = await icons(); browser.closeTab(extra); await sleep(300);
+    result.icons = i1;
+    c.iconsOnOneLine = Math.max(...i1.mids) - Math.min(...i1.mids) <= 1;
+    c.iconsInTheMiddle = i1.mids.every((m) => Math.abs(m - i1.middle) <= 1);
+    c.arrowAtTheLeft = i1.arrow === i2.arrow && i1.arrow <= i1.first && i1.arrow < 50;
+
     // A resize that makes the tabs stop fitting, and fit again: the strip follows with its own
     // size observer (the All tabs button is always there since 1.10.0), the case where Chromium logs "ResizeObserver loop completed with undelivered notifications".
     win.setContentSize(1400, 700); await sleep(700);
@@ -64,6 +77,7 @@ module.exports = async ({ app, browser, chromeView, overlayView, getWindow }) =>
     await ui("document.getElementById('tablist').click()"); await sleep(1000);
     const rows = await overlayView.webContents.executeJavaScript("document.querySelectorAll('.sr').length");
     c.listShowsEveryTab = rows === 41;
+    c.listUnderItsButton = await overlayView.webContents.executeJavaScript('pop.getBoundingClientRect().left') <= 12;
     const target = browser.order[33];
     await overlayView.webContents.executeJavaScript("document.querySelectorAll('.sr')[33].dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))");
     await sleep(900);
