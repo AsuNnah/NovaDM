@@ -30,6 +30,21 @@ function getMux() {
   return muxjs;
 }
 
+/**
+ * mux.js steps forward by the length a sound frame gives itself: with a length of 0 it reads the same frame for ever.
+ * The same empty frame at the same place twice ends the conversion with an error.
+ */
+function stopEndlessFrames(pipeline) {
+  for (const stream of [pipeline.aacStream, pipeline.adtsStream]) {
+    if (!stream) continue;
+    let last = null;
+    stream.on('data', ({ data }) => {
+      if (last && !data.length && !last.length && data.buffer === last.buffer && data.byteOffset === last.byteOffset) throw new Error('The sound of this video is damaged (a frame without a length)');
+      last = data;
+    });
+  }
+}
+
 class TsToMp4 {
   constructor(onData, { initWritten = false, startSeconds = 0 } = {}) {
     this.onData = onData;
@@ -48,6 +63,10 @@ class TsToMp4 {
       keepOriginalTimestamps: false, // timeline starts at 0 (best player compatibility)
       baseMediaDecodeTime: Math.round(seconds * CLOCK),
     });
+    for (const name of ['setupAacPipeline', 'setupTsPipeline']) { // mux.js calls these when it sees what the stream is
+      const setup = this.transmuxer[name];
+      this.transmuxer[name] = function () { setup.call(this); stopEndlessFrames(this.transmuxPipeline_); };
+    }
     this.transmuxer.on('data', (segment) => {
       if (!this.initWritten) {
         this.emit(Buffer.from(segment.initSegment.buffer, segment.initSegment.byteOffset, segment.initSegment.byteLength));

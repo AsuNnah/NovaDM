@@ -185,3 +185,20 @@ test('length: the header of a finished MP4 says how long it is (mux.js leaves it
     fs.rmSync(file, { force: true });
   }
 });
+
+// mux.js reads a frame that says it is 0 bytes long again and again; the conversion runs in the main process, so all of
+// NovaDM stood still. In its own process with a time limit: the failure is a hang.
+test('a broken sound frame of length 0 is an error, not an endless loop (#307)', () => {
+  const ts = fs.readFileSync(SEG); let frames = 0;
+  for (let i = 0; i + 6 < ts.length; i++) {
+    if (ts[i] !== 0xff || (ts[i + 1] & 0xf6) !== 0xf0) continue;
+    ts[i + 3] &= 0xfc; ts[i + 4] = 0; ts[i + 5] &= 0x1f; frames++; // the 13 bits of the length
+  }
+  assert.ok(frames > 0, 'the sample has sound frames');
+  const code = `const { TsToMp4 } = require(${JSON.stringify(path.join(__dirname, '..', 'src', 'main', 'media', 'transmux'))});
+    const tx = new TsToMp4(() => {}); try { tx.push(require('fs').readFileSync(0)); tx.flushSegment(); console.log('no error'); } catch (e) { console.log(e.message); }`;
+  for (const [what, input] of [['plain AAC', Buffer.from('fff962e40001a405d6', 'hex')], ['MPEG-TS', ts]]) {
+    const r = require('child_process').spawnSync(process.execPath, ['--max-old-space-size=512', '-e', code], { input, timeout: 10000, encoding: 'utf8' });
+    assert.match(r.stdout, /damaged/, `${what}: ${r.error ? r.error.code : r.stdout || r.stderr.slice(0, 300)}`);
+  }
+});
