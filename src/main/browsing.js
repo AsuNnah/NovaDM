@@ -534,7 +534,6 @@ function setupBrowsing({ settings, browser, net, userDataDir, sendUI, setPanel, 
     },
     'tabs.groupUpdate': (a) => browser.updateGroup(String(a.id), { ...(a.title != null ? { title: String(a.title) } : {}), ...(a.collapsed != null ? { collapsed: !!a.collapsed } : {}) }),
     'tabs.move': (a) => browser.moveTab(Number(a.id), Number(a.index), a.groupId != null ? String(a.groupId) : null),
-    'tabs.addToGroup': (a) => browser.addToGroup(Number(a.id), String(a.groupId)),
     // ---- several windows (1.6): new window, drag a tab or group out of the strip or into another window ----
     'window.new': () => browser.newWindow && browser.newWindow(),
     'tabs.detach': (a) => browser.moveTabToNewWindow(Number(a.id), boundsAt(a)),

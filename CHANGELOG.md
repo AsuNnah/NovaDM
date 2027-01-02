@@ -6,6 +6,16 @@ All notable changes to NovaDM are listed here, newest first. Versions follow
 
 ## [Unreleased]
 
+## [1.11.2] — 2027-01-03
+
+Security and stability; nothing looks different.
+
+- **A video with a damaged sound track no longer freezes NovaDM** while it is downloaded (#307). The download stops with a
+  clear message instead.
+- **Electron 45.8.3** and newer versions of the packages NovaDM uses: a problem in js-yaml (reads the update file) and several
+  in the build tools are fixed.
+- Removed an internal command nothing used any more (#308).
+
 ## [1.11.1] — 2026-12-27
 
 ### New
